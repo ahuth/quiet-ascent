@@ -36,7 +36,7 @@
       this.highestCampId = 0;
       this.playerPos = this.currentCamp.spawnPos.clone();
       this.playerVel = new THREE.Vector3();
-      this.playerYaw = Math.PI; // Facing toward the mountain / trail
+      this.playerYaw = 2.45; // Facing northeast toward the foothill trail & mountain!
       this.grounded = true;
       this.groundPlatform = null;
       this.groundSurface = 'stone';
@@ -69,7 +69,11 @@
       this.camYaw = 0.0; // Orbit azimuth around Ada
       this.camPitch = 0.28; // Elevation angle (positive = looking slightly down from behind)
       this.camDist = 7.4;
+      this.currentCamDist = 7.4;
       this.camLookTarget = this.playerPos.clone().add(new THREE.Vector3(0, 1.1, 0));
+      this.camRaycaster = new THREE.Raycaster();
+      this.cameraOccluders = [...this.level.cameraOccluders];
+      if (this.world.mountainMesh) this.cameraOccluders.push(this.world.mountainMesh);
 
       // Place Ada at Base Camp
       this.ada.group.position.copy(this.playerPos);
@@ -160,9 +164,9 @@
       this.sound.playCampSave();
       this.ui.hideTitleShowHud();
       this.input.allowPointerLock = true;
-      this.camYaw = 0.0;
-      this.camPitch = 0.25;
-      this.ui.showToast('Base Camp · Look around & follow the mossy ledges up!', 4200);
+      this.camYaw = -0.68; // Look from behind Ada toward the towering mountain ahead
+      this.camPitch = 0.22;
+      this.ui.showToast('Base Camp · Follow the mossy stepping stones toward the mountain!', 4400);
     }
 
     _onResize() {
@@ -368,7 +372,7 @@
               this.hasGrapple = true;
               this.ada.setHasGrapple(true);
               this.sound.playPickup();
-              this.ui.showToast('Equipped Brass Grapple Hook! Aim at brass rings & press Shift / RB', 5200);
+              this.ui.showToast('Equipped Brass Grapple Hook! Aim at brass rings & press E / RB', 5200);
             }
           }
         }
@@ -391,8 +395,17 @@
       if (this.activeGrapple) {
         this._updateGrapple(dt);
       } else {
+        // Check if player is right next to a note/equipment pickup so E prioritizes interacting
+        let nearInteractable = false;
+        for (const item of this.level.interactables) {
+          if (!item.collected && this.playerPos.distanceTo(item.position) < item.radius) {
+            nearInteractable = true;
+            break;
+          }
+        }
+
         // Check if player fires grapple at targeted anchor
-        this.targetedAnchor = this._findBestGrappleAnchor();
+        this.targetedAnchor = nearInteractable ? null : this._findBestGrappleAnchor();
         if (this.targetedAnchor && this.input.grapplePressed) {
           this._startGrapple(this.targetedAnchor);
         }
@@ -472,6 +485,9 @@
           this.playerPos.x *= push;
           this.playerPos.z *= push;
         }
+
+        // Solid horizontal collision against cave walls, arch pillars & side rocks
+        this._resolveWallCollisions();
 
         // Keep Ada inside the valley basin bounds
         const maxWorldR = 110;
@@ -579,6 +595,60 @@
       this._checkCampsitesAndInteractables();
     }
 
+    _resolveWallCollisions() {
+      const pR = 0.36;
+      const pyMin = this.playerPos.y + 0.1;
+      const pyMax = this.playerPos.y + 1.2;
+
+      for (const w of this.level.wallColliders) {
+        if (pyMax < w.minY || pyMin > w.maxY) continue;
+
+        if (w.type === 'cylinder') {
+          const dx = this.playerPos.x - w.cx;
+          const dz = this.playerPos.z - w.cz;
+          const dist = Math.hypot(dx, dz);
+          const minDist = w.radius + pR;
+          if (dist < minDist && dist > 0.0001) {
+            const push = (minDist - dist) / dist;
+            this.playerPos.x += dx * push;
+            this.playerPos.z += dz * push;
+          }
+        } else if (w.type === 'box') {
+          const dx = this.playerPos.x - w.cx;
+          const dz = this.playerPos.z - w.cz;
+          const cos = Math.cos(w.rotY);
+          const sin = Math.sin(w.rotY);
+          // Transform into box local space
+          let lx = dx * cos - dz * sin;
+          let lz = dx * sin + dz * cos;
+
+          const clampedX = THREE.MathUtils.clamp(lx, -w.halfW, w.halfW);
+          const clampedZ = THREE.MathUtils.clamp(lz, -w.halfD, w.halfD);
+          const ox = lx - clampedX;
+          const oz = lz - clampedZ;
+          const distSq = ox * ox + oz * oz;
+
+          if (distSq < pR * pR) {
+            if (distSq > 0.00001) {
+              const dist = Math.sqrt(distSq);
+              const push = pR - dist;
+              lx += (ox / dist) * push;
+              lz += (oz / dist) * push;
+            } else {
+              // Inside box: push out along nearest axis
+              const penX = w.halfW - Math.abs(lx) + pR;
+              const penZ = w.halfD - Math.abs(lz) + pR;
+              if (penX < penZ) lx += lx >= 0 ? penX : -penX;
+              else lz += lz >= 0 ? penZ : -penZ;
+            }
+            // Transform back to world space
+            this.playerPos.x = w.cx + lx * cos + lz * sin;
+            this.playerPos.z = w.cz - lx * sin + lz * cos;
+          }
+        }
+      }
+    }
+
     _updateCamera(dt) {
       if (!this.started) {
         // Scenic live mountain orbit on the Title Screen
@@ -595,22 +665,35 @@
       const desiredTarget = this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0));
       this.camLookTarget.lerp(desiredTarget, Math.min(1, dt * 14));
 
-      const horizDist = this.camDist * Math.cos(this.camPitch);
-      const offsetX = Math.sin(this.camYaw) * horizDist;
-      const offsetZ = Math.cos(this.camYaw) * horizDist;
-      const offsetY = Math.sin(this.camPitch) * this.camDist;
+      // Compute desired camera direction vector from Ada's head outward
+      const dir = new THREE.Vector3(
+        Math.sin(this.camYaw) * Math.cos(this.camPitch),
+        Math.sin(this.camPitch),
+        Math.cos(this.camYaw) * Math.cos(this.camPitch)
+      ).normalize();
 
-      const camPos = new THREE.Vector3(
-        this.camLookTarget.x + offsetX,
-        this.camLookTarget.y + offsetY,
-        this.camLookTarget.z + offsetZ
-      );
+      // Raycast from Ada toward the desired camera position so the camera smoothly zooms in
+      // inside caves or near cliff walls and never clips behind rock!
+      let targetDist = this.camDist;
+      this.camRaycaster.set(this.camLookTarget, dir);
+      this.camRaycaster.near = 0.2;
+      this.camRaycaster.far = this.camDist;
+      const hits = this.camRaycaster.intersectObjects(this.cameraOccluders, false);
+      if (hits.length > 0) {
+        targetDist = Math.max(2.3, hits[0].distance - 0.5);
+      }
+
+      // Pull in quickly when entering a cave/near wall; ease back out gently in open air
+      const zoomSpeed = targetDist < this.currentCamDist ? 18 : 6.5;
+      this.currentCamDist += (targetDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
+
+      const camPos = this.camLookTarget.clone().addScaledVector(dir, this.currentCamDist);
 
       // Keep camera cleanly above the valley floor
       const minCamY = this.world.getValleyHeight(camPos.x, camPos.z) + 0.7;
       if (camPos.y < minCamY) camPos.y = minCamY;
 
-      this.camera.position.lerp(camPos, Math.min(1, dt * 18));
+      this.camera.position.copy(camPos);
       this.camera.lookAt(this.camLookTarget);
     }
 
@@ -667,12 +750,12 @@
       }
 
       this.level.update(dt, this.elapsedTime);
-      this.world.update(dt, this.elapsedTime, this.playerPos);
+      this.world.update(dt, this.elapsedTime, this.playerPos, this.sound);
       this._updateDust(dt);
       this._updateCamera(dt);
 
       if (this.started) {
-        const altNorm = THREE.MathUtils.clamp(this.playerPos.y / 60, 0, 1);
+        const altNorm = THREE.MathUtils.clamp(this.playerPos.y / 76, 0, 1);
         this.sound.updateAmbience(altNorm, this.elapsedTime);
         this.ui.updateHud(this.playerPos.y, this.currentCamp.name, this.hasGrapple);
         this._updateGrappleReticleUI();

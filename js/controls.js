@@ -169,11 +169,18 @@
       let jumpHeld = !!this.keys['Space'];
       let jumpPressed = this._keyJustPressed('Space');
       let interactPressed = this._keyJustPressed('KeyE') || this._keyJustPressed('KeyF');
-      let grappleHeld = !!this.keys['ShiftLeft'] || !!this.keys['ShiftRight'] || !!this.keys['KeyQ'];
+      // Unified Use button (E / F) also triggers Grapple when targeting a ring, plus Click / Q / Shift
+      let grappleHeld =
+        !!this.keys['KeyE'] ||
+        !!this.keys['KeyF'] ||
+        !!this.keys['KeyQ'] ||
+        !!this.keys['ShiftLeft'] ||
+        !!this.keys['ShiftRight'];
       let grapplePressed =
+        interactPressed ||
+        this._keyJustPressed('KeyQ') ||
         this._keyJustPressed('ShiftLeft') ||
         this._keyJustPressed('ShiftRight') ||
-        this._keyJustPressed('KeyQ') ||
         this.mouseGrappleQueued;
       this.mouseGrappleQueued = false;
 

@@ -68,7 +68,7 @@
     updateHud(altitudeMeters, campName, hasGrapple) {
       const alt = Math.max(0, Math.round(altitudeMeters));
       this.altitudeEl.textContent = `${alt} m`;
-      const pct = Math.min(100, Math.max(0, (altitudeMeters / 54) * 100));
+      const pct = Math.min(100, Math.max(0, (altitudeMeters / 72) * 100));
       this.altitudeFill.style.width = `${pct.toFixed(1)}%`;
       this.campNameEl.textContent = campName;
       if (hasGrapple) {
@@ -94,7 +94,7 @@
       this.grappleReticle.classList.remove('hidden');
       this.grappleReticle.style.left = `${screenPos.x}px`;
       this.grappleReticle.style.top = `${screenPos.y}px`;
-      this.reticleLabel.textContent = inputMode === 'gamepad' ? 'RB · GRAPPLE' : 'SHIFT / CLICK · GRAPPLE';
+      this.reticleLabel.textContent = inputMode === 'gamepad' ? 'RB · GRAPPLE' : 'E / CLICK · GRAPPLE';
     }
 
     showToast(message, durationMs = 3400) {

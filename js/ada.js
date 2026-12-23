@@ -175,41 +175,62 @@
       rCheek.position.set(0.11, -0.035, 0.175);
       this.headGroup.add(lEye, rEye, lCheek, rCheek);
 
-      // Dark, curly hair — lush volumetric cluster of curls framing Ada's head!
+      // Dark, very wavy hair — soft flowing waves framing Ada's head and neck
       this.hairGroup = new THREE.Group();
-      const curlSpecs = [
-        // Top & crown
-        [0, 0.19, 0.02, 0.12],
-        [-0.1, 0.18, 0.05, 0.1],
-        [0.1, 0.18, 0.05, 0.1],
-        [-0.04, 0.19, 0.12, 0.085],
-        [0.06, 0.18, 0.13, 0.08],
-        // Sides framing face
-        [-0.19, 0.09, 0.05, 0.095],
-        [0.19, 0.09, 0.05, 0.095],
-        [-0.21, -0.02, 0.02, 0.092],
-        [0.21, -0.02, 0.02, 0.092],
-        [-0.18, -0.11, -0.03, 0.085],
-        [0.18, -0.11, -0.03, 0.085],
-        // Full curly back
-        [0, 0.14, -0.13, 0.115],
-        [-0.13, 0.11, -0.12, 0.105],
-        [0.13, 0.11, -0.12, 0.105],
-        [0, 0.01, -0.19, 0.115],
-        [-0.13, -0.01, -0.16, 0.105],
-        [0.13, -0.01, -0.16, 0.105],
-        [-0.07, -0.11, -0.15, 0.095],
-        [0.07, -0.11, -0.15, 0.095],
+      const matHairWave = new THREE.MeshStandardMaterial({ color: 0x261812, roughness: 0.88 });
+
+      // Smooth crown cap so the top of her head feels sleek and natural
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.222, 16, 12), matHairWave);
+      crown.position.set(0, 0.045, -0.025);
+      crown.scale.set(1.02, 0.96, 1.05);
+      crown.castShadow = true;
+      this.hairGroup.add(crown);
+
+      // Soft parted bangs sweeping gently across her forehead
+      const bangL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), matHairWave);
+      bangL.position.set(-0.08, 0.14, 0.12);
+      bangL.scale.set(1.25, 0.55, 0.78);
+      bangL.rotation.z = 0.28;
+      const bangR = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), matHairWave);
+      bangR.position.set(0.09, 0.145, 0.115);
+      bangR.scale.set(1.15, 0.52, 0.75);
+      bangR.rotation.z = -0.32;
+      this.hairGroup.add(bangL, bangR);
+
+      // Flowing wavy locks cascading down the sides and back (tapered sinuous strands)
+      const waveLockSpecs = [
+        // Side locks framing face
+        { x: -0.19, y: -0.01, z: 0.03, rx: 0.12, rz: 0.22, s: 1.0, len: 0.34 },
+        { x: 0.19, y: -0.01, z: 0.03, rx: 0.12, rz: -0.22, s: 1.0, len: 0.34 },
+        { x: -0.20, y: -0.03, z: -0.07, rx: 0.22, rz: 0.16, s: 1.05, len: 0.38 },
+        { x: 0.20, y: -0.03, z: -0.07, rx: 0.22, rz: -0.16, s: 1.05, len: 0.38 },
+        // Full wavy cascade down the back
+        { x: -0.13, y: -0.03, z: -0.17, rx: 0.30, rz: 0.08, s: 1.12, len: 0.42 },
+        { x: 0.13, y: -0.03, z: -0.17, rx: 0.30, rz: -0.08, s: 1.12, len: 0.42 },
+        { x: -0.05, y: -0.04, z: -0.20, rx: 0.34, rz: 0.03, s: 1.16, len: 0.44 },
+        { x: 0.05, y: -0.04, z: -0.20, rx: 0.34, rz: -0.03, s: 1.16, len: 0.44 },
       ];
 
-      const curlGeo = new THREE.DodecahedronGeometry(1, 1);
-      for (const [cx, cy, cz, r] of curlSpecs) {
-        const puff = new THREE.Mesh(curlGeo, matHair);
-        puff.position.set(cx, cy, cz);
-        puff.scale.set(r, r * 0.95, r);
-        puff.rotation.set(cx * 4, cy * 5, cz * 3);
-        puff.castShadow = true;
-        this.hairGroup.add(puff);
+      this.hairLocks = [];
+      for (let i = 0; i < waveLockSpecs.length; i++) {
+        const w = waveLockSpecs[i];
+        const lockGroup = new THREE.Group();
+        lockGroup.position.set(w.x, w.y + 0.06, w.z);
+        lockGroup.rotation.set(w.rx, 0, w.rz);
+
+        // Build each lock from 3 gently offset S-curve wave segments
+        for (let seg = 0; seg < 3; seg++) {
+          const t = seg / 2;
+          const segMesh = new THREE.Mesh(new THREE.SphereGeometry(0.065 * w.s * (1 - t * 0.18), 10, 8), matHairWave);
+          const waveOffset = Math.sin(seg * 2.1 + i * 0.9) * 0.028;
+          segMesh.position.set(waveOffset, -seg * (w.len * 0.36), -Math.cos(seg * 1.8) * 0.018);
+          segMesh.scale.set(0.88, 1.55, 0.82);
+          segMesh.castShadow = true;
+          lockGroup.add(segMesh);
+        }
+
+        this.hairGroup.add(lockGroup);
+        this.hairLocks.push({ group: lockGroup, baseRx: w.rx, phase: i * 0.8 });
       }
 
       this.headGroup.add(this.hairGroup);
@@ -302,6 +323,16 @@
         this.torso.rotation.x *= 0.85;
         this.scarfTail.rotation.x = 0.18 + Math.sin(this.animTime * 1.3) * 0.08;
         this.hairGroup.position.y = Math.sin(this.animTime) * 0.006;
+      }
+
+      // Subtle flowing sway on Ada's wavy hair locks
+      if (this.hairLocks) {
+        const swayAmp = grounded ? 0.06 + speedNorm * 0.16 : 0.24;
+        const lift = !grounded ? THREE.MathUtils.clamp(-vy * 0.02, -0.12, 0.28) : speedNorm * 0.14;
+        for (const lock of this.hairLocks) {
+          lock.group.rotation.x =
+            lock.baseRx + lift + Math.sin(this.animTime * 1.4 + lock.phase) * swayAmp;
+        }
       }
     }
 

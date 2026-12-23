@@ -223,6 +223,52 @@
       osc.start(now);
       osc.stop(now + 0.36);
     }
+
+    // Soft alpine bird chirp (gentle 2-note trill)
+    playBirdChirp(volume = 0.07) {
+      if (!this.initialized || this.muted) return;
+      const now = this.ctx.currentTime;
+      const base = 1950 + Math.random() * 650;
+      const notes = [0, 0.085];
+      notes.forEach((offset, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        const t = now + offset;
+        const startF = idx === 0 ? base : base * 1.18;
+        const endF = idx === 0 ? base * 1.32 : base * 0.94;
+        osc.frequency.setValueAtTime(startF, t);
+        osc.frequency.exponentialRampToValueAtTime(endF, t + 0.065);
+        gain.gain.setValueAtTime(0.0005, t);
+        gain.gain.linearRampToValueAtTime(volume, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0005, t + 0.075);
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(t);
+        osc.stop(t + 0.08);
+      });
+    }
+
+    // Startled wing flutter + quick chirp when a bird takes flight
+    playBirdFlutter() {
+      if (!this.initialized || this.muted) return;
+      this.playBirdChirp(0.09);
+      const now = this.ctx.currentTime;
+      for (let i = 0; i < 4; i++) {
+        const t = now + i * 0.055;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(190 + i * 18, t);
+        osc.frequency.exponentialRampToValueAtTime(85, t + 0.045);
+        gain.gain.setValueAtTime(0.045, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(t);
+        osc.stop(t + 0.055);
+      }
+    }
   }
 
   window.QuietAscent.SoundManager = SoundManager;
