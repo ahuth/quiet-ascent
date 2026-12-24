@@ -104,14 +104,19 @@
           bottomColor: { value: new THREE.Color(0x8bb5d6) },
         },
         vertexShader: `
+          #include <common>
+          #include <logdepthbuf_pars_vertex>
           varying vec3 vWorldPos;
           void main() {
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vWorldPos = wp.xyz;
             gl_Position = projectionMatrix * viewMatrix * wp;
+            #include <logdepthbuf_vertex>
           }
         `,
         fragmentShader: `
+          #include <common>
+          #include <logdepthbuf_pars_fragment>
           uniform vec3 topColor;
           uniform vec3 midColor;
           uniform vec3 horizonColor;
@@ -129,6 +134,7 @@
               col = mix(horizonColor, bottomColor, smoothstep(0.0, -0.28, h));
             }
             gl_FragColor = vec4(col, 1.0);
+            #include <logdepthbuf_fragment>
             #include <tonemapping_fragment>
             #include <encodings_fragment>
           }
@@ -385,9 +391,9 @@
             this.matVine
           );
           vine.position.set(
-            Math.cos(ang) * radiusX * 0.94,
+            Math.cos(ang) * radiusX * 1.03,
             h - vLen * 0.46,
-            Math.sin(ang) * radiusZ * 0.94
+            Math.sin(ang) * radiusZ * 1.03
           );
           vine.rotation.y = -ang;
           group.add(vine);
@@ -910,34 +916,49 @@
       mountainMesh.receiveShadow = true;
       mGroup.add(mountainMesh);
 
-      // 2. Flanking Sub-Peaks / Buttresses for rich, natural alpine silhouette
+      // 2. Flanking Sub-Peaks / Buttresses — single subdivided mesh with vertex-colored snow line (ZERO coplanar Z-fighting!)
       const subPeaks = [
         { x: -18, y: -18, z: -64, r: 44, h: 135, snow: true },
         { x: 14, y: -18, z: 68, r: 48, h: 148, snow: true },
         { x: -46, y: -16, z: 42, r: 34, h: 86, snow: false },
         { x: -52, y: -16, z: -36, r: 30, h: 74, snow: false },
       ];
+      const cSubRock = new THREE.Color(0x526478);
+      const cSubFoothill = new THREE.Color(0x3a5c44);
+      const cSubSnow = new THREE.Color(0xf4f9ff);
+
       for (const sp of subPeaks) {
-        const spGeo = new THREE.ConeGeometry(sp.r, sp.h, 8);
+        const spGeo = new THREE.ConeGeometry(sp.r, sp.h, 8, 12);
+        const spPos = spGeo.attributes.position;
+        const spCols = [];
+        for (let i = 0; i < spPos.count; i++) {
+          const vy = spPos.getY(i); // ranges from -sp.h/2 to +sp.h/2
+          const hFrac = (vy + sp.h / 2) / sp.h;
+          const col = new THREE.Color();
+          if (sp.snow) {
+            const snowNoise = Math.sin(spPos.getX(i) * 0.14 + spPos.getZ(i) * 0.12) * 0.06;
+            if (hFrac + snowNoise > 0.62) {
+              col.copy(cSubSnow);
+            } else if (hFrac + snowNoise > 0.50) {
+              col.lerpColors(cSubRock, cSubSnow, (hFrac + snowNoise - 0.50) / 0.12);
+            } else {
+              col.lerpColors(cSubFoothill, cSubRock, THREE.MathUtils.clamp(hFrac / 0.35, 0, 1));
+            }
+          } else {
+            col.lerpColors(cSubFoothill, cSubRock, THREE.MathUtils.clamp(hFrac / 0.75, 0, 1));
+          }
+          spCols.push(col.r, col.g, col.b);
+        }
+        spGeo.setAttribute('color', new THREE.Float32BufferAttribute(spCols, 3));
         const spMat = new THREE.MeshStandardMaterial({
-          color: sp.snow ? 0x6b7a8c : 0x566c56,
-          roughness: 0.9,
+          vertexColors: true,
+          roughness: 0.88,
           flatShading: true,
         });
         const mesh = new THREE.Mesh(spGeo, spMat);
         mesh.position.set(sp.x, sp.y + sp.h * 0.45, sp.z);
         mesh.rotation.y = this.rand() * Math.PI;
         mGroup.add(mesh);
-
-        if (sp.snow) {
-          const cap = new THREE.Mesh(
-            new THREE.ConeGeometry(sp.r * 0.42, sp.h * 0.42, 8),
-            new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.85, flatShading: true })
-          );
-          cap.position.set(sp.x, sp.y + sp.h * 0.74, sp.z);
-          cap.rotation.y = mesh.rotation.y;
-          mGroup.add(cap);
-        }
       }
 
       // 3. Sea-Stack Foothill Spires rising straight out of the Cloud Sea toward Mount Quiet's base

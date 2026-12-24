@@ -122,8 +122,8 @@
       tunic.receiveShadow = true;
       this.torso.add(tunic);
 
-      const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.185, 0.26, 10), matVest);
-      vest.position.y = 0.05;
+      const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.205, 0.25, 10), matVest);
+      vest.position.y = 0.055;
       vest.castShadow = true;
       this.torso.add(vest);
 

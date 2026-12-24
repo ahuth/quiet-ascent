@@ -15,6 +15,7 @@
       this.campsites = [];
       this.interactables = [];
       this.fireParticles = [];
+      this.noteSparkles = [];
       this.chimneySmoke = [];
       this.campLights = [];
       this.pennants = [];
@@ -479,7 +480,7 @@
           new THREE.ConeGeometry(0.45, 1.0, 3),
           new THREE.MeshStandardMaterial({ color: 0x241d1a, roughness: 0.95 })
         );
-        door.position.set(0, 0.48, 0.86);
+        door.position.set(0, 0.48, 0.92);
         tentGroup.add(door);
         campGroup.add(tentGroup);
 
@@ -561,28 +562,106 @@
         });
       }
 
-      // Field Note resting on a flat wooden stump
+      // Arlo's Field Letter — designed as a clear environmental focal point!
+      // Tall timber camp-post with fluttering coral cloth ribbon, warm overhanging lantern pooling gold light,
+      // tilted cream parchment with a bold coral wax seal, and subtle rising motes until read.
       if (note && noteOffset) {
-        const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 0.56, 7), this.matDarkWood);
-        stump.position.set(noteOffset.x, 0.28, noteOffset.z);
-        stump.castShadow = true;
-        campGroup.add(stump);
+        const noteStand = new THREE.Group();
+        noteStand.position.set(noteOffset.x, 0, noteOffset.z);
 
-        const paper = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.5), this.matPaper);
-        paper.position.set(noteOffset.x, 0.59, noteOffset.z);
-        paper.rotation.y = -0.35;
-        campGroup.add(paper);
+        // Aim the tilted letter cleanly toward the center/entry of the campsite
+        const faceAngle = Math.atan2(-noteOffset.x, -noteOffset.z);
+        noteStand.rotation.y = faceAngle;
+
+        // Flat wooden stump base
+        const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.62, 8), this.matDarkWood);
+        stump.position.y = 0.31;
+        stump.castShadow = true;
+        stump.receiveShadow = true;
+        noteStand.add(stump);
+
+        // Small angled wooden reading rest on the stump
+        const rest = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.66), this.matWood);
+        rest.position.set(0, 0.68, -0.02);
+        rest.rotation.x = 0.44;
+        rest.castShadow = true;
+        noteStand.add(rest);
+
+        // Cream parchment letter tilted toward the viewer + bold coral wax seal!
+        const letterGroup = new THREE.Group();
+        letterGroup.position.set(0, 0.72, 0.0);
+        letterGroup.rotation.x = 0.44;
+
+        const paper = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.035, 0.58), this.matPaper);
+        paper.castShadow = true;
+        letterGroup.add(paper);
+
+        // Folded envelope flap lines & bright coral-red wax seal right in the center
+        const waxSeal = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.085, 0.09, 0.025, 10),
+          this.matCoralCue
+        );
+        waxSeal.position.set(0, 0.024, 0.02);
+        letterGroup.add(waxSeal);
+
+        // Subtle coral ribbon band across the letter
+        const ribbonBand = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.015, 0.055), this.matCoralCue);
+        ribbonBand.position.set(0, 0.016, 0.02);
+        letterGroup.add(ribbonBand);
+
+        noteStand.add(letterGroup);
+
+        // Timber lantern post rising right behind the stump so you spot it from across camp!
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.085, 2.05, 6), this.matDarkWood);
+        post.position.set(0, 1.02, -0.44);
+        post.castShadow = true;
+        noteStand.add(post);
+
+        // Angled hanger arm reaching forward over the letter
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.62), this.matDarkWood);
+        arm.position.set(0, 1.92, -0.18);
+        arm.castShadow = true;
+        noteStand.add(arm);
+
+        // Warm brass lantern hanging directly over the parchment, casting a golden pool of light
+        const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 6), this.matIron);
+        lanternCap.position.set(0, 1.78, 0.06);
+        const lanternGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.24, 6), this.matAmberGlow);
+        lanternGlow.position.set(0, 1.62, 0.06);
+        const lanternLight = new THREE.PointLight(0xffcf6e, 1.25, 7.5, 1.5);
+        lanternLight.position.set(0, 1.45, 0.08);
+        noteStand.add(lanternCap, lanternGlow, lanternLight);
+
+        // Fluttering vivid coral trail-ribbon tied to the top of the post (movement + color draws the eye!)
+        const streamerGeo = new THREE.PlaneGeometry(0.75, 0.22);
+        streamerGeo.translate(0.375, 0, 0);
+        const streamer = new THREE.Mesh(
+          streamerGeo,
+          new THREE.MeshStandardMaterial({
+            color: 0xf24764,
+            emissive: 0x5c1120,
+            emissiveIntensity: 0.35,
+            side: THREE.DoubleSide,
+            roughness: 0.65,
+          })
+        );
+        streamer.position.set(0, 1.88, -0.44);
+        streamer.rotation.y = 0.4;
+        noteStand.add(streamer);
+        this.pennants.push({ mesh: streamer, phase: id * 1.3 + 0.5 });
+
+        campGroup.add(noteStand);
 
         this.wallColliders.push({
           type: 'cylinder',
           cx: pos.x + noteOffset.x,
           cz: pos.z + noteOffset.z,
-          radius: 0.38,
+          radius: 0.48,
           minY: pos.y,
-          maxY: pos.y + 0.72,
+          maxY: pos.y + 2.1,
         });
 
-        this.interactables.push({
+        const interactable = {
           type: 'note',
           id: `note-${id}`,
           campTag: name.toUpperCase(),
@@ -591,10 +670,33 @@
           body: note.body,
           signature: note.signature,
           position: pos.clone().add(noteOffset),
-          mesh: paper,
-          promptText: 'Read Note',
-          radius: 2.8,
-        });
+          mesh: letterGroup,
+          baseY: 0.72,
+          read: false,
+          promptText: 'Read Letter',
+          radius: 3.0,
+        };
+        this.interactables.push(interactable);
+
+        // Subtle sunlit golden motes drifting lazily upward over unread letters
+        const noteWorld = pos.clone().add(noteOffset);
+        for (let s = 0; s < 4; s++) {
+          const mote = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.055, 0),
+            new THREE.MeshBasicMaterial({
+              color: 0xffe99e,
+              transparent: true,
+              opacity: 0.75,
+            })
+          );
+          this.scene.add(mote);
+          this.noteSparkles.push({
+            mesh: mote,
+            origin: noteWorld.clone(),
+            offset: s / 4,
+            interactable,
+          });
+        }
       }
 
       this.scene.add(campGroup);
@@ -870,7 +972,7 @@
         this.scene.add(fl);
       }
 
-      // Cozy Base Campfire + Trailhead Note #0
+      // Cozy Base Campfire (no Arlo letter at Base Camp — Arlo's notes begin at Camp 1!)
       this._addCampsiteFurnishings({
         id: 0,
         name: 'Pinehead Base Camp',
@@ -878,17 +980,10 @@
         pos: basePos,
         tentOffset: null,
         fireOffset: new THREE.Vector3(2.5, 0, -2.5),
-        noteOffset: new THREE.Vector3(3.9, 0, -4.0),
+        noteOffset: null,
         spawnPos: new THREE.Vector3(0, 0.08, 60.5),
         triggerRadius: 7.5,
-        note: {
-          title: 'Trailhead Note',
-          body:
-            'Welcome to Pinehead Base Camp, Ada.\n\n' +
-            'Before you head through the archway, take a look at the trail map across the fire. The Forest Grotto ahead is quiet and enclosed — a gentle place to find your footing.\n\n' +
-            'Follow the coral blossoms, wooden arrows, and stone cairns up to Mosslight Hollow. I\'ll leave another note at Camp 1.',
-          signature: '— Arlo',
-        },
+        note: null,
       });
     }
 
@@ -1021,11 +1116,11 @@
         spawnPos: new THREE.Vector3(-2.2, 10.58, -3.4),
         triggerRadius: 6.0,
         note: {
-          title: 'Mosslight Hollow',
+          title: 'A Note Under the Lantern',
           body:
-            'Look back over the edge — you can still see the smoke curling up from Pinehead Lodge down below!\n\n' +
-            'The High Ravine ahead climbs steeply toward the East cliff cleft. A fallen cedar blocks the low path just past the bridge, so you\'ll need to crouch (C / Ctrl / Shift, or B / LT) to slip beneath it.\n\n' +
-            'Where the ledges pull wider apart, try crouching while running and pressing Jump — a clean running Long Jump sails right over the coral-marked edges.',
+            'If someone else is following the old grotto trail — welcome to Mosslight Hollow. Look back over the edge and you can still see the smoke curling up from Pinehead Lodge below.\n\n' +
+            'The High Ravine ahead gets steeper. A fallen cedar blocks the low path just past the bridge, so try hitting crouch while running (C / Ctrl / Shift, or B / LT) to slide cleanly underneath.\n\n' +
+            'Where the ledges pull wider apart, jump straight out of a slide or running crouch to clear the coral-marked gaps. I\'ll leave more notes at the camps ahead.',
           signature: '— Arlo',
         },
       });
@@ -1253,8 +1348,9 @@
     // =========================================================================
     _buildSunburstCleft() {
       const y = 33.5;
-      // Wide solid bedrock passage floor (x = 13.0 to 35.0, y = 33.5, z = -44.0)
+      // Natural cavern bedrock starts slightly below y so earthSkin & flagstones sit cleanly on top with zero overlap
       const cleftFloor = this._addBoxPlatform(new THREE.Vector3(24.0, y, -44.0), 22.0, 38.0, 4.8, 0, 'cavern');
+      cleftFloor.mesh.position.y = y - 0.06;
 
       const cleftGroup = new THREE.Group();
 
@@ -1555,11 +1651,29 @@
         sm.mesh.material.opacity = (1 - t) * 0.4;
       }
 
-      // Gently floating notes
+      // Gently breathing letters & subtle unread golden motes
       for (const item of this.interactables) {
         if (item.type === 'note' && item.mesh) {
-          item.mesh.position.y = 0.59 + Math.sin(time * 2.6) * 0.025;
+          const base = item.baseY !== undefined ? item.baseY : 0.72;
+          item.mesh.position.y = base + Math.sin(time * 2.4) * (item.read ? 0.004 : 0.016);
         }
+      }
+
+      for (const sp of this.noteSparkles) {
+        if (sp.interactable && sp.interactable.read) {
+          sp.mesh.visible = false;
+          continue;
+        }
+        sp.mesh.visible = true;
+        const t = (time * 0.34 + sp.offset) % 1;
+        const ang = time * 1.4 + sp.offset * Math.PI * 2;
+        sp.mesh.position.set(
+          sp.origin.x + Math.cos(ang) * 0.28,
+          sp.origin.y + 0.78 + t * 0.95,
+          sp.origin.z + Math.sin(ang) * 0.28
+        );
+        sp.mesh.scale.setScalar(Math.sin(t * Math.PI) * 1.1 + 0.2);
+        sp.mesh.material.opacity = Math.sin(t * Math.PI) * 0.8;
       }
 
       // Breeze-fluttered pennants

@@ -12,7 +12,11 @@
       }
 
       this.canvas = document.getElementById('game-canvas');
-      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+      this.renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        antialias: true,
+        logarithmicDepthBuffer: true,
+      });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.enabled = true;
@@ -434,6 +438,7 @@
         this.ui.showPrompt(nearest.promptText, this.input.lastInputMode);
         if (this.input.interactPressed) {
           if (nearest.type === 'note') {
+            nearest.read = true;
             this.sound.playNoteOpen();
             this.ui.openNote(nearest);
           } else if (nearest.type === 'map') {
