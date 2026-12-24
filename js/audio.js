@@ -45,6 +45,15 @@
       return this.muted;
     }
 
+    setPaused(paused) {
+      if (!this.ctx) return;
+      if (paused) {
+        if (this.ctx.state === 'running') this.ctx.suspend();
+      } else if (!this.muted) {
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+    }
+
     _createNoiseBuffer(seconds = 3) {
       const len = this.ctx.sampleRate * seconds;
       const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);

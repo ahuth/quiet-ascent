@@ -122,6 +122,14 @@
 
       this._bindUIEvents();
       window.addEventListener('resize', () => this._onResize());
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this.sound.setPaused(true);
+        } else {
+          this.lastFrameTime = performance.now();
+          this.sound.setPaused(false);
+        }
+      });
 
       this._loop();
     }
@@ -1198,8 +1206,15 @@
     _loop() {
       requestAnimationFrame(() => this._loop());
 
+      // Pause all simulation & rendering when tab is hidden
+      if (document.hidden) return;
+
       const now = performance.now();
-      const dt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
+      const elapsedMs = now - this.lastFrameTime;
+      // Cap at 60 FPS so 120Hz ProMotion displays don't double CPU/GPU heat
+      if (elapsedMs < 15.5) return;
+
+      const dt = Math.min(0.05, elapsedMs / 1000);
       this.lastFrameTime = now;
       this.elapsedTime += dt;
 
@@ -1229,14 +1244,17 @@
         if (this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeNote();
         }
+        return; // Freeze 3D rendering while reading a note
       } else if (this.ui.mapOpen) {
         if (this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeMap();
         }
+        return; // Freeze 3D rendering while viewing the trail map
       } else if (this.ui.helpOpen) {
         if (this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeHelp();
         }
+        return; // Freeze 3D rendering while viewing controls help
       } else {
         this._updatePlayer(dt);
       }
