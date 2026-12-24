@@ -31,6 +31,31 @@
       this.cameraOccluders = [];
       this.wallColliders = []; // Solid cliff, tree-trunk & boulder colliders so Ada never passes through world geometry!
 
+      // Shared unit geometries to dramatically cut GPU memory & shader/VAO state swaps
+      this.unitDodeca = new THREE.DodecahedronGeometry(1, 1);
+      this.unitDodecaLow = new THREE.DodecahedronGeometry(1, 0);
+      this.unitCyl6 = new THREE.CylinderGeometry(1, 1, 1, 6);
+      this.unitCone7 = new THREE.ConeGeometry(1, 1, 7);
+      this.unitBox = new THREE.BoxGeometry(1, 1, 1);
+
+      // Batched static instance transforms (rendered as InstancedMeshes at end of constructor -> ~700 fewer draw calls!)
+      this._pineTrunkMatrices = [];
+      this._pineFoliageMatricesA = [];
+      this._pineFoliageMatricesB = [];
+      this._broadleafTrunkMatrices = [];
+      this._broadleafCanopyCastA = [];
+      this._broadleafCanopyA = [];
+      this._broadleafCanopyB = [];
+      this._broadleafCanopyC = [];
+      this._boulderMatrices = [];
+      this._bushMatrices = [];
+
+      // Scratch objects for zero-GC per-frame updates
+      this._tmpFogTarget = new THREE.Color();
+      this._tmpAway = new THREE.Vector3();
+      this._lastSunSnapX = Infinity;
+      this._lastSunSnapZ = Infinity;
+
       // Atmosphere colors for smooth Grotto -> Reveal transition (plus underwater dive tint!)
       this.grottoFogColor = new THREE.Color(0x9bc4cc);
       this.revealFogColor = new THREE.Color(0xb8dcf5);
@@ -51,6 +76,9 @@
       this._buildCloudSea();
       this._buildRevealMountain();
       this._buildDistantRanges();
+
+      // Flush all collected static instanced geometry (pines, boulders, bushes) into just 5 draw calls!
+      this._flushStaticInstances();
     }
 
     _initSharedMaterials() {
@@ -140,7 +168,10 @@
           }
         `,
       });
-      this.scene.add(new THREE.Mesh(skyGeo, skyMat));
+      const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+      skyMesh.matrixAutoUpdate = false;
+      skyMesh.updateMatrix();
+      this.scene.add(skyMesh);
 
       // Warm alpine sun high to the East-Northeast
       const sunMesh = new THREE.Mesh(
@@ -148,6 +179,8 @@
         new THREE.MeshBasicMaterial({ color: 0xfff0ba, fog: false })
       );
       sunMesh.position.set(270, 200, -170);
+      sunMesh.matrixAutoUpdate = false;
+      sunMesh.updateMatrix();
       this.scene.add(sunMesh);
 
       // Balanced cool sky + mossy ground bounce so shadows stay crisp & legible (never near-black!)
@@ -157,16 +190,17 @@
       this.sunLight = new THREE.DirectionalLight(0xffefc7, 1.58);
       this.sunLight.position.set(55, 88, 30);
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.width = 2048;
-      this.sunLight.shadow.mapSize.height = 2048;
-      this.sunLight.shadow.camera.near = 10;
-      this.sunLight.shadow.camera.far = 260;
-      const d = 68;
+      // Tight ±40m shadow frustum at 1024x1024 gives crisp shadow texels around Ada with 4x fewer shadow pixels!
+      this.sunLight.shadow.mapSize.width = 1024;
+      this.sunLight.shadow.mapSize.height = 1024;
+      this.sunLight.shadow.camera.near = 15;
+      this.sunLight.shadow.camera.far = 210;
+      const d = 40;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
       this.sunLight.shadow.camera.bottom = -d;
-      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.bias = -0.0006;
       this.scene.add(this.sunLight);
       this.scene.add(this.sunLight.target);
 
@@ -305,6 +339,8 @@
       });
       const floor = new THREE.Mesh(geo, floorMat);
       floor.receiveShadow = true;
+      floor.matrixAutoUpdate = false;
+      floor.updateMatrix();
       this.scene.add(floor);
 
       // Unified crystal-turquoise swimmable Grotto Waterway covering z in [-76, 48]
@@ -320,9 +356,11 @@
       const waterway = new THREE.Mesh(new THREE.PlaneGeometry(54, 126), waterMat);
       waterway.rotation.x = -Math.PI / 2;
       waterway.position.set(-2, this.waterLevel, -14);
+      waterway.matrixAutoUpdate = false;
+      waterway.updateMatrix();
       this.scene.add(waterway);
 
-      // Underwater riverbed charm: smooth sunken pebbles, swaying kelp & glowing river crystals!
+      // Underwater riverbed charm: smooth sunken pebbles, swaying kelp & glowing river crystals (shared geometries!)
       const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x4f6873, roughness: 0.85, flatShading: true });
       const kelpMat = new THREE.MeshStandardMaterial({ color: 0x1e8a6b, roughness: 0.8, side: THREE.DoubleSide });
       const glowStoneMat = new THREE.MeshStandardMaterial({
@@ -332,6 +370,9 @@
         roughness: 0.4,
         flatShading: true,
       });
+      const crystalGeo = new THREE.OctahedronGeometry(1, 0);
+      const kelpGeo = new THREE.ConeGeometry(0.11, 1, 4);
+      kelpGeo.translate(0, 0.5, 0);
 
       for (let i = 0; i < 44; i++) {
         const px = -15 + this.rand() * 28;
@@ -341,24 +382,30 @@
 
         if (i % 4 === 0) {
           // Subtle glowing turquoise river crystal tucked on the riverbed
-          const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.28 + this.rand() * 0.2, 0), glowStoneMat);
-          crystal.scale.set(0.8, 1.4, 0.8);
+          const sc = 0.28 + this.rand() * 0.2;
+          const crystal = new THREE.Mesh(crystalGeo, glowStoneMat);
+          crystal.scale.set(sc * 0.8, sc * 1.4, sc * 0.8);
           crystal.position.set(px, py + 0.2, pz);
           crystal.rotation.set(this.rand() * 0.4, this.rand() * 3, this.rand() * 0.4);
+          crystal.matrixAutoUpdate = false;
+          crystal.updateMatrix();
           this.scene.add(crystal);
         } else if (i % 2 === 0) {
           // Swaying underwater aquatic reed/kelp tuft
           const h = 0.75 + this.rand() * 0.7;
-          const kelp = new THREE.Mesh(new THREE.ConeGeometry(0.11, h, 4), kelpMat);
-          kelp.geometry.translate(0, h / 2, 0);
+          const kelp = new THREE.Mesh(kelpGeo, kelpMat);
+          kelp.scale.set(1, h, 1);
           kelp.position.set(px, py, pz);
           this.scene.add(kelp);
           this.underwaterPlants.push({ mesh: kelp, phase: this.rand() * Math.PI * 2 });
         } else {
-          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + this.rand() * 0.4, 0), pebbleMat);
-          rock.scale.set(1.3, 0.55, 1.1);
+          const r = 0.35 + this.rand() * 0.4;
+          const rock = new THREE.Mesh(this.unitDodecaLow, pebbleMat);
+          rock.scale.set(r * 1.3, r * 0.55, r * 1.1);
           rock.position.set(px, py + 0.14, pz);
           rock.rotation.y = this.rand() * Math.PI;
+          rock.matrixAutoUpdate = false;
+          rock.updateMatrix();
           this.scene.add(rock);
         }
       }
@@ -407,20 +454,25 @@
         }
       }
 
-      // Crown high cliff tops with dense pines so the skyline feels rich & organic
+      // Crown high cliff tops with batched instanced pines (reduces ~300 draw calls to 3!)
       if (topY > 24) {
         const treeCount = 1 + Math.floor(this.rand() * 2);
+        const cosR = Math.cos(rotY);
+        const sinR = Math.sin(rotY);
         for (let t = 0; t < treeCount; t++) {
-          const pine = this.createPineTree(1.25 + this.rand() * 0.85);
-          pine.position.set(
-            (this.rand() - 0.5) * radiusX * 0.9,
-            h + 0.8,
-            (this.rand() - 0.5) * radiusZ * 0.9
-          );
-          group.add(pine);
+          const lx = (this.rand() - 0.5) * radiusX * 0.9;
+          const lz = (this.rand() - 0.5) * radiusZ * 0.9;
+          const wx = x + lx * cosR + lz * sinR;
+          const wz = z - lx * sinR + lz * cosR;
+          const wy = baseY + h + 0.8;
+          this._queuePineInstance(wx, wy, wz, 1.25 + this.rand() * 0.85, this.rand() * Math.PI * 2);
         }
       }
 
+      group.updateMatrixWorld(true);
+      group.traverse((obj) => {
+        obj.matrixAutoUpdate = false;
+      });
       this.scene.add(group);
       // Register solid cliff collider so Ada cannot clip into grotto cliff faces
       this.wallColliders.push({
@@ -517,8 +569,10 @@
       );
       overlookPillar.scale.set(1.1, 1, 0.78);
       overlookPillar.position.set(58.8, 9.2, -64.0);
-      overlookPillar.castShadow = true;
+      overlookPillar.castShadow = false;
       overlookPillar.receiveShadow = true;
+      overlookPillar.matrixAutoUpdate = false;
+      overlookPillar.updateMatrix();
       this.scene.add(overlookPillar);
     }
 
@@ -570,11 +624,119 @@
       }
     }
 
-    // Stylized Broadleaf Tree (Ref 6 style: rounded layered canopy puffs + warm bark trunk)
+    // Queue a static pine tree into InstancedMesh transform arrays (0 draw calls per tree!)
+    _queuePineInstance(x, y, z, scale = 1, rotY = 0) {
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+      const pos = new THREE.Vector3();
+      const scl = new THREE.Vector3();
+
+      // Trunk
+      pos.set(x, y + 0.9 * scale, z);
+      scl.set(0.2 * scale, 1.8 * scale, 0.2 * scale);
+      m.compose(pos, q, scl);
+      this._pineTrunkMatrices.push(m.clone());
+
+      const targetArr = this.rand() > 0.5 ? this._pineFoliageMatricesA : this._pineFoliageMatricesB;
+      const tiers = [
+        { y: 2.2, r: 1.38, h: 2.0 },
+        { y: 3.45, r: 1.06, h: 1.8 },
+        { y: 4.55, r: 0.72, h: 1.5 },
+        { y: 5.45, r: 0.4, h: 1.15 },
+      ];
+      for (const t of tiers) {
+        pos.set(x, y + t.y * scale, z);
+        scl.set(t.r * scale, t.h * scale, t.r * scale);
+        m.compose(pos, q, scl);
+        targetArr.push(m.clone());
+      }
+    }
+
+      // Queue a static green broadleaf tree into InstancedMesh transform arrays (cuts ~180 draw calls -> 5!)
+    _queueBroadleafInstance(x, y, z, scale = 1, rotY = 0) {
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const pos = new THREE.Vector3();
+      const scl = new THREE.Vector3();
+
+      // Trunk
+      pos.set(x, y + 1.4 * scale, z);
+      scl.set(0.3 * scale, 2.8 * scale, 0.3 * scale);
+      m.compose(pos, q, scl);
+      this._broadleafTrunkMatrices.push(m.clone());
+
+      const puffs = [
+        [0, 3.55, 0, 1.55, 1.05],
+        [-0.95, 3.05, 0.45, 1.12, 0.82],
+        [0.95, 3.1, -0.35, 1.18, 0.84],
+        [0.15, 3.05, -0.92, 1.05, 0.78],
+        [-0.25, 3.15, 0.92, 1.02, 0.76],
+        [0.1, 4.3, 0.05, 1.02, 0.78],
+      ];
+      for (let i = 0; i < puffs.length; i++) {
+        const [px, py, pz, r, sy] = puffs[i];
+        const wx = x + (px * cosR + pz * sinR) * scale;
+        const wz = z + (-px * sinR + pz * cosR) * scale;
+        pos.set(wx, y + py * scale, wz);
+        scl.set(r * 1.08 * scale, r * sy * scale, r * 1.05 * scale);
+        m.compose(pos, q, scl);
+        if (i === 0) {
+          this._broadleafCanopyCastA.push(m.clone());
+        } else if (i % 3 === 0) {
+          this._broadleafCanopyA.push(m.clone());
+        } else if (i % 3 === 1) {
+          this._broadleafCanopyB.push(m.clone());
+        } else {
+          this._broadleafCanopyC.push(m.clone());
+        }
+      }
+    }
+
+    _flushStaticInstances() {
+      const makeInst = (geo, mat, matrices, castShadow = false) => {
+        if (!matrices.length) return;
+        const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+        for (let i = 0; i < matrices.length; i++) {
+          inst.setMatrixAt(i, matrices[i]);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.castShadow = castShadow;
+        inst.receiveShadow = true;
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
+        this.scene.add(inst);
+      };
+
+      makeInst(this.unitCyl6, this.matBark, this._pineTrunkMatrices, false);
+      makeInst(this.unitCone7, this.matPineA, this._pineFoliageMatricesA, false);
+      makeInst(this.unitCone7, this.matPineB, this._pineFoliageMatricesB, false);
+      makeInst(this.unitCyl6, this.matBark, this._broadleafTrunkMatrices, true);
+      makeInst(this.unitDodeca, this.matFoliageA, this._broadleafCanopyCastA, true);
+      makeInst(this.unitDodeca, this.matFoliageA, this._broadleafCanopyA, false);
+      makeInst(this.unitDodeca, this.matFoliageB, this._broadleafCanopyB, false);
+      makeInst(this.unitDodeca, this.matFoliageC, this._broadleafCanopyC, false);
+      makeInst(
+        this.unitDodecaLow,
+        new THREE.MeshStandardMaterial({ color: 0x545e6b, roughness: 0.9, flatShading: true }),
+        this._boulderMatrices,
+        true
+      );
+      makeInst(
+        this.unitDodecaLow,
+        new THREE.MeshStandardMaterial({ color: 0x24782e, roughness: 0.88, flatShading: true }),
+        this._bushMatrices,
+        false
+      );
+    }
+
+    // Stylized Broadleaf Tree using shared unit geometries (Ref 6 style)
     createBroadleafTree(scale = 1, blossom = false) {
       const group = new THREE.Group();
 
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 2.8, 7), this.matBark);
+      const trunk = new THREE.Mesh(this.unitCyl6, this.matBark);
+      trunk.scale.set(0.3, 2.8, 0.3);
       trunk.position.y = 1.4;
       trunk.castShadow = true;
       trunk.receiveShadow = true;
@@ -595,10 +757,10 @@
       for (let i = 0; i < puffs.length; i++) {
         const [px, py, pz, r, sy] = puffs[i];
         const m = canopyMats[i % canopyMats.length];
-        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), m);
+        const puff = new THREE.Mesh(this.unitDodeca, m);
         puff.position.set(px, py, pz);
-        puff.scale.set(1.08, sy, 1.05);
-        puff.castShadow = true;
+        puff.scale.set(r * 1.08, r * sy, r * 1.05);
+        puff.castShadow = i === 0; // Main canopy casts clean shadow; sub-puffs skip redundant shadow pass!
         puff.receiveShadow = true;
         group.add(puff);
       }
@@ -692,10 +854,7 @@
       for (const [tx, tz, sc] of treeRingSpots) {
         const y = this.getGrottoGroundHeight(tx, tz);
         if (y === null || y < -3.2) continue;
-        const tree = this.createBroadleafTree(sc, false);
-        tree.position.set(tx, y - 0.15, tz);
-        tree.rotation.y = this.rand() * Math.PI * 2;
-        this.scene.add(tree);
+        this._queueBroadleafInstance(tx, y - 0.15, tz, sc, this.rand() * Math.PI * 2);
         // Solid trunk collider
         this.wallColliders.push({
           type: 'cylinder',
@@ -707,9 +866,12 @@
         });
       }
 
-      // 2. Perimeter Boulders & Ferns framing the brook & cliffs
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0x545e6b, roughness: 0.9, flatShading: true });
-      const bushMat = new THREE.MeshStandardMaterial({ color: 0x24782e, roughness: 0.88, flatShading: true });
+      // 2. Perimeter Boulders & Ferns batched into InstancedMeshes (cuts ~48 draw calls to 2!)
+      const mInst = new THREE.Matrix4();
+      const qInst = new THREE.Quaternion();
+      const eInst = new THREE.Euler();
+      const pInst = new THREE.Vector3();
+      const sInst = new THREE.Vector3();
 
       for (let i = 0; i < 48; i++) {
         const z = -62 + this.rand() * 168;
@@ -721,14 +883,16 @@
 
         const r = 0.65 + this.rand() * 1.1;
         const isBush = i % 3 === 0;
-        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), isBush ? bushMat : rockMat);
-        b.scale.set(1.2, 0.72, 1.05);
-        b.position.set(x, y + r * 0.32, z);
-        b.rotation.set(this.rand(), this.rand() * 3, this.rand());
-        b.castShadow = true;
-        b.receiveShadow = true;
-        this.scene.add(b);
-        if (!isBush) {
+        pInst.set(x, y + r * 0.32, z);
+        eInst.set(this.rand(), this.rand() * 3, this.rand());
+        qInst.setFromEuler(eInst);
+        sInst.set(r * 1.2, r * 0.72, r * 1.05);
+        mInst.compose(pInst, qInst, sInst);
+
+        if (isBush) {
+          this._bushMatrices.push(mInst.clone());
+        } else {
+          this._boulderMatrices.push(mInst.clone());
           this.wallColliders.push({
             type: 'cylinder',
             cx: x,
@@ -740,9 +904,11 @@
         }
       }
 
-      // Cattails / reeds along the brook banks (Ref 5!)
+      // Cattails / reeds along the brook banks (shared geometries & frozen matrices!)
       const reedMat = new THREE.MeshStandardMaterial({ color: 0x458c3e, roughness: 0.85 });
       const tipMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.9 });
+      const stemGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.4, 5);
+      const tipGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.34, 6);
       const reedCoords = [
         [-6.5, 36], [5.8, 34], [-7.2, 26], [7.8, 25], [-10.8, 17], [-13.5, 11],
       ];
@@ -750,12 +916,16 @@
         const ry = this.getGrottoGroundHeight(rx, rz);
         if (ry === null) continue;
         for (let k = 0; k < 4; k++) {
-          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.4, 5), reedMat);
+          const stem = new THREE.Mesh(stemGeo, reedMat);
           stem.position.set(rx + (this.rand() - 0.5) * 0.9, ry + 0.6, rz + (this.rand() - 0.5) * 0.9);
           stem.rotation.z = (this.rand() - 0.5) * 0.25;
-          const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.34, 6), tipMat);
+          const tip = new THREE.Mesh(tipGeo, tipMat);
           tip.position.y = 0.52;
+          tip.matrixAutoUpdate = false;
+          tip.updateMatrix();
           stem.add(tip);
+          stem.matrixAutoUpdate = false;
+          stem.updateMatrix();
           this.scene.add(stem);
         }
       }
@@ -798,20 +968,22 @@
         flatShading: true,
       });
 
-      // Lower billowing sea of stylized clouds filling the chasm below Cloudbreak Overlook (Refs 1-4!)
+      // Lower billowing sea of stylized clouds using shared unit geometry!
       for (let i = 0; i < 48; i++) {
         const group = new THREE.Group();
         const puffs = 3 + Math.floor(this.rand() * 3);
         const mat = i % 2 === 0 ? cloudMatBright : cloudMatSoft;
         for (let p = 0; p < puffs; p++) {
           const r = 6.5 + this.rand() * 9.5;
-          const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), mat);
+          const puff = new THREE.Mesh(this.unitDodeca, mat);
           puff.position.set(
             (p - puffs / 2) * 8.5,
             (this.rand() - 0.5) * 3.2,
             (this.rand() - 0.5) * 7.0
           );
-          puff.scale.set(1.45, 0.52, 1.15);
+          puff.scale.set(r * 1.45, r * 0.52, r * 1.15);
+          puff.matrixAutoUpdate = false;
+          puff.updateMatrix();
           group.add(puff);
         }
         const cx = 48 + this.rand() * 260;
@@ -828,15 +1000,17 @@
         });
       }
 
-      // High sculpted alpine clouds drifting past the Mountain's shoulders (Refs 2-4!)
+      // High sculpted alpine clouds using shared unit geometry!
       for (let i = 0; i < 16; i++) {
         const group = new THREE.Group();
         const puffs = 3 + Math.floor(this.rand() * 2);
         for (let p = 0; p < puffs; p++) {
           const r = 5.5 + this.rand() * 6.5;
-          const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), cloudMatBright);
+          const puff = new THREE.Mesh(this.unitDodeca, cloudMatBright);
           puff.position.set((p - puffs / 2) * 7.2, (this.rand() - 0.5) * 2.2, (this.rand() - 0.5) * 4.5);
-          puff.scale.set(1.5, 0.54, 1.0);
+          puff.scale.set(r * 1.5, r * 0.54, r * 1.0);
+          puff.matrixAutoUpdate = false;
+          puff.updateMatrix();
           group.add(puff);
         }
         const cx = 95 + this.rand() * 220;
@@ -997,6 +1171,8 @@
         const marker = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), this.matBlossom);
         marker.position.set(0, 1.0, 0);
         ig.add(marker);
+        ig.updateMatrixWorld(true);
+        ig.traverse((o) => { o.matrixAutoUpdate = false; });
         this.scene.add(ig);
       }
 
@@ -1039,7 +1215,17 @@
         };
       });
 
-      // Build crisp stepping ledges, wooden bridges & subtle warm path connectors along the zig-zag route
+      // Build crisp stepping ledges, wooden bridges & subtle warm path connectors as 3 InstancedMeshes (65 -> 3 draw calls!)
+      const ledgeGeo = new THREE.CylinderGeometry(2.6, 1.8, 1.3, 6);
+      const trailSegGeo = new THREE.CylinderGeometry(0.45, 0.45, 1.0, 5);
+      const stoneLedgeMats = [];
+      const bridgeLedgeMats = [];
+      const trailSegMats = [];
+      const tmpMat = new THREE.Matrix4();
+      const tmpQuat = new THREE.Quaternion();
+      const tmpScale = new THREE.Vector3(1, 1, 1);
+      const upVec = new THREE.Vector3(0, 1, 0);
+
       for (let i = 0; i < worldPts.length - 1; i++) {
         const a = worldPts[i].localPos;
         const b = worldPts[i + 1].localPos;
@@ -1047,31 +1233,40 @@
         for (let s = 0; s < steps; s++) {
           const t = s / steps;
           const p = a.clone().lerp(b, t);
-          // Re-project onto mountain hull so path hugs the craggy surface cleanly
           const ang = Math.atan2(p.z, p.x);
           const surfR = getMountainR(p.y, ang) + 2.2;
           if (p.y < height - 10) {
             p.x = Math.cos(ang) * surfR;
             p.z = Math.sin(ang) * surfR;
           }
-
-          const ledge = new THREE.Mesh(
-            new THREE.CylinderGeometry(2.6, 1.8, 1.3, 6),
-            worldPts[i].bridge ? matBridgeWood : matPathLedge
-          );
-          ledge.position.copy(p);
-          mGroup.add(ledge);
+          tmpQuat.identity();
+          tmpScale.set(1, 1, 1);
+          tmpMat.compose(p, tmpQuat, tmpScale);
+          if (worldPts[i].bridge) bridgeLedgeMats.push(tmpMat.clone());
+          else stoneLedgeMats.push(tmpMat.clone());
         }
 
-        // Crisp slender warm trail segment connecting waypoints so the zig-zag route reads clearly from afar!
         const dir = b.clone().sub(a);
         const len = dir.length();
         const mid = a.clone().add(b).multiplyScalar(0.5);
-        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, len, 5), matTrailLine);
-        seg.position.copy(mid);
-        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-        mGroup.add(seg);
+        tmpQuat.setFromUnitVectors(upVec, dir.normalize());
+        tmpScale.set(1, len, 1);
+        tmpMat.compose(mid, tmpQuat, tmpScale);
+        trailSegMats.push(tmpMat.clone());
       }
+
+      const addMountainInst = (geo, mat, list) => {
+        if (!list.length) return;
+        const inst = new THREE.InstancedMesh(geo, mat, list.length);
+        for (let i = 0; i < list.length; i++) inst.setMatrixAt(i, list[i]);
+        inst.instanceMatrix.needsUpdate = true;
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
+        mGroup.add(inst);
+      };
+      addMountainInst(ledgeGeo, matPathLedge, stoneLedgeMats);
+      addMountainInst(ledgeGeo, matBridgeWood, bridgeLedgeMats);
+      addMountainInst(trailSegGeo, matTrailLine, trailSegMats);
 
       // Build glowing distant Campsite Beacons + fluttering banners + rising smoke wisps on the mountain!
       for (const wp of worldPts) {
@@ -1142,13 +1337,14 @@
         [210, 175, 58, 135],
         [165, -210, 56, 145],
       ];
+      const rangeMat = new THREE.MeshStandardMaterial({ color: 0x87a4bf, roughness: 0.95, flatShading: true });
       for (const [rx, rz, rad, h] of ranges) {
-        const peak = new THREE.Mesh(
-          new THREE.ConeGeometry(rad, h, 7),
-          new THREE.MeshStandardMaterial({ color: 0x87a4bf, roughness: 0.95, flatShading: true })
-        );
+        const peak = new THREE.Mesh(this.unitCone7, rangeMat);
+        peak.scale.set(rad, h, rad);
         peak.position.set(rx, h * 0.4 - 22, rz);
         peak.rotation.y = this.rand() * Math.PI;
+        peak.matrixAutoUpdate = false;
+        peak.updateMatrix();
         this.scene.add(peak);
       }
     }
@@ -1206,15 +1402,15 @@
     }
 
     update(dt, time, playerPos, sound, cameraUnderwater = false) {
-      // Smooth atmosphere transition: Underwater dive tint OR cozy Grotto mist -> crisp Alpine Reveal visibility!
+      // Smooth atmosphere transition (zero per-frame Color allocation!)
       const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 30, 47) : 0;
       if (cameraUnderwater) {
         this.currentFogColor.lerp(this.underwaterFogColor, Math.min(1, dt * 10));
         this.scene.fog.color.copy(this.currentFogColor);
         this.scene.fog.density += (0.045 - this.scene.fog.density) * Math.min(1, dt * 10);
       } else {
-        const targetCol = this.grottoFogColor.clone().lerp(this.revealFogColor, revealBlend);
-        this.currentFogColor.lerp(targetCol, Math.min(1, dt * 8));
+        this._tmpFogTarget.copy(this.grottoFogColor).lerp(this.revealFogColor, revealBlend);
+        this.currentFogColor.lerp(this._tmpFogTarget, Math.min(1, dt * 8));
         this.scene.fog.color.copy(this.currentFogColor);
         const targetDensity = THREE.MathUtils.lerp(0.0017, 0.00095, revealBlend);
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
@@ -1284,11 +1480,11 @@
             if (dist < 4.0) {
               b.state = 'flying';
               b.flyTimer = 0;
-              const away = b.group.position.clone().sub(playerPos);
-              away.y = 0;
-              if (away.lengthSq() < 0.01) away.set(1, 0, 0);
-              away.normalize();
-              b.vel.set(away.x * 7.2 + (Math.random() - 0.5) * 2.2, 4.8, away.z * 7.2 + (Math.random() - 0.5) * 2.2);
+              this._tmpAway.copy(b.group.position).sub(playerPos);
+              this._tmpAway.y = 0;
+              if (this._tmpAway.lengthSq() < 0.01) this._tmpAway.set(1, 0, 0);
+              this._tmpAway.normalize();
+              b.vel.set(this._tmpAway.x * 7.2 + (Math.random() - 0.5) * 2.2, 4.8, this._tmpAway.z * 7.2 + (Math.random() - 0.5) * 2.2);
               b.group.rotation.y = Math.atan2(b.vel.x, b.vel.z);
               if (sound) sound.playBirdFlutter();
             }
@@ -1321,11 +1517,17 @@
         }
       }
 
-      // Keep shadow frustum centered neatly around Ada
+      // Update shadow frustum only when Ada moves > 0.25m (prevents subtle shadow shimmer & extra matrix work)
       if (playerPos && this.sunLight) {
-        this.sunLight.position.set(playerPos.x + 48, playerPos.y + 78, playerPos.z + 24);
-        this.sunLight.target.position.copy(playerPos);
-        this.sunLight.target.updateMatrixWorld();
+        const sx = Math.round(playerPos.x * 4) * 0.25;
+        const sz = Math.round(playerPos.z * 4) * 0.25;
+        if (sx !== this._lastSunSnapX || sz !== this._lastSunSnapZ) {
+          this._lastSunSnapX = sx;
+          this._lastSunSnapZ = sz;
+          this.sunLight.position.set(sx + 48, playerPos.y + 78, sz + 24);
+          this.sunLight.target.position.set(sx, playerPos.y, sz);
+          this.sunLight.target.updateMatrixWorld();
+        }
       }
     }
   }

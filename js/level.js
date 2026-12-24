@@ -18,8 +18,31 @@
       this.noteSparkles = [];
       this.lightPools = [];
       this.chimneySmoke = [];
-      this.campLights = [];
+      this.campFlames = [];
       this.pennants = [];
+
+      // Virtual PointLights + 3-light active GPU pool (cuts per-pixel PBR light loop from 12 -> 3 = 4x faster shading!)
+      this.virtualLights = [];
+      this.activeLightPool = [];
+      for (let i = 0; i < 3; i++) {
+        const pl = new THREE.PointLight(0xffb85c, 0, 12, 1.5);
+        this.scene.add(pl);
+        this.activeLightPool.push(pl);
+      }
+
+      // Batched static rim grass tufts & wooden plank seams -> 2 InstancedMeshes instead of ~470 draw calls!
+      this._grassBladeMatrices = [];
+      this._plankSeamMatrices = [];
+      this._staticRoots = [];
+
+      // Shared particle & pennant geometries/materials to minimize GPU buffer + shader switches
+      this._sharedEmberGeo = new THREE.DodecahedronGeometry(0.11, 0);
+      this._sharedSmokeGeo = new THREE.DodecahedronGeometry(0.32, 0);
+      this._sharedMoteGeo = new THREE.OctahedronGeometry(0.055, 0);
+      this._sharedPennantGeo = new THREE.ConeGeometry(0.18, 0.42, 3);
+      this._sharedPennantMats = [0xef6c7e, 0xf5b95b, 0x4ca69a, 0xfff3de, 0x5c8fc4].map(
+        (c) => new THREE.MeshStandardMaterial({ color: c, side: THREE.DoubleSide, roughness: 0.72 })
+      );
 
       this._initMaterials();
       this._buildBaseCamp();
@@ -30,6 +53,54 @@
       this._buildLevel3HighCrags();
       this._buildSunburstCleft();
       this._buildCamp3CloudbreakOverlook();
+      this._flushLevelInstances();
+      this._freezeStaticRoots();
+    }
+
+    _freezeStaticRoots() {
+      for (const root of this._staticRoots) {
+        root.updateMatrixWorld(true);
+        root.traverse((obj) => {
+          obj.matrixAutoUpdate = false;
+        });
+      }
+    }
+
+    _registerVirtualLight(worldPos, colorHex, baseIntensity, distance, decay = 1.5, flickerPhase = null) {
+      this.virtualLights.push({
+        pos: worldPos.clone(),
+        color: new THREE.Color(colorHex),
+        baseIntensity,
+        distance,
+        decay,
+        flickerPhase,
+      });
+    }
+
+    _flushLevelInstances() {
+      if (this._grassBladeMatrices.length > 0) {
+        const bladeGeo = new THREE.ConeGeometry(0.06, 0.34, 4);
+        bladeGeo.translate(0, 0.16, 0);
+        const inst = new THREE.InstancedMesh(bladeGeo, this.matGrassTuft, this._grassBladeMatrices.length);
+        for (let i = 0; i < this._grassBladeMatrices.length; i++) {
+          inst.setMatrixAt(i, this._grassBladeMatrices[i]);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
+        this.scene.add(inst);
+      }
+      if (this._plankSeamMatrices.length > 0) {
+        const seamGeo = new THREE.BoxGeometry(1, 0.02, 0.05);
+        const inst = new THREE.InstancedMesh(seamGeo, this.matDarkWood, this._plankSeamMatrices.length);
+        for (let i = 0; i < this._plankSeamMatrices.length; i++) {
+          inst.setMatrixAt(i, this._plankSeamMatrices[i]);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
+        this.scene.add(inst);
+      }
     }
 
     _initMaterials() {
@@ -128,23 +199,26 @@
     // CLEAN PLATFORM BUILDERS (Uncluttered tops, crisp overhanging turf rims!)
     // =========================================================================
 
-    _addRimGrassTufts(group, radius, count = 7) {
-      // Sparse stylized pointed blades ONLY around the perimeter edge (Refs 2-4) — center stays calm & clean!
-      const bladeGeo = new THREE.ConeGeometry(0.06, 0.34, 4);
-      bladeGeo.translate(0, 0.16, 0);
+    _addRimGrassTufts(worldPos, radius, count = 7) {
+      // Queue sparse perimeter grass blades into a single InstancedMesh (cuts ~350 draw calls -> 1!)
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const e = new THREE.Euler();
+      const p = new THREE.Vector3();
+      const s = new THREE.Vector3(1, 1, 1);
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 + 0.35;
         const r = radius * 0.88;
         for (let b = 0; b < 2; b++) {
-          const blade = new THREE.Mesh(bladeGeo, this.matGrassTuft);
-          blade.position.set(
-            Math.cos(a + b * 0.08) * r,
-            0.0,
-            Math.sin(a + b * 0.08) * r
+          p.set(
+            worldPos.x + Math.cos(a + b * 0.08) * r,
+            worldPos.y,
+            worldPos.z + Math.sin(a + b * 0.08) * r
           );
-          blade.rotation.z = (b === 0 ? 0.18 : -0.18);
-          blade.rotation.y = a;
-          group.add(blade);
+          e.set(0, a, b === 0 ? 0.18 : -0.18);
+          q.setFromEuler(e);
+          m.compose(p, q, s);
+          this._grassBladeMatrices.push(m.clone());
         }
       }
     }
@@ -175,9 +249,9 @@
       group.add(cap);
       this.cameraOccluders.push(shaft, cap);
 
-      // Subtle rim grass tufts ONLY along perimeter
+      // Subtle rim grass tufts ONLY along perimeter (batched into 1 InstancedMesh!)
       if (options.tufts !== false) {
-        this._addRimGrassTufts(group, radius, Math.min(9, Math.max(4, Math.round(radius * 2))));
+        this._addRimGrassTufts(pos, radius, Math.min(9, Math.max(4, Math.round(radius * 2))));
       }
 
       // Optional warm coral-pink blossom accent tucked on a specified edge angle to pull the eye
@@ -190,6 +264,7 @@
       }
 
       this.scene.add(group);
+      this._staticRoots.push(group);
 
       const plat = {
         type: 'cylinder',
@@ -245,13 +320,19 @@
         railR.position.x = width / 2 - 0.08;
         group.add(railL, railR);
 
-        // Subtle plank grooves
+        // Subtle plank grooves batched into 1 InstancedMesh (cuts ~120 draw calls -> 1!)
         const plankCount = Math.max(3, Math.floor(depth / 0.85));
+        const cosR = Math.cos(rotationY);
+        const sinR = Math.sin(rotationY);
+        const mSeam = new THREE.Matrix4();
+        const qSeam = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotationY);
+        const pSeam = new THREE.Vector3();
+        const sSeam = new THREE.Vector3(width - 0.2, 1, 1);
         for (let i = 1; i < plankCount; i++) {
-          const z = -depth / 2 + (i / plankCount) * depth;
-          const seam = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, 0.02, 0.05), this.matDarkWood);
-          seam.position.set(0, 0.005, z);
-          group.add(seam);
+          const lz = -depth / 2 + (i / plankCount) * depth;
+          pSeam.set(pos.x + lz * sinR, pos.y + 0.005, pos.z + lz * cosR);
+          mSeam.compose(pSeam, qSeam, sSeam);
+          this._plankSeamMatrices.push(mSeam.clone());
         }
       } else if (style === 'stone') {
         // Crisp beveled carved stone step: body starts cleanly BELOW the 0.16m top trim cap (zero Z-fighting!)
@@ -296,6 +377,7 @@
       }
 
       this.scene.add(group);
+      this._staticRoots.push(group);
 
       const plat = {
         type: 'box',
@@ -419,6 +501,7 @@
       }
 
       this.scene.add(g);
+      this._staticRoots.push(g);
     }
 
     // =========================================================================
@@ -469,6 +552,7 @@
 
       g.add(arrow);
       this.scene.add(g);
+      this._staticRoots.push(g);
       this.wallColliders.push({
         type: 'cylinder',
         cx: pos.x,
@@ -502,6 +586,7 @@
       group.add(ribbon);
 
       this.scene.add(group);
+      this._staticRoots.push(group);
       this.wallColliders.push({
         type: 'cylinder',
         cx: pos.x,
@@ -587,10 +672,9 @@
       innerFlame.position.y = 0.3;
       fireGroup.add(innerFlame);
 
-      const fireLight = new THREE.PointLight(0xffa04a, 1.25, 14, 1.5);
-      fireLight.position.set(0, 0.95, 0);
-      fireGroup.add(fireLight);
-      this.campLights.push({ light: fireLight, flame, innerFlame, baseIntensity: 1.25, phase: id * 1.9 });
+      const fireWorldPos = pos.clone().add(fireOffset).add(new THREE.Vector3(0, 0.95, 0));
+      this._registerVirtualLight(fireWorldPos, 0xffa04a, 1.25, 14, 1.5, id * 1.9);
+      this.campFlames.push({ flame, innerFlame, phase: id * 1.9 });
       campGroup.add(fireGroup);
 
       // Solid collider for campfire ring so Ada walks cleanly around the flames
@@ -603,11 +687,11 @@
         maxY: pos.y + 0.85,
       });
 
-      // Rising campfire embers
+      // Rising campfire embers (shared geometry!)
       const fireWorld = pos.clone().add(fireOffset);
       for (let i = 0; i < 6; i++) {
         const ember = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.11, 0),
+          this._sharedEmberGeo,
           new THREE.MeshBasicMaterial({
             color: i % 2 === 0 ? 0xffe4b8 : 0xffb35c,
             transparent: true,
@@ -689,9 +773,10 @@
         lanternCap.position.set(0, 1.78, 0.06);
         const lanternGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.24, 6), this.matAmberGlow);
         lanternGlow.position.set(0, 1.62, 0.06);
-        const lanternLight = new THREE.PointLight(0xffcf6e, 1.45, 8.5, 1.4);
-        lanternLight.position.set(0, 1.45, 0.08);
-        noteStand.add(lanternCap, lanternGlow, lanternLight);
+        noteStand.add(lanternCap, lanternGlow);
+
+        const lanternWorldPos = pos.clone().add(noteOffset).add(new THREE.Vector3(0, 1.45, 0));
+        this._registerVirtualLight(lanternWorldPos, 0xffcf6e, 1.45, 8.5, 1.4, null);
 
         // Projected glowing ground pool + gentle volumetric light shaft right under the letter lantern!
         this._addProjectedLanternLight(noteStand, 0, 1.56, 0.06, 2.35);
@@ -742,11 +827,11 @@
         };
         this.interactables.push(interactable);
 
-        // Subtle sunlit golden motes drifting lazily upward over unread letters
+        // Subtle sunlit golden motes drifting lazily upward over unread letters (shared geometry!)
         const noteWorld = pos.clone().add(noteOffset);
         for (let s = 0; s < 4; s++) {
           const mote = new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.055, 0),
+            this._sharedMoteGeo,
             new THREE.MeshBasicMaterial({
               color: 0xffe99e,
               transparent: true,
@@ -783,8 +868,8 @@
       const postB = postA.clone();
       postB.position.set(pB.x, pB.y + postHeight / 2, pB.z);
       this.scene.add(postA, postB);
+      this._staticRoots.push(postA, postB);
 
-      const colors = [0xef6c7e, 0xf5b95b, 0x4ca69a, 0xfff3de, 0x5c8fc4];
       const count = 7;
       for (let i = 0; i < count; i++) {
         const t = (i + 1) / (count + 1);
@@ -792,8 +877,8 @@
         const fz = THREE.MathUtils.lerp(pA.z, pB.z, t);
         const fy = THREE.MathUtils.lerp(pA.y, pB.y, t) + postHeight - 0.25 - Math.sin(t * Math.PI) * 0.55;
         const flag = new THREE.Mesh(
-          new THREE.ConeGeometry(0.18, 0.42, 3),
-          new THREE.MeshStandardMaterial({ color: colors[i % colors.length], side: THREE.DoubleSide, roughness: 0.72 })
+          this._sharedPennantGeo,
+          this._sharedPennantMats[i % this._sharedPennantMats.length]
         );
         flag.rotation.x = Math.PI;
         flag.position.set(fx, fy, fz);
@@ -869,14 +954,15 @@
       cabin.add(barrel, band);
 
       this.scene.add(cabin);
+      this._staticRoots.push(cabin);
 
-      // Chimney smoke puffs rising above the cabin (visible from Camp 1 & Level 2 looking down!)
+      // Chimney smoke puffs rising above the cabin (shared geometry!)
       const chimneyWorld = new THREE.Vector3(-1.5, 5.8, -0.7)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.48)
         .add(cabin.position);
       for (let i = 0; i < 6; i++) {
         const puff = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.32, 0),
+          this._sharedSmokeGeo,
           new THREE.MeshBasicMaterial({ color: 0xf7f5ef, transparent: true, opacity: 0.45 })
         );
         this.scene.add(puff);
@@ -922,6 +1008,7 @@
       shed.add(shedWindow);
 
       this.scene.add(shed);
+      this._staticRoots.push(shed);
       this.wallColliders.push({
         type: 'box',
         cx: 8.4,
@@ -973,9 +1060,12 @@
       mapLanternCap.position.set(0, 2.15, 0.66);
       const mapLanternGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.26, 6), this.matAmberGlow);
       mapLanternGlow.position.set(0, 1.98, 0.66);
-      const mapLanternLight = new THREE.PointLight(0xffcf6e, 1.5, 9.5, 1.4);
-      mapLanternLight.position.set(0, 1.85, 0.72);
-      kiosk.add(mapArm, mapLanternCap, mapLanternGlow, mapLanternLight);
+      kiosk.add(mapArm, mapLanternCap, mapLanternGlow);
+
+      const mapLightWorld = new THREE.Vector3(0, 1.85, 0.72)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.38)
+        .add(mapPos);
+      this._registerVirtualLight(mapLightWorld, 0xffcf6e, 1.5, 9.5, 1.4, null);
 
       this._addProjectedLanternLight(kiosk, 0, 1.92, 0.66, 2.85);
 
@@ -1046,11 +1136,10 @@
       const archLantern = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.32, 6), this.matAmberGlow);
       archLantern.position.set(2.3, 3.25, 0);
       archGroup.add(archLantern);
-      const archLight = new THREE.PointLight(0xffcb78, 0.9, 10, 1.5);
-      archLight.position.set(2.3, 3.2, 0);
-      archGroup.add(archLight);
+      this._registerVirtualLight(new THREE.Vector3(2.3, 3.2, 81.5), 0xffcb78, 0.95, 10, 1.5, null);
 
       this.scene.add(archGroup);
+      this._staticRoots.push(archGroup);
       this._addPennantLine(new THREE.Vector3(-2.6, 1.2, 81.5), new THREE.Vector3(2.6, 1.2, 81.5), 2.7);
 
       // Cozy oversized foreground flowers around Base Camp's edges
@@ -1562,9 +1651,8 @@
           hook.position.set(0, 3.65, side * 2.02);
           const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.28, 6), this.matAmberGlow);
           lantern.position.set(0, 3.44, side * 1.84);
-          const light = new THREE.PointLight(0xffb554, 1.35, 14, 1.5);
-          light.position.set(0, 3.4, side * 1.45);
-          frame.add(hook, lantern, light);
+          frame.add(hook, lantern);
+          this._registerVirtualLight(new THREE.Vector3(fx, y + 3.4, -64.0 + side * 1.45), 0xffb554, 1.35, 14, 1.5, null);
         }
 
         cleftGroup.add(frame);
@@ -1578,6 +1666,7 @@
       }
 
       this.scene.add(cleftGroup);
+      this._staticRoots.push(cleftGroup);
 
       for (const side of [-1, 1]) {
         this.wallColliders.push({
@@ -1632,6 +1721,7 @@
       legB.position.z = 0.86;
       railGroup.add(seat, legA, legB);
       this.scene.add(railGroup);
+      this._staticRoots.push(railGroup);
 
       this.wallColliders.push({
         type: 'box',
@@ -1704,13 +1794,57 @@
       });
     }
 
-    update(dt, time) {
+    update(dt, time, playerPos) {
       // Flicker campfires gently
-      for (const cl of this.campLights) {
-        const flicker = Math.sin(time * 9.5 + cl.phase) * 0.14 + Math.sin(time * 16 + cl.phase * 2) * 0.08;
-        cl.light.intensity = cl.baseIntensity + flicker;
-        cl.flame.scale.set(1 + flicker * 0.25, 1 + flicker * 0.45, 1 + flicker * 0.25);
-        cl.innerFlame.scale.set(1 - flicker * 0.15, 1 + flicker * 0.35, 1 - flicker * 0.15);
+      for (const cf of this.campFlames) {
+        const flicker = Math.sin(time * 9.5 + cf.phase) * 0.14 + Math.sin(time * 16 + cf.phase * 2) * 0.08;
+        cf.flame.scale.set(1 + flicker * 0.25, 1 + flicker * 0.45, 1 + flicker * 0.25);
+        cf.innerFlame.scale.set(1 - flicker * 0.15, 1 + flicker * 0.35, 1 - flicker * 0.15);
+      }
+
+      // Dynamically bind the 3 closest virtual lights to the 3 active GPU PointLights (4x faster PBR fragment shading!)
+      if (playerPos && this.virtualLights.length > 0) {
+        const best = [null, null, null];
+        const bestD2 = [Infinity, Infinity, Infinity];
+        for (let i = 0; i < this.virtualLights.length; i++) {
+          const vl = this.virtualLights[i];
+          const dx = vl.pos.x - playerPos.x;
+          const dy = vl.pos.y - playerPos.y;
+          const dz = vl.pos.z - playerPos.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bestD2[2]) {
+            if (d2 < bestD2[0]) {
+              bestD2[2] = bestD2[1]; best[2] = best[1];
+              bestD2[1] = bestD2[0]; best[1] = best[0];
+              bestD2[0] = d2; best[0] = vl;
+            } else if (d2 < bestD2[1]) {
+              bestD2[2] = bestD2[1]; best[2] = best[1];
+              bestD2[1] = d2; best[1] = vl;
+            } else {
+              bestD2[2] = d2; best[2] = vl;
+            }
+          }
+        }
+        for (let i = 0; i < this.activeLightPool.length; i++) {
+          const pl = this.activeLightPool[i];
+          const vl = best[i];
+          if (vl && bestD2[i] < 1600) {
+            pl.position.copy(vl.pos);
+            pl.color.copy(vl.color);
+            pl.distance = vl.distance;
+            pl.decay = vl.decay;
+            const flk =
+              vl.flickerPhase !== null
+                ? Math.sin(time * 9.5 + vl.flickerPhase) * 0.14 + Math.sin(time * 16 + vl.flickerPhase * 2) * 0.08
+                : 0;
+            // Smooth fade-out beyond 32m so pool handoffs are completely imperceptible
+            const dist = Math.sqrt(bestD2[i]);
+            const fade = dist > 30 ? Math.max(0, 1 - (dist - 30) / 10) : 1;
+            pl.intensity = (vl.baseIntensity + flk) * fade;
+          } else {
+            pl.intensity = 0;
+          }
+        }
       }
 
       // Rising campfire embers

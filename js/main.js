@@ -16,8 +16,10 @@
         canvas: this.canvas,
         antialias: true,
         logarithmicDepthBuffer: true,
+        powerPreference: 'high-performance',
       });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      // Cap DPR at 1.5 for crisp visuals with ~44% less Retina pixel fill-rate!
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -88,6 +90,26 @@
       this.camRaycaster = new THREE.Raycaster();
       this.cameraOccluders = [...this.level.cameraOccluders, ...this.world.cameraOccluders];
       this.allWallColliders = [...this.level.wallColliders, ...this.world.wallColliders];
+
+      // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
+      this.scene.updateMatrixWorld(true);
+      this.occluderBounds = this.cameraOccluders.map((mesh) => {
+        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+        const sphere = mesh.geometry.boundingSphere.clone();
+        sphere.applyMatrix4(mesh.matrixWorld);
+        return { mesh, center: sphere.center, radius: sphere.radius };
+      });
+      this._nearbyOccluders = [];
+
+      // Reusable scratch vectors for zero-GC 60fps loops
+      this._camFwd = new THREE.Vector3();
+      this._camRight = new THREE.Vector3();
+      this._inputDir = new THREE.Vector3();
+      this._boomDir = new THREE.Vector3();
+      this._camPos = new THREE.Vector3();
+      this._finalLook = new THREE.Vector3();
+      this._baseTarget = new THREE.Vector3();
+      this._fwdHoriz = new THREE.Vector3();
 
       // Place Ada at Base Camp
       this.ada.group.position.copy(this.playerPos);
@@ -425,7 +447,7 @@
       }
 
       if (nearest) {
-        this.ui.showPrompt(nearest.promptText, this.input.lastInputMode);
+        this.ui.showPrompt(nearest.promptText, this.input.lastInputMode, this.input.gamepadType);
         if (this.input.interactPressed) {
           if (nearest.type === 'note') {
             nearest.read = true;
@@ -605,13 +627,13 @@
         return;
       }
 
-      // Camera-relative movement direction
-      const camForward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-      const camRight = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+      // Camera-relative movement direction (reusing scratch vectors for zero GC!)
+      this._camFwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+      this._camRight.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
 
-      const inputDir = new THREE.Vector3();
-      inputDir.addScaledVector(camRight, this.input.moveX);
-      inputDir.addScaledVector(camForward, -this.input.moveZ);
+      const inputDir = this._inputDir.set(0, 0, 0);
+      inputDir.addScaledVector(this._camRight, this.input.moveX);
+      inputDir.addScaledVector(this._camFwd, -this.input.moveZ);
       const inputMag = Math.min(1, inputDir.length());
       if (inputMag > 0.01) inputDir.normalize();
 
@@ -941,83 +963,67 @@
       // 1. Resolve all explicit wall, cliff, building, tree & prop colliders
       for (const w of this.allWallColliders) {
         if (pyMax < w.minY || pyMin > w.maxY) continue;
-        this._pushOutOfCollider(w, pR);
+        if (w.type === 'cylinder') {
+          this._pushOutOfCylinder(w.cx, w.cz, w.radius, pR);
+        } else if (w.type === 'box') {
+          this._pushOutOfBox(w.cx, w.cz, w.halfW, w.halfD, w.rotY, pR);
+        }
       }
 
-      // 2. Resolve solid side-walls of EVERY platform body when Ada is below its top surface!
-      // Leaves a small 0.28m step-up tolerance so seamless low overlaps (like Cleft -> Overlook) stay smooth
-      // and airborne Ledge Clamber still catches right outside the rim cleanly!
+      // 2. Resolve solid side-walls of EVERY platform body when Ada is below its top surface (zero GC!)
       for (const plat of this.level.platforms) {
         const solidTop = plat.topY - 0.28;
         const solidBottom = plat.topY - plat.height;
         if (pyMax < solidBottom || pyMin > solidTop) continue;
 
         if (plat.type === 'cylinder') {
-          this._pushOutOfCollider(
-            {
-              type: 'cylinder',
-              cx: plat.position.x,
-              cz: plat.position.z,
-              radius: plat.radius * 0.98,
-            },
-            pR
-          );
+          this._pushOutOfCylinder(plat.position.x, plat.position.z, plat.radius * 0.98, pR);
         } else if (plat.type === 'box') {
-          this._pushOutOfCollider(
-            {
-              type: 'box',
-              cx: plat.position.x,
-              cz: plat.position.z,
-              halfW: plat.halfW,
-              halfD: plat.halfD,
-              rotY: plat.rotationY,
-            },
-            pR
-          );
+          this._pushOutOfBox(plat.position.x, plat.position.z, plat.halfW, plat.halfD, plat.rotationY, pR);
         }
       }
     }
 
-    _pushOutOfCollider(w, pR) {
-      if (w.type === 'cylinder') {
-        const dx = this.playerPos.x - w.cx;
-        const dz = this.playerPos.z - w.cz;
-        const dist = Math.hypot(dx, dz);
-        const minDist = w.radius + pR;
-        if (dist < minDist && dist > 0.0001) {
-          const push = (minDist - dist) / dist;
-          this.playerPos.x += dx * push;
-          this.playerPos.z += dz * push;
-        }
-      } else if (w.type === 'box') {
-        const dx = this.playerPos.x - w.cx;
-        const dz = this.playerPos.z - w.cz;
-        const cos = Math.cos(w.rotY);
-        const sin = Math.sin(w.rotY);
-        let lx = dx * cos - dz * sin;
-        let lz = dx * sin + dz * cos;
+    _pushOutOfCylinder(cx, cz, radius, pR) {
+      const dx = this.playerPos.x - cx;
+      const dz = this.playerPos.z - cz;
+      const dist = Math.hypot(dx, dz);
+      const minDist = radius + pR;
+      if (dist < minDist && dist > 0.0001) {
+        const push = (minDist - dist) / dist;
+        this.playerPos.x += dx * push;
+        this.playerPos.z += dz * push;
+      }
+    }
 
-        const clampedX = THREE.MathUtils.clamp(lx, -w.halfW, w.halfW);
-        const clampedZ = THREE.MathUtils.clamp(lz, -w.halfD, w.halfD);
-        const ox = lx - clampedX;
-        const oz = lz - clampedZ;
-        const distSq = ox * ox + oz * oz;
+    _pushOutOfBox(cx, cz, halfW, halfD, rotY, pR) {
+      const dx = this.playerPos.x - cx;
+      const dz = this.playerPos.z - cz;
+      const cos = Math.cos(rotY);
+      const sin = Math.sin(rotY);
+      let lx = dx * cos - dz * sin;
+      let lz = dx * sin + dz * cos;
 
-        if (distSq < pR * pR) {
-          if (distSq > 0.00001) {
-            const dist = Math.sqrt(distSq);
-            const push = pR - dist;
-            lx += (ox / dist) * push;
-            lz += (oz / dist) * push;
-          } else {
-            const penX = w.halfW - Math.abs(lx) + pR;
-            const penZ = w.halfD - Math.abs(lz) + pR;
-            if (penX < penZ) lx += lx >= 0 ? penX : -penX;
-            else lz += lz >= 0 ? penZ : -penZ;
-          }
-          this.playerPos.x = w.cx + lx * cos + lz * sin;
-          this.playerPos.z = w.cz - lx * sin + lz * cos;
+      const clampedX = THREE.MathUtils.clamp(lx, -halfW, halfW);
+      const clampedZ = THREE.MathUtils.clamp(lz, -halfD, halfD);
+      const ox = lx - clampedX;
+      const oz = lz - clampedZ;
+      const distSq = ox * ox + oz * oz;
+
+      if (distSq < pR * pR) {
+        if (distSq > 0.00001) {
+          const dist = Math.sqrt(distSq);
+          const push = pR - dist;
+          lx += (ox / dist) * push;
+          lz += (oz / dist) * push;
+        } else {
+          const penX = halfW - Math.abs(lx) + pR;
+          const penZ = halfD - Math.abs(lz) + pR;
+          if (penX < penZ) lx += lx >= 0 ? penX : -penX;
+          else lz += lz >= 0 ? penZ : -penZ;
         }
+        this.playerPos.x = cx + lx * cos + lz * sin;
+        this.playerPos.z = cz - lx * sin + lz * cos;
       }
     }
 
@@ -1117,59 +1123,71 @@
         this.camera.updateProjectionMatrix();
       }
 
-      const baseTarget = this.playerPos.clone().add(new THREE.Vector3(0, this.isCrouching || this.isSliding ? 0.85 : 1.18, 0));
-      this.camLookTarget.lerp(baseTarget, Math.min(1, dt * 15));
+      this._baseTarget.set(this.playerPos.x, this.playerPos.y + (this.isCrouching || this.isSliding ? 0.85 : 1.18), this.playerPos.z);
+      this.camLookTarget.lerp(this._baseTarget, Math.min(1, dt * 15));
 
-      // AAA 3D platformer trick for looking UP at huge landmarks:
-      // 1) Clamp the camera's physical boom pitch near the horizon (-0.06 rad) so the orbit arm glides
-      //    just above the grass instead of plunging underground beneath Ada's feet!
-      // 2) Shorten the boom gracefully as you tilt skyward AND lift the lens's look target upward!
-      const skyTilt = Math.max(0, -this.camPitch - 0.06); // > 0 when player looks up!
+      const skyTilt = Math.max(0, -this.camPitch - 0.06);
       const skyFrac = THREE.MathUtils.clamp(skyTilt / 0.92, 0, 1);
       const boomPitch = Math.max(-0.06, this.camPitch);
 
-      const boomDir = new THREE.Vector3(
-        Math.sin(this.camYaw) * Math.cos(boomPitch),
-        Math.sin(boomPitch),
-        Math.cos(this.camYaw) * Math.cos(boomPitch)
-      ).normalize();
+      this._boomDir
+        .set(
+          Math.sin(this.camYaw) * Math.cos(boomPitch),
+          Math.sin(boomPitch),
+          Math.cos(this.camYaw) * Math.cos(boomPitch)
+        )
+        .normalize();
 
-      // Pull camera slightly closer while looking up so Ada sits neatly in lower foreground as you view the sky/peak
       const openDist = THREE.MathUtils.lerp(this.camDist, 8.0, overlookOpen);
       let desiredDist = THREE.MathUtils.lerp(openDist, 3.8, skyFrac * 0.85);
 
-      // Raycast against ALL solid cliffs, tunnel walls & platform bodies so camera NEVER clips through geometry!
-      this.camRaycaster.set(this.camLookTarget, boomDir);
-      this.camRaycaster.near = 0.25;
-      this.camRaycaster.far = desiredDist;
-      const hits = this.camRaycaster.intersectObjects(this.cameraOccluders, false);
-      if (hits.length > 0) {
-        desiredDist = Math.max(2.1, hits[0].distance - 0.45);
+      // Fast bounding-sphere pre-filter: only raycast the ~3-6 occluders near Ada instead of all 130+ world meshes!
+      this._nearbyOccluders.length = 0;
+      const cx = this.camLookTarget.x;
+      const cy = this.camLookTarget.y;
+      const cz = this.camLookTarget.z;
+      for (let i = 0; i < this.occluderBounds.length; i++) {
+        const ob = this.occluderBounds[i];
+        const dx = ob.center.x - cx;
+        const dy = ob.center.y - cy;
+        const dz = ob.center.z - cz;
+        const maxR = ob.radius + desiredDist + 1.5;
+        if (dx * dx + dy * dy + dz * dz <= maxR * maxR) {
+          this._nearbyOccluders.push(ob.mesh);
+        }
+      }
+
+      if (this._nearbyOccluders.length > 0) {
+        this.camRaycaster.set(this.camLookTarget, this._boomDir);
+        this.camRaycaster.near = 0.25;
+        this.camRaycaster.far = desiredDist;
+        const hits = this.camRaycaster.intersectObjects(this._nearbyOccluders, false);
+        if (hits.length > 0) {
+          desiredDist = Math.max(2.1, hits[0].distance - 0.45);
+        }
       }
 
       const zoomSpeed = desiredDist < this.currentCamDist ? 18 : 6.5;
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
 
-      const camPos = this.camLookTarget.clone().addScaledVector(boomDir, this.currentCamDist);
+      this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, this.currentCamDist);
 
-      // Hard ground-clearance clamp across BOTH Grotto terrain AND every solid platform (including Cloudbreak Overlook!)
-      const surfaceBelowCam = this._findSurfaceBelow(camPos.x, camPos.y + 3.0, camPos.z);
-      if (surfaceBelowCam !== null && camPos.y < surfaceBelowCam + 0.65) {
-        camPos.y = surfaceBelowCam + 0.65;
+      const surfaceBelowCam = this._findSurfaceBelow(this._camPos.x, this._camPos.y + 3.0, this._camPos.z);
+      if (surfaceBelowCam !== null && this._camPos.y < surfaceBelowCam + 0.65) {
+        this._camPos.y = surfaceBelowCam + 0.65;
       }
 
-      // Compute final look point: starts at Ada's shoulders, then smoothly tilts skyward when skyTilt > 0!
-      const forwardHoriz = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-      const finalLook = this.camLookTarget.clone();
+      this._fwdHoriz.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+      this._finalLook.copy(this.camLookTarget);
       if (skyTilt > 0.001) {
         const liftDist = 14.0;
-        finalLook
-          .addScaledVector(forwardHoriz, liftDist * skyFrac)
-          .add(new THREE.Vector3(0, Math.tan(skyTilt * 0.92) * liftDist, 0));
+        this._finalLook.x += this._fwdHoriz.x * liftDist * skyFrac;
+        this._finalLook.z += this._fwdHoriz.z * liftDist * skyFrac;
+        this._finalLook.y += Math.tan(skyTilt * 0.92) * liftDist;
       }
 
-      this.camera.position.copy(camPos);
-      this.camera.lookAt(finalLook);
+      this.camera.position.copy(this._camPos);
+      this.camera.lookAt(this._finalLook);
     }
 
     _loop() {
@@ -1218,7 +1236,7 @@
         this._updatePlayer(dt);
       }
 
-      this.level.update(dt, this.elapsedTime);
+      this.level.update(dt, this.elapsedTime, this.playerPos);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater);

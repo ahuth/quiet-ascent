@@ -21,6 +21,7 @@
       // Gamepad state
       this.gamepadConnected = false;
       this.gamepadIndex = null;
+      this.gamepadType = 'generic'; // 'playstation' | 'generic'
       this.prevGpButtons = [];
       this.lastInputMode = 'keyboard'; // 'keyboard' | 'gamepad'
 
@@ -107,6 +108,7 @@
       window.addEventListener('gamepadconnected', (e) => {
         this.gamepadConnected = true;
         this.gamepadIndex = e.gamepad.index;
+        this.gamepadType = /dualsense|dualshock|playstation|054c|sony/i.test(e.gamepad.id || '') ? 'playstation' : 'generic';
         this.lastInputMode = 'gamepad';
         if (this.onGamepadChange) this.onGamepadChange(true, e.gamepad.id);
       });
@@ -193,6 +195,7 @@
             this.gamepadIndex = gp.index;
             if (!this.gamepadConnected) {
               this.gamepadConnected = true;
+              this.gamepadType = /dualsense|dualshock|playstation|054c|sony/i.test(gp.id || '') ? 'playstation' : 'generic';
               if (this.onGamepadChange) this.onGamepadChange(true, gp.id);
             }
             break;
@@ -239,7 +242,11 @@
         // B (1) or Start (9) = Cancel modal / exit vista
         if (btnJust(1) || btnJust(9)) cancelPressed = true;
 
-        this.prevGpButtons = gp.buttons.map((b) => !!(b && (b.pressed || b.value > 0.35)));
+        this.prevGpButtons.length = gp.buttons.length;
+        for (let i = 0; i < gp.buttons.length; i++) {
+          const b = gp.buttons[i];
+          this.prevGpButtons[i] = !!(b && (b.pressed || b.value > 0.35));
+        }
       }
 
       if (Math.hypot(gpMoveX, gpMoveZ) > Math.hypot(kbX, kbZ)) {

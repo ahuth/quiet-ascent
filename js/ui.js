@@ -71,8 +71,8 @@
       this.btnMute.textContent = muted ? '🔇' : '🔊';
     }
 
-    showPrompt(text, inputMode) {
-      this.interactKey.textContent = inputMode === 'gamepad' ? 'X' : 'E';
+    showPrompt(text, inputMode, gamepadType) {
+      this.interactKey.textContent = inputMode === 'gamepad' ? (gamepadType === 'playstation' ? '□' : 'X') : 'E';
       this.interactText.textContent = text;
       this.interactPrompt.classList.remove('hidden');
     }
