@@ -607,9 +607,11 @@
       }
       this.dropShadow.visible = true;
       this.dropShadow.position.set(x, y + 0.035, z);
-      const scale = Math.max(0.42, 1 - dist * 0.042);
+      // Expressive reciprocal height curve: shrinks dramatically as Ada rises and blooms back to meet her boots on landing
+      const closeness = 1 / (1 + dist * 0.95);
+      const scale = 0.18 + 0.9 * closeness;
       this.dropShadow.scale.set(scale, 1, scale);
-      this.dropShadow.material.opacity = Math.max(0.14, 0.5 - dist * 0.022);
+      this.dropShadow.material.opacity = 0.16 + 0.4 * closeness;
     }
   }
 
