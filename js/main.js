@@ -21,7 +21,9 @@
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
       this.renderer.outputEncoding = THREE.sRGBEncoding;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.08;
@@ -1242,7 +1244,7 @@
       this.level.update(dt, this.elapsedTime, this.playerPos);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
-      this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater);
+      this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.renderer);
       this._updateDust(dt);
       this._updateCamera(dt);
 

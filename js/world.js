@@ -214,9 +214,9 @@
       this.sunLight = new THREE.DirectionalLight(0xfff1cc, 1.38);
       this.sunLight.position.set(55, 88, 30);
       this.sunLight.castShadow = true;
-      // Sharp 2048x2048 shadows on our tight ±40m frustum -> ultra-clean grounded shadows!
-      this.sunLight.shadow.mapSize.width = 2048;
-      this.sunLight.shadow.mapSize.height = 2048;
+      // Crisp 1024x1024 static-per-zone shadows on our tight ±40m frustum (4x fewer texels, updated only on 6m snaps!)
+      this.sunLight.shadow.mapSize.width = 1024;
+      this.sunLight.shadow.mapSize.height = 1024;
       this.sunLight.shadow.camera.near = 15;
       this.sunLight.shadow.camera.far = 210;
       const d = 40;
@@ -1697,7 +1697,7 @@
       });
     }
 
-    update(dt, time, playerPos, sound, cameraUnderwater = false) {
+    update(dt, time, playerPos, sound, cameraUnderwater = false, renderer = null) {
       // Smooth atmosphere transition (zero per-frame Color allocation!)
       const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 30, 47) : 0;
       if (cameraUnderwater) {
@@ -1830,16 +1830,17 @@
         }
       }
 
-      // Update shadow frustum only when Ada moves > 0.25m (prevents subtle shadow shimmer & extra matrix work)
+      // Update shadow frustum & re-render shadow map ONLY when Ada moves > 6m (skips shadow pass on ~99% of frames!)
       if (playerPos && this.sunLight) {
-        const sx = Math.round(playerPos.x * 4) * 0.25;
-        const sz = Math.round(playerPos.z * 4) * 0.25;
+        const sx = Math.round(playerPos.x / 6) * 6;
+        const sz = Math.round(playerPos.z / 6) * 6;
         if (sx !== this._lastSunSnapX || sz !== this._lastSunSnapZ) {
           this._lastSunSnapX = sx;
           this._lastSunSnapZ = sz;
           this.sunLight.position.set(sx + 48, playerPos.y + 78, sz + 24);
           this.sunLight.target.position.set(sx, playerPos.y, sz);
           this.sunLight.target.updateMatrixWorld();
+          if (renderer) renderer.shadowMap.needsUpdate = true;
         }
       }
     }

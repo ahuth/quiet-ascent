@@ -21,6 +21,11 @@
       this.maxTrailPoints = 18;
 
       this._buildModel();
+      // Ada uses her dedicated crisp stylized dropShadow decal, so skip dynamic 3D shadow-casting on her sub-meshes
+      // (allows the world directional shadow map to stay static between 6m snaps without leaving ghost shadows!)
+      this.bodyPivot.traverse((obj) => {
+        if (obj.isMesh) obj.castShadow = false;
+      });
       this._buildDropShadow(scene);
       this._buildJumpTrail(scene);
       scene.add(this.group);
