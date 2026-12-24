@@ -109,9 +109,20 @@
       this.hud.classList.toggle('cinematic', active);
     }
 
-    openNote(noteData) {
+    openNote(noteData, gamepadConnected = false, gamepadType = 'generic') {
+      const slideBtn = gamepadConnected ? (gamepadType === 'playstation' ? 'Circle' : 'B') : 'Shift';
       this.noteTitle.textContent = noteData.title;
-      this.noteBody.textContent = noteData.body;
+      this.noteBody.textContent = '';
+      const parts = noteData.body.split('{SLIDE_BTN}');
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i]) this.noteBody.appendChild(document.createTextNode(parts[i]));
+        if (i < parts.length - 1) {
+          const kbd = document.createElement('kbd');
+          kbd.className = 'note-key';
+          kbd.textContent = slideBtn;
+          this.noteBody.appendChild(kbd);
+        }
+      }
       this.noteSignature.textContent = noteData.signature || '';
       this.noteModal.classList.remove('hidden');
       this.noteModal.classList.add('visible');

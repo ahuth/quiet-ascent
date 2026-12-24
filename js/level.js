@@ -1395,9 +1395,7 @@
         note: {
           title: 'A Note Under the Lantern',
           body:
-            'Made it up to the first camp before dusk. The old survey crew built these timber bridges forty years ago to map a route through the grotto, and somehow the cedar planks still hold. Down in the deeper bend of the stream I even spotted faint blue stones glowing on the riverbed, though you can only stay underwater for a single breath if you crouch to dive.\n\n' +
-            'The ravine ahead gets rougher. A huge fallen cedar blocks the low path just past the bridge. Dropping into a slide while running (C, Ctrl, or Shift, or B / LT on a controller) carries you clean underneath it.\n\n' +
-            'Where the ledges pull wide apart at the coral markings, spring straight out of a slide or running crouch to leap the gap. Leaving this under the lantern in case anyone else comes up the old trail.',
+            'The old survey bridges still hold, and if you crouch to dive in the deep bends of the stream you can spot blue stones glowing on the riverbed. Past this camp a fallen cedar blocks the path, so press {SLIDE_BTN} while running to slide under it. At the coral-marked gaps, jump straight out of a slide or running crouch to clear the drop.',
           signature: '- Arlo',
         },
       });
@@ -1518,9 +1516,7 @@
         note: {
           title: 'Before the Crags',
           body:
-            'Stopped here to warm my hands and patch a boot strap. You still cannot see the mountain from inside these walls, yet the wind up here already smells like snow and high pine.\n\n' +
-            'The old trail builders loved their shortcuts. Just past the bridge ahead is a low mossy stone arch leading straight to a drop. Sliding through the arch keeps enough momentum to spring right into a long leap off the far lip. If a jump onto the narrow spires comes up a hair short, keep pushing forward and you can scramble right up over the rock rim.\n\n' +
-            'Across the high cliff skywalk there is a timber-framed tunnel cut straight through the east ridge. Heading inside before the light fades.',
+            'You still cannot see the mountain from here, yet the wind already smells like snow. Ahead, slide clean under the low stone arch and spring straight off the far lip to keep your momentum, and keep pushing forward on short jumps to scramble over the rock rim. A timber tunnel cuts through the east ridge just past the high skywalk.',
           signature: '- Arlo',
         },
       });
@@ -1869,9 +1865,7 @@
         note: {
           title: 'Beyond the Cleft',
           body:
-            'Now I understand why the trail map back at Pinehead stopped at the tunnel. Nobody on the old survey crew ever finished charting what lies on this side.\n\n' +
-            'Everything through the grotto and the crags was just warming up for the real climb. Out across the cloud sea rises Mount Quiet itself, stitched with switchback ledges, weathered cliff bridges, and small signal fires still burning all the way up into the snow.\n\n' +
-            'I do not know who keeps those upper fires lit, or how long they have been up there. Resting here for the night. Tomorrow I cross the clouds.',
+            'Now I see why the trail map back at Pinehead stopped at the tunnel. Out across the cloud sea rises Mount Quiet, stitched with old switchback ledges and small signal fires still burning all the way up into the snow. I do not know who keeps those upper fires lit, but tomorrow I cross the clouds.',
           signature: '- Arlo',
         },
       });

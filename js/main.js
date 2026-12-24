@@ -456,7 +456,7 @@
           if (nearest.type === 'note') {
             nearest.read = true;
             this.sound.playNoteOpen();
-            this.ui.openNote(nearest);
+            this.ui.openNote(nearest, this.input.gamepadConnected, this.input.gamepadType);
           } else if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap();
