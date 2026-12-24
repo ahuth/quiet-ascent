@@ -176,29 +176,36 @@
       this.scene.add(rim);
     }
 
-    // Walkable Grotto floor height (valid inside the Forest Grotto basin x < 24)
-    // Beyond x > 26 is the open Cloud Chasm (returns null so Ada can fall off Cloudbreak Overlook!)
+    // Walkable Grotto floor height (valid inside the expanded Forest Grotto basin x < 26)
+    // Beyond x > 28 is the open Cloud Chasm (returns null so Ada can fall off Cloudbreak Overlook!)
     getGrottoGroundHeight(x, z) {
-      if (x > 24.5 || x < -34 || z < -58 || z > 96) return null;
+      if (x > 26.5 || x < -36 || z < -80 || z > 122) return null;
 
-      // Base Camp clean meadow plateau around (0, 68) — extra breathing room before the forest trail!
-      const baseDist = Math.hypot((x - 0) * 0.9, (z - 68) * 0.95);
-      if (baseDist < 13.2) return 0.0;
+      // Base Camp clean meadow plateau around (0, 94) + scenic forest approach down to z = 48
+      const baseDist = Math.hypot((x - 0) * 0.88, (z - 94) * 0.92);
+      if (baseDist < 14.5) return 0.0;
+
+      // Gentle forest shelf between Base Camp (z = 94) and the brook bank (z = 44)
+      if (z >= 46 && z <= 82 && Math.abs(x) < 15.5) {
+        const shelfSlope = THREE.MathUtils.smoothstep(z, 46, 56);
+        const gentleRoll = Math.sin(x * 0.1) * Math.cos(z * 0.08) * 0.35;
+        return THREE.MathUtils.lerp(-0.45, 0.0, shelfSlope) + gentleRoll * (1 - THREE.MathUtils.smoothstep(z, 76, 84));
+      }
 
       // Gentle transition from Base Camp meadow down into the sunken grotto brook basin
-      const campBlend = THREE.MathUtils.smoothstep(baseDist, 13.2, 21.0);
+      const campBlend = THREE.MathUtils.smoothstep(baseDist, 14.5, 24.0);
 
-      // Brook bed winds from Waterfall (-18, 6) -> (0, 31) -> (12, 46), deepened for genuine underwater diving!
+      // Brook bed winds from Waterfall (-19, -4) -> (0, 31) -> (12, 46), deepened for genuine underwater diving!
       const brookDist = this._distanceToBrook(x, z);
-      const brookCarve = (1 - THREE.MathUtils.smoothstep(brookDist, 2.0, 9.2)) * -3.3;
+      const brookCarve = (1 - THREE.MathUtils.smoothstep(brookDist, 2.0, 9.5)) * -3.3;
 
-      // North Ravine basin drops smoothly to a deep swimmable pool under Level 2 & 3 (z < -4)
-      const ravineDrop = z < -2 ? THREE.MathUtils.smoothstep(-z, 2, 18) * -3.6 : 0;
+      // North Ravine basin drops smoothly to a deep swimmable pool under Level 2 & 3 (z < -12)
+      const ravineDrop = z < -10 ? THREE.MathUtils.smoothstep(-z, 10, 28) * -3.6 : 0;
 
       // Outer grotto rim rise near walls
       const edgeRise =
-        Math.max(0, Math.abs(x) - 16.5) * 0.65 +
-        (z > 80 ? (z - 80) * 0.75 : 0);
+        Math.max(0, Math.abs(x) - 18.0) * 0.65 +
+        (z > 106 ? (z - 106) * 0.75 : 0);
 
       const gentleUndulation =
         Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.4;
@@ -209,19 +216,19 @@
 
     // Returns the water surface Y if (x, z) is over the Grotto waterway, otherwise null
     getWaterLevel(x, z) {
-      if (x < -25 || x > 21 || z < -54 || z > 49) return null;
+      if (x < -27 || x > 22 || z < -76 || z > 48) return null;
       const groundY = this.getGrottoGroundHeight(x, z);
       if (groundY === null || groundY >= this.waterLevel - 0.12) return null;
       return this.waterLevel;
     }
 
     _distanceToBrook(x, z) {
-      // Piecewise centerline from Waterfall (-17, 6) -> (-6, 18) -> (0, 31) -> (11, 44) -> (19, 52)
+      // Piecewise centerline from Waterfall (-19, -4) -> (-9, 12) -> (-1, 28) -> (4, 39) -> (14, 48)
       const pts = [
-        [-17, 6],
-        [-8, 17],
-        [-1, 29],
-        [3, 39],
+        [-19, -4],
+        [-9, 12],
+        [-1, 28],
+        [4, 39],
         [14, 48],
       ];
       let minD = Infinity;
@@ -241,12 +248,12 @@
     }
 
     _buildGrottoFloorAndBrook() {
-      // Sculpted Grotto floor mesh covering x in [-34, 24], z in [-58, 96]
-      const w = 58;
-      const d = 154;
-      const geo = new THREE.PlaneGeometry(w, d, 58, 104);
+      // Sculpted Grotto floor mesh covering x in [-36, 26], z in [-80, 122]
+      const w = 62;
+      const d = 202;
+      const geo = new THREE.PlaneGeometry(w, d, 62, 130);
       geo.rotateX(-Math.PI / 2);
-      geo.translate(-5, 0, 19);
+      geo.translate(-5, 0, 21);
 
       const pos = geo.attributes.position;
       const colors = [];
@@ -270,16 +277,16 @@
 
         // Subtle warm cobblestone/earth dirt trail inside Base Camp leading through the Archway
         const onCampPath =
-          z > 52 &&
-          z < 75 &&
-          Math.abs(x - Math.sin((z - 56) * 0.16) * 1.1) < 2.2;
+          z > 78 &&
+          z < 102 &&
+          Math.abs(x - Math.sin((z - 82) * 0.14) * 1.1) < 2.2;
 
         if (safeY < -1.35) {
           col.lerpColors(cBrookSand, cRavineSlate, THREE.MathUtils.clamp((-safeY - 1.35) / 3.0, 0, 1));
         } else if (onCampPath) {
-          const distFromCenter = Math.abs(x - Math.sin((z - 56) * 0.16) * 1.1);
+          const distFromCenter = Math.abs(x - Math.sin((z - 82) * 0.14) * 1.1);
           col.lerpColors(cWarmPath, cSunMeadow, THREE.MathUtils.smoothstep(distFromCenter, 0.9, 2.2));
-        } else if (z > 50) {
+        } else if (z > 48) {
           col.lerpColors(cLushGrass, cSunMeadow, patch);
         } else {
           col.lerpColors(cShadeMoss, cLushGrass, patch);
@@ -300,7 +307,7 @@
       floor.receiveShadow = true;
       this.scene.add(floor);
 
-      // Unified crystal-turquoise swimmable Grotto Waterway (DoubleSide so you see the sunlit surface from underwater!)
+      // Unified crystal-turquoise swimmable Grotto Waterway covering z in [-76, 48]
       const waterMat = new THREE.MeshStandardMaterial({
         color: 0x1697b5,
         roughness: 0.14,
@@ -310,12 +317,12 @@
         side: THREE.DoubleSide,
         depthWrite: false,
       });
-      const waterway = new THREE.Mesh(new THREE.PlaneGeometry(50, 102), waterMat);
+      const waterway = new THREE.Mesh(new THREE.PlaneGeometry(54, 126), waterMat);
       waterway.rotation.x = -Math.PI / 2;
-      waterway.position.set(-2, this.waterLevel, -3);
+      waterway.position.set(-2, this.waterLevel, -14);
       this.scene.add(waterway);
 
-      // Underwater riverbed charm: smooth sunken pebbles & gently swaying aquatic kelp for Crouch-Diving!
+      // Underwater riverbed charm: smooth sunken pebbles, swaying kelp & glowing river crystals!
       const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x4f6873, roughness: 0.85, flatShading: true });
       const kelpMat = new THREE.MeshStandardMaterial({ color: 0x1e8a6b, roughness: 0.8, side: THREE.DoubleSide });
       const glowStoneMat = new THREE.MeshStandardMaterial({
@@ -326,9 +333,9 @@
         flatShading: true,
       });
 
-      for (let i = 0; i < 36; i++) {
-        const px = -14 + this.rand() * 26;
-        const pz = -42 + this.rand() * 82;
+      for (let i = 0; i < 44; i++) {
+        const px = -15 + this.rand() * 28;
+        const pz = -64 + this.rand() * 104;
         const py = this.getGrottoGroundHeight(px, pz);
         if (py === null || py > this.waterLevel - 0.85) continue;
 
@@ -434,90 +441,95 @@
       // Rises 54–66m tall + pines to COMPLETELY hide Mount Quiet from Base Camp, Level 1, Camp 1 & Level 2!
       // Carefully leaves a clean sculpted portal ONLY at z = -44, y = 25..31.5 for the Sunburst Cleft!
       const eastRidgeSpecs = [
-        // South half of East Ridge (rotY = 0 keeps inner West face cleanly at x >= 17, giving Level 3 wide open air!)
-        [27, -4, 84, 52, 9.0, 12, 0],
-        [27, -4, 70, 56, 9.0, 12, 0],
-        [26, -4, 56, 60, 8.8, 12, 0],
-        [26, -4, 40, 64, 8.8, 12, 0],
-        [26, -4, 24, 68, 8.8, 12, 0],
-        [26, -4, 8, 70, 8.8, 12, 0],
-        [26, -4, -8, 70, 8.8, 12, 0],
-        [26, -4, -22, 68, 8.8, 10, 0],
-        // Framing pillars flanking the elevated Sunburst Cleft (z = -44) — exact non-rotated bounds keep z = -47..-41 100% clear!
-        [26, -4, -33.2, 70, 9.5, 5.4, 0],
-        [26, -4, -54.8, 70, 9.5, 5.6, 0],
-        // Massive solid stone bridge / ridge ABOVE the elevated Sunburst Cleft (y = 40.4 -> 70)
-        [26, 40.4, -44.0, 70, 10.5, 11.0, 0],
-        // Secondary outer East buttress keeping the South-East skyline completely sealed
-        [34, -8, 42, 56, 9.5, 14, 0],
-        [34, -8, 14, 60, 9.5, 14, 0],
-        [34, -8, -13, 60, 9.5, 12, 0],
+        // East Screening Ridge (rotY = 0 keeps inner West face cleanly at x >= 19.5 across the whole expanded Grotto!)
+        [29, -4, 106, 52, 9.0, 13, 0],
+        [29, -4, 90, 56, 9.0, 13, 0],
+        [29, -4, 74, 60, 9.0, 13, 0],
+        [29, -4, 58, 64, 9.0, 13, 0],
+        [29, -4, 42, 66, 9.0, 13, 0],
+        [29, -4, 26, 68, 9.0, 13, 0],
+        [29, -4, 10, 70, 9.0, 13, 0],
+        [29, -4, -6, 72, 9.0, 13, 0],
+        [29, -4, -22, 72, 9.0, 13, 0],
+        [29, -4, -38, 72, 9.0, 12, 0],
+        // Framing pillars flanking the elevated Sunburst Cleft (z = -64) — exact non-rotated bounds keep z = -67..-61 100% clear!
+        [30, -4, -52.8, 74, 10.5, 5.6, 0],
+        [30, -4, -75.2, 74, 10.5, 5.8, 0],
+        // Massive solid stone bridge / ridge ABOVE the elevated Sunburst Cleft (y = 40.4 -> 74)
+        [30, 40.4, -64.0, 74, 12.0, 12.0, 0],
+        // Secondary outer East buttresses keeping the South-East skyline completely sealed
+        [38, -8, 42, 58, 9.5, 16, 0],
+        [38, -8, 10, 62, 9.5, 16, 0],
+        [38, -8, -22, 64, 9.5, 16, 0],
       ];
 
       for (const spec of eastRidgeSpecs) {
         const [x, by, z, ty, rx, rz, forcedRot] = spec;
         const rot = forcedRot !== undefined ? forcedRot : this.rand() * Math.PI;
-        const nearCleft = z < -28 && z > -60;
+        const nearCleft = z < -48 && z > -80;
         this._addSculptedCliff(x, by, z, ty, rx, rz, rot, by < 0 && !nearCleft);
       }
 
-      // 2. WEST GROTTO CLIFF WALLS (rotY = 0 keeps inner East face cleanly at x <= -16.8!)
+      // 2. WEST GROTTO CLIFF WALLS (rotY = 0 keeps inner East face cleanly at x <= -19.5!)
       const westSpecs = [
-        [-26, -4, 84, 34, 9.0, 12],
-        [-26, -4, 70, 36, 9.0, 12],
-        [-26, -4, 55, 38, 9.0, 12],
-        [-26, -4, 38, 42, 9.0, 12],
-        [-26, -4, 21, 44, 9.0, 11],
-        [-26, -4, 6, 40, 8.5, 10], // Waterfall cliff!
-        [-27, -4, -10, 44, 9.0, 12],
-        [-28, -4, -26, 48, 9.0, 12],
-        [-26, -4, -42, 50, 9.0, 12],
+        [-29, -4, 106, 34, 9.0, 13],
+        [-29, -4, 90, 36, 9.0, 13],
+        [-29, -4, 74, 38, 9.0, 13],
+        [-29, -4, 58, 40, 9.0, 13],
+        [-29, -4, 42, 42, 9.0, 13],
+        [-29, -4, 26, 44, 9.0, 13],
+        [-29, -4, 10, 44, 9.0, 12],
+        [-29, -4, -5, 42, 8.5, 11], // Waterfall cliff!
+        [-29, -4, -20, 46, 9.0, 13],
+        [-30, -4, -36, 50, 9.0, 13],
+        [-30, -4, -52, 52, 9.0, 13],
+        [-29, -4, -66, 54, 9.0, 12],
       ];
       for (const [x, by, z, ty, rx, rz] of westSpecs) {
         this._addSculptedCliff(x, by, z, ty, rx, rz, 0, true);
       }
 
-      // 3. NORTH GROTTO RIM WALL (z = -56..-64, enclosing the top of Level 2)
+      // 3. NORTH GROTTO RIM WALL (z = -77..-82, enclosing the top of Level 2 & 3)
       const northSpecs = [
-        [-14, -6, -57, 48, 11, 9],
-        [-1, -6, -58, 52, 11, 9],
-        [12, -6, -57, 54, 10, 9],
+        [-15, -6, -78, 52, 12, 9],
+        [0, -6, -79, 56, 12, 9],
+        [15, -6, -78, 58, 11, 9],
       ];
       for (const [x, by, z, ty, rx, rz] of northSpecs) {
         this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, true);
       }
 
-      // 4. SOUTH HOLLOW RIM behind Base Camp (z = 90..95)
+      // 4. SOUTH HOLLOW RIM behind Base Camp (z = 115..120)
       const southSpecs = [
-        [-14, -4, 90, 28, 11, 9],
-        [0, -4, 93, 26, 12, 9],
-        [14, -4, 90, 30, 11, 9],
+        [-15, -4, 116, 28, 12, 9],
+        [0, -4, 119, 26, 13, 9],
+        [15, -4, 116, 30, 12, 9],
       ];
       for (const [x, by, z, ty, rx, rz] of southSpecs) {
         this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, false);
       }
 
-      // 5. Sheer Cliff Support Skirt directly beneath Cloudbreak Overlook (x = 37..60, z = -44)
+      // 5. Sheer Cliff Support Skirt directly beneath Cloudbreak Overlook (x = 45..74, z = -64)
       // Top sits cleanly at y = 32.2 (1.5m BELOW the 33.7m Overlook grass deck) so there is ZERO Z-fighting!
       const overlookPillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(11.6, 5.2, 46, 9),
+        new THREE.CylinderGeometry(14.0, 6.2, 46, 9),
         this.matCliffRock
       );
-      overlookPillar.scale.set(1.08, 1, 0.85);
-      overlookPillar.position.set(47.8, 9.2, -44.0);
+      overlookPillar.scale.set(1.1, 1, 0.78);
+      overlookPillar.position.set(58.8, 9.2, -64.0);
       overlookPillar.castShadow = true;
       overlookPillar.receiveShadow = true;
       this.scene.add(overlookPillar);
     }
 
     _buildGrottoWaterfall() {
-      // Sparkling stylized waterfall plunging down the West cliff at (-18.5, -1.2..24, 6)
+      // Sparkling stylized waterfall plunging down the West cliff right beside the Waterfall Promenade at (-20.4, -1.2..26, -4.5)
       const wfGroup = new THREE.Group();
-      wfGroup.position.set(-18.2, 11.5, 6.0);
+      wfGroup.position.set(-20.4, 12.0, -4.5);
       wfGroup.rotation.y = Math.PI / 2;
 
       const waterMain = new THREE.Mesh(
-        new THREE.PlaneGeometry(4.4, 26),
+        new THREE.PlaneGeometry(5.2, 27),
         new THREE.MeshBasicMaterial({
           color: 0x62d9e8,
           transparent: true,
@@ -527,7 +539,6 @@
       );
       wfGroup.add(waterMain);
 
-      // Animated white foam ribbons cascading downward
       const foamMat = new THREE.MeshBasicMaterial({
         color: 0xf4fdff,
         transparent: true,
@@ -539,13 +550,12 @@
           new THREE.PlaneGeometry(0.45 + this.rand() * 0.55, 3.2 + this.rand() * 2.5),
           foamMat
         );
-        strip.position.set((this.rand() - 0.5) * 3.4, (this.rand() - 0.5) * 22, 0.08);
+        strip.position.set((this.rand() - 0.5) * 4.0, (this.rand() - 0.5) * 23, 0.08);
         wfGroup.add(strip);
         this.waterfallStrips.push({ mesh: strip, speed: 6.5 + this.rand() * 3.0 });
       }
       this.scene.add(wfGroup);
 
-      // Billowing splash mist clouds at the base of the waterfall
       const mistMat = new THREE.MeshBasicMaterial({
         color: 0xf5feff,
         transparent: true,
@@ -553,7 +563,7 @@
       });
       for (let i = 0; i < 7; i++) {
         const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1 + this.rand() * 0.7, 1), mistMat);
-        const basePos = new THREE.Vector3(-17.4 + (this.rand() - 0.5) * 1.6, -0.5, 6.0 + (this.rand() - 0.5) * 3.6);
+        const basePos = new THREE.Vector3(-19.5 + (this.rand() - 0.5) * 1.6, -0.5, -4.5 + (this.rand() - 0.5) * 4.2);
         puff.position.copy(basePos);
         this.scene.add(puff);
         this.waterfallMist.push({ mesh: puff, basePos, phase: i * 1.1 });
@@ -662,17 +672,21 @@
     _buildGrottoPerimeterFoliage() {
       // 1. Lush Broadleaf Trees ringing Base Camp & the Grotto walls (high surrounding density, clean center!)
       const treeRingSpots = [
-        // Surrounding Base Camp meadow perimeter (z = 68)
-        [-14.2, 76, 1.35], [-15.2, 68, 1.25], [-14.0, 59, 1.15],
-        [14.2, 76, 1.3], [15.2, 67, 1.2], [13.8, 58, 1.15],
-        [-8.8, 83, 1.4], [0.5, 85, 1.45], [9.8, 82, 1.35],
-        // Scenic forest approach framing the boardwalk walk into Level 1!
-        [-8.5, 52, 1.15], [8.5, 51, 1.2],
-        [-12.5, 42, 1.2], [-14.2, 33, 1.35], [-14.8, 24, 1.25],
-        [12.5, 38, 1.3], [13.8, 28, 1.4], [14.2, 18, 1.25],
-        [13.5, 7, 1.35], [13.8, -4, 1.4],
+        // Surrounding Base Camp meadow perimeter (z = 94)
+        [-15.5, 102, 1.35], [-16.2, 94, 1.25], [-15.2, 85, 1.2],
+        [15.5, 102, 1.3], [16.2, 93, 1.2], [14.8, 84, 1.2],
+        [-9.2, 109, 1.4], [0.5, 111, 1.45], [9.8, 108, 1.35],
+        // Lush forest canopy framing the long 40m winding trail from Base Camp to the Brook!
+        [-11.5, 76, 1.3], [9.5, 75, 1.25],
+        [-13.5, 66, 1.35], [7.8, 65, 1.3],
+        [-14.5, 56, 1.3], [6.8, 56, 1.25],
+        [-13.0, 47, 1.25], [10.2, 46, 1.3],
+        // Grotto brook flanks
+        [-14.8, 34, 1.35], [-15.5, 22, 1.25],
+        [15.2, 34, 1.3], [16.2, 22, 1.35], [16.5, 8, 1.3],
+        [16.2, -10, 1.35], [16.2, -28, 1.4],
         // Ravine floor trees rising beneath Level 2
-        [-17.5, -18, 1.35], [12.5, -18, 1.45], [11.0, -32, 1.3],
+        [-18.8, -32, 1.35], [15.5, -48, 1.4],
       ];
 
       for (const [tx, tz, sc] of treeRingSpots) {
@@ -697,11 +711,11 @@
       const rockMat = new THREE.MeshStandardMaterial({ color: 0x545e6b, roughness: 0.9, flatShading: true });
       const bushMat = new THREE.MeshStandardMaterial({ color: 0x24782e, roughness: 0.88, flatShading: true });
 
-      for (let i = 0; i < 42; i++) {
-        const z = -42 + this.rand() * 124;
+      for (let i = 0; i < 48; i++) {
+        const z = -62 + this.rand() * 168;
         const side = this.rand() > 0.5 ? 1 : -1;
-        const x = side * (11.5 + this.rand() * 7.0);
-        if (Math.hypot(x, z - 68) < 12.0) continue; // Keep Base Camp clean
+        const x = side * (13.0 + this.rand() * 6.5);
+        if (Math.hypot(x, z - 94) < 13.0) continue; // Keep Base Camp clean
         const y = this.getGrottoGroundHeight(x, z);
         if (y === null || y < -2.4) continue;
 
@@ -840,11 +854,11 @@
       }
     }
 
-    // Colossal Mount Quiet at (x = 205, z = -46) rising to y = 212m,
+    // Colossal Mount Quiet at (x = 225, z = -66) rising to y = 212m,
     // featuring a clearly readable, NATURAL ZIG-ZAGGING ascent route (NOT a simple spiral!)
     _buildRevealMountain() {
-      const mx = 205;
-      const mz = -46;
+      const mx = 225;
+      const mz = -66;
       const mGroup = new THREE.Group();
       mGroup.position.set(mx, -22, mz);
 
@@ -966,10 +980,10 @@
 
       // 3. Sea-Stack Foothill Spires rising straight out of the Cloud Sea toward Mount Quiet's base
       const approachIslands = [
-        { x: 68, y: 29.5, z: -42, r: 4.5, h: 52 },
-        { x: 84, y: 27.5, z: -34, r: 5.5, h: 54 },
-        { x: 102, y: 28.5, z: -39, r: 7.2, h: 58 },
-        { x: 120, y: 31.0, z: -48, r: 9.5, h: 62 },
+        { x: 86, y: 29.5, z: -62, r: 4.5, h: 52 },
+        { x: 102, y: 27.5, z: -54, r: 5.5, h: 54 },
+        { x: 120, y: 28.5, z: -59, r: 7.2, h: 58 },
+        { x: 138, y: 31.0, z: -68, r: 9.5, h: 62 },
       ];
       for (const isl of approachIslands) {
         const ig = new THREE.Group();
@@ -1193,7 +1207,7 @@
 
     update(dt, time, playerPos, sound, cameraUnderwater = false) {
       // Smooth atmosphere transition: Underwater dive tint OR cozy Grotto mist -> crisp Alpine Reveal visibility!
-      const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 22, 37) : 0;
+      const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 30, 47) : 0;
       if (cameraUnderwater) {
         this.currentFogColor.lerp(this.underwaterFogColor, Math.min(1, dt * 10));
         this.scene.fog.color.copy(this.currentFogColor);
