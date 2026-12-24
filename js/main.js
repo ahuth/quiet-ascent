@@ -96,6 +96,12 @@
       this.cameraOccluders = [...this.level.cameraOccluders, ...this.world.cameraOccluders];
       this.allWallColliders = [...this.level.wallColliders, ...this.world.wallColliders];
 
+      // Build 2D spatial hash grids (12m cells) for O(1) collision & ground lookups as world grows
+      this._gridCellSize = 12;
+      this._wallGrid = new Map();
+      this._platGrid = new Map();
+      this._buildSpatialGrids();
+
       // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
       this.scene.updateMatrixWorld(true);
       this.occluderBounds = this.cameraOccluders.map((mesh) => {
@@ -277,12 +283,75 @@
       return null;
     }
 
+    _gridKey(cx, cz) {
+      return (cx << 16) ^ (cz & 0xffff);
+    }
+
+    _insertGridItem(grid, minX, maxX, minZ, maxZ, item) {
+      const s = this._gridCellSize;
+      const x0 = Math.floor(minX / s);
+      const x1 = Math.floor(maxX / s);
+      const z0 = Math.floor(minZ / s);
+      const z1 = Math.floor(maxZ / s);
+      for (let gx = x0; gx <= x1; gx++) {
+        for (let gz = z0; gz <= z1; gz++) {
+          const key = this._gridKey(gx, gz);
+          let bucket = grid.get(key);
+          if (!bucket) {
+            bucket = [];
+            grid.set(key, bucket);
+          }
+          bucket.push(item);
+        }
+      }
+    }
+
+    _buildSpatialGrids() {
+      const pad = 1.2;
+      for (const w of this.allWallColliders) {
+        if (w.type === 'cylinder') {
+          const r = w.radius + pad;
+          this._insertGridItem(this._wallGrid, w.cx - r, w.cx + r, w.cz - r, w.cz + r, w);
+        } else if (w.type === 'box') {
+          const cos = Math.abs(Math.cos(w.rotY));
+          const sin = Math.abs(Math.sin(w.rotY));
+          const ex = w.halfW * cos + w.halfD * sin + pad;
+          const ez = w.halfW * sin + w.halfD * cos + pad;
+          this._insertGridItem(this._wallGrid, w.cx - ex, w.cx + ex, w.cz - ez, w.cz + ez, w);
+        }
+      }
+      for (const p of this.level.platforms) {
+        if (p.type === 'cylinder') {
+          const r = p.radius + pad;
+          this._insertGridItem(this._platGrid, p.position.x - r, p.position.x + r, p.position.z - r, p.position.z + r, p);
+        } else if (p.type === 'box') {
+          const cos = Math.abs(Math.cos(p.rotationY));
+          const sin = Math.abs(Math.sin(p.rotationY));
+          const ex = p.halfW * cos + p.halfD * sin + pad;
+          const ez = p.halfW * sin + p.halfD * cos + pad;
+          this._insertGridItem(this._platGrid, p.position.x - ex, p.position.x + ex, p.position.z - ez, p.position.z + ez, p);
+        }
+      }
+    }
+
+    _getNearbyWalls(x, z) {
+      const s = this._gridCellSize;
+      return this._wallGrid.get(this._gridKey(Math.floor(x / s), Math.floor(z / s)));
+    }
+
+    _getNearbyPlatforms(x, z) {
+      const s = this._gridCellSize;
+      return this._platGrid.get(this._gridKey(Math.floor(x / s), Math.floor(z / s)));
+    }
+
     // Check if Ada has vertical headroom to stand up (prevents uncrouching inside the Fallen Cedar Trunk!)
     _hasStandingHeadroom() {
       const pR = 0.32;
       const headLow = this.playerPos.y + 0.66;
       const headHigh = this.playerPos.y + 1.34;
-      for (const w of this.allWallColliders) {
+      const nearbyWalls = this._getNearbyWalls(this.playerPos.x, this.playerPos.z);
+      if (!nearbyWalls) return true;
+      for (const w of nearbyWalls) {
         if (headHigh < w.minY || headLow > w.maxY) continue;
         if (w.type === 'cylinder') {
           const d = Math.hypot(this.playerPos.x - w.cx, this.playerPos.z - w.cz);
@@ -307,10 +376,13 @@
       if (grottoY !== null && grottoY <= y + 0.45) {
         bestY = grottoY;
       }
-      for (const plat of this.level.platforms) {
-        if (plat.topY <= y + 0.55 && this._isOverPlatform(plat, x, z, 0.36)) {
-          if (bestY === null || plat.topY > bestY) {
-            bestY = plat.topY;
+      const nearbyPlats = this._getNearbyPlatforms(x, z);
+      if (nearbyPlats) {
+        for (const plat of nearbyPlats) {
+          if (plat.topY <= y + 0.55 && this._isOverPlatform(plat, x, z, 0.36)) {
+            if (bestY === null || plat.topY > bestY) {
+              bestY = plat.topY;
+            }
           }
         }
       }
@@ -321,7 +393,9 @@
     _tryStartLedgeClamber(inputDir) {
       if (this.grounded || this.clamberState || this.playerVel.y > 4.6) return false;
 
-      for (const plat of this.level.platforms) {
+      const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
+      if (!nearbyPlats) return false;
+      for (const plat of nearbyPlats) {
         const dy = plat.topY - this.playerPos.y;
         // Hands/chest reach window: 0.12m to 1.18m below platform top!
         if (dy < 0.12 || dy > 1.18) continue;
@@ -874,14 +948,17 @@
       let landedY = null;
       let landedSurface = 'grass';
 
-      for (const plat of this.level.platforms) {
-        if (!this._isOverPlatform(plat, this.playerPos.x, this.playerPos.z, 0.34)) continue;
-        const top = plat.topY;
-        const snapTol = wasGrounded ? 0.52 : 0.28;
-        if (this.playerVel.y <= 0.8 && prevY >= top - snapTol && this.playerPos.y <= top + 0.16) {
-          if (landedY === null || top > landedY) {
-            landedY = top;
-            landedSurface = plat.surface;
+      const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
+      if (nearbyPlats) {
+        for (const plat of nearbyPlats) {
+          if (!this._isOverPlatform(plat, this.playerPos.x, this.playerPos.z, 0.34)) continue;
+          const top = plat.topY;
+          const snapTol = wasGrounded ? 0.52 : 0.28;
+          if (this.playerVel.y <= 0.8 && prevY >= top - snapTol && this.playerPos.y <= top + 0.16) {
+            if (landedY === null || top > landedY) {
+              landedY = top;
+              landedSurface = plat.surface;
+            }
           }
         }
       }
@@ -973,26 +1050,32 @@
       // Crucially uses CROUCHED/SLIDE height (0.68m) vs STANDING height (1.32m) so Ada slips cleanly under low trunks & arches!
       const pyMax = this.playerPos.y + (this.isCrouching || this.isSliding ? 0.68 : 1.32);
 
-      // 1. Resolve all explicit wall, cliff, building, tree & prop colliders
-      for (const w of this.allWallColliders) {
-        if (pyMax < w.minY || pyMin > w.maxY) continue;
-        if (w.type === 'cylinder') {
-          this._pushOutOfCylinder(w.cx, w.cz, w.radius, pR);
-        } else if (w.type === 'box') {
-          this._pushOutOfBox(w.cx, w.cz, w.halfW, w.halfD, w.rotY, pR);
+      // 1. Resolve nearby wall, cliff, building, tree & prop colliders (O(1) spatial grid lookup)
+      const nearbyWalls = this._getNearbyWalls(this.playerPos.x, this.playerPos.z);
+      if (nearbyWalls) {
+        for (const w of nearbyWalls) {
+          if (pyMax < w.minY || pyMin > w.maxY) continue;
+          if (w.type === 'cylinder') {
+            this._pushOutOfCylinder(w.cx, w.cz, w.radius, pR);
+          } else if (w.type === 'box') {
+            this._pushOutOfBox(w.cx, w.cz, w.halfW, w.halfD, w.rotY, pR);
+          }
         }
       }
 
-      // 2. Resolve solid side-walls of EVERY platform body when Ada is below its top surface (zero GC!)
-      for (const plat of this.level.platforms) {
-        const solidTop = plat.topY - 0.28;
-        const solidBottom = plat.topY - plat.height;
-        if (pyMax < solidBottom || pyMin > solidTop) continue;
+      // 2. Resolve solid side-walls of nearby platform bodies when Ada is below their top surface
+      const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
+      if (nearbyPlats) {
+        for (const plat of nearbyPlats) {
+          const solidTop = plat.topY - 0.28;
+          const solidBottom = plat.topY - plat.height;
+          if (pyMax < solidBottom || pyMin > solidTop) continue;
 
-        if (plat.type === 'cylinder') {
-          this._pushOutOfCylinder(plat.position.x, plat.position.z, plat.radius * 0.98, pR);
-        } else if (plat.type === 'box') {
-          this._pushOutOfBox(plat.position.x, plat.position.z, plat.halfW, plat.halfD, plat.rotationY, pR);
+          if (plat.type === 'cylinder') {
+            this._pushOutOfCylinder(plat.position.x, plat.position.z, plat.radius * 0.98, pR);
+          } else if (plat.type === 'box') {
+            this._pushOutOfBox(plat.position.x, plat.position.z, plat.halfW, plat.halfD, plat.rotationY, pR);
+          }
         }
       }
     }
