@@ -64,7 +64,6 @@
       this.crouchGraceTimer = 0; // Allows tap-crouch + jump Long Jump smoothly!
       this.isLongJumping = false;
       this.clamberState = null; // { startPos, endPos, timer, duration }
-      this.shownLongJumpHint = false;
 
       // Water swimming & Crouch-Dive stamina state
       this.inWater = false;
@@ -186,7 +185,6 @@
       this.input.allowPointerLock = true;
       this.camYaw = 0.0;
       this.camPitch = 0.2;
-      this.ui.showToast('Check the Trail Map or head through the archway.', 4600);
     }
 
     _onResize() {
@@ -409,21 +407,13 @@
         }
       }
 
-      // 2. Gentle non-intrusive hint right before the Fallen Cedar Arch in Level 2
-      if (!this.shownLongJumpHint && this.playerPos.z < -15.5 && this.playerPos.y > 9.5 && this.playerPos.y < 14.0 && this.playerPos.x < 2) {
-        this.shownLongJumpHint = true;
-        const crouchBtn = this.input.lastInputMode === 'gamepad' ? 'B / LT' : 'C / Ctrl / Shift';
-        const jumpBtn = this.input.lastInputMode === 'gamepad' ? 'A' : 'Space';
-        this.ui.showToast(`Tip: Tap ${crouchBtn} while running to slide under low trunks. Press ${jumpBtn} out of a slide to Long Jump.`, 6400);
-      }
-
-      // 3. Trigger the automatic CINEMATIC MOUNTAIN REVEAL the moment Ada steps into Cloudbreak Overlook!
+      // 2. Trigger the automatic CINEMATIC MOUNTAIN REVEAL the moment Ada steps into Cloudbreak Overlook!
       if (!this.revealTriggered && this.playerPos.x >= 37.8 && this.playerPos.y >= 32.5) {
         this._triggerMountainReveal();
         return;
       }
 
-      // 4. Nearest interactable (Notes & Base Camp Trail Map)
+      // 3. Nearest interactable (Notes & Base Camp Trail Map)
       let nearest = null;
       let nearestDist = Infinity;
       for (const item of this.level.interactables) {

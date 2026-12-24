@@ -1214,9 +1214,9 @@
         note: {
           title: 'A Note Under the Lantern',
           body:
-            'Made it up to Mosslight Hollow before dusk. If you look back over the ledge, you can still make out the chimney smoke rising from Pinehead Lodge down in the trees.\n\n' +
-            'The ravine trail past here gets steeper. A fallen cedar blocks the path just beyond the wooden bridge. I had to hit a low slide to slip under it, then leap straight out of the slide to clear the wider gaps.\n\n' +
-            'Leaving this under the lantern in case anyone else comes up this way.',
+            'Made it up to the first camp before dusk. The old survey crew built these timber bridges forty years ago to map a route through the grotto, and somehow the cedar planks still hold. Down in the deeper bend of the stream I even spotted faint blue stones glowing on the riverbed, though you can only stay underwater for a single breath if you crouch to dive.\n\n' +
+            'The ravine ahead gets rougher. A huge fallen cedar blocks the low path just past the bridge. Dropping into a slide while running (C, Ctrl, or Shift, or B / LT on a controller) carries you clean underneath it.\n\n' +
+            'Where the ledges pull wide apart at the coral markings, spring straight out of a slide or running crouch to leap the gap. Leaving this under the lantern in case anyone else comes up the old trail.',
           signature: '- Arlo',
         },
       });
@@ -1338,9 +1338,9 @@
         note: {
           title: 'Before the Crags',
           body:
-            'Stopped here to catch my breath before tackling the High Crags. The spires loop back out over the grotto on narrower ledges and high timber walks.\n\n' +
-            'Just past the bridge there is a low mossy stone arch. Ducking into a slide carries enough speed to make the leap on the far side.\n\n' +
-            'Beyond the cliff skywalk, there is a narrow lantern tunnel cut straight through the east ridge. Heading there next.',
+            'Stopped here to warm my hands and patch a boot strap. You still cannot see the mountain from inside these walls, yet the wind up here already smells like snow and high pine.\n\n' +
+            'The old trail builders loved their shortcuts. Just past the bridge ahead is a low mossy stone arch leading straight to a drop. Sliding through the arch keeps enough momentum to spring right into a long leap off the far lip. If a jump onto the narrow spires comes up a hair short, keep pushing forward and you can scramble right up over the rock rim.\n\n' +
+            'Across the high cliff skywalk there is a timber-framed tunnel cut straight through the east ridge. Heading inside before the light fades.',
           signature: '- Arlo',
         },
       });
@@ -1686,9 +1686,9 @@
         note: {
           title: 'Beyond the Cleft',
           body:
-            'Now I see why the trail map back at Pinehead stopped at the cleft.\n\n' +
-            'Everything through the grotto and the crags was just the approach. Out past the railing is Mount Quiet itself, with switchback ledges, old cliff bridges, and tiny campfires burning all the way up into the snow.\n\n' +
-            'Resting here for the night. Tomorrow I cross the clouds.',
+            'Now I understand why the trail map back at Pinehead stopped at the tunnel. Nobody on the old survey crew ever finished charting what lies on this side.\n\n' +
+            'Everything through the grotto and the crags was just warming up for the real climb. Out across the cloud sea rises Mount Quiet itself, stitched with switchback ledges, weathered cliff bridges, and small signal fires still burning all the way up into the snow.\n\n' +
+            'I do not know who keeps those upper fires lit, or how long they have been up there. Resting here for the night. Tomorrow I cross the clouds.',
           signature: '- Arlo',
         },
       });
