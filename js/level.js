@@ -1037,13 +1037,13 @@
       boardFrame.castShadow = true;
       kiosk.add(boardFrame);
 
-      const mapPanel = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.02, 0.16), this.matPaper);
-      mapPanel.position.set(0, 1.48, 0.01);
+      const mapPanel = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.02, 0.03), this.matPaper);
+      mapPanel.position.set(0, 1.48, 0.09);
       kiosk.add(mapPanel);
 
-      // Tiny coral trail line painted onto the 3D board so it reads as a real map up close!
-      const mapTrail = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.18), this.matCoralCue);
-      mapTrail.position.set(-0.08, 1.46, 0.02);
+      // Tiny coral trail line painted cleanly onto the front of the 3D map board (never poking through the back!)
+      const mapTrail = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.02), this.matCoralCue);
+      mapTrail.position.set(-0.08, 1.46, 0.115);
       mapTrail.rotation.z = 0.35;
       kiosk.add(mapTrail);
 
