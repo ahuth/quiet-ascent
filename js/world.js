@@ -69,6 +69,7 @@
       this.currentFogColor = this.grottoFogColor.clone();
       this.waterLevel = -1.22;
       this.waterShaderMat = null;
+      this.waterfallShaderMat = null;
       this.underwaterPlants = [];
 
       this._initSharedMaterials();
@@ -657,7 +658,7 @@
         [-29, -4, 42, 42, 9.0, 13],
         [-29, -4, 26, 44, 9.0, 13],
         [-29, -4, 10, 44, 9.0, 12],
-        [-29, -4, -5, 42, 8.5, 11], // Waterfall cliff!
+        [-30.6, -4, -5, 42, 8.2, 10.5], // Recessed Waterfall cliff alcove so the cascade sits cleanly proud of the rock!
         [-29, -4, -20, 46, 9.0, 13],
         [-30, -4, -36, 50, 9.0, 13],
         [-30, -4, -52, 52, 9.0, 13],
@@ -703,50 +704,146 @@
     }
 
     _buildGrottoWaterfall() {
-      // Sparkling stylized waterfall plunging down the West cliff right beside the Waterfall Promenade at (-20.4, -1.2..26, -4.5)
+      // Sculpted mossy rock spillway ledge emerging from the recessed West cliff at y = 25.8, z = -4.5
       const wfGroup = new THREE.Group();
-      wfGroup.position.set(-20.4, 12.0, -4.5);
-      wfGroup.rotation.y = Math.PI / 2;
+      wfGroup.position.set(0, 0, -4.5);
 
-      const waterMain = new THREE.Mesh(
-        new THREE.PlaneGeometry(5.2, 27),
-        new THREE.MeshBasicMaterial({
-          color: 0x62d9e8,
-          transparent: true,
-          opacity: 0.84,
-          side: THREE.DoubleSide,
-        })
-      );
-      wfGroup.add(waterMain);
+      const spoutRock = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.2, 6.8), this.matCliffSolid);
+      spoutRock.position.set(-20.9, 24.7, 0);
+      spoutRock.matrixAutoUpdate = false;
+      spoutRock.updateMatrix();
+      wfGroup.add(spoutRock);
 
-      const foamMat = new THREE.MeshBasicMaterial({
-        color: 0xf4fdff,
-        transparent: true,
-        opacity: 0.82,
-        side: THREE.DoubleSide,
-      });
-      for (let i = 0; i < 8; i++) {
-        const strip = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.45 + this.rand() * 0.55, 3.2 + this.rand() * 2.5),
-          foamMat
-        );
-        strip.position.set((this.rand() - 0.5) * 4.0, (this.rand() - 0.5) * 23, 0.08);
-        wfGroup.add(strip);
-        this.waterfallStrips.push({ mesh: strip, speed: 6.5 + this.rand() * 3.0 });
+      // Flanking mossy boulders framing the spillway mouth so the water looks genuinely carved into the cliff
+      for (const sz of [-2.85, 2.85]) {
+        const cheek = new THREE.Mesh(this.unitDodecaLow, this.matCliffSolid);
+        cheek.scale.set(2.4, 2.0, 1.8);
+        cheek.position.set(-19.8, 25.6, sz);
+        cheek.matrixAutoUpdate = false;
+        cheek.updateMatrix();
+        wfGroup.add(cheek);
+
+        const moss = new THREE.Mesh(this.unitDodecaLow, this.matGrassCap);
+        moss.scale.set(2.2, 0.7, 1.7);
+        moss.position.set(-19.8, 26.8, sz);
+        moss.matrixAutoUpdate = false;
+        moss.updateMatrix();
+        wfGroup.add(moss);
       }
+
+      // Curved 3D parabolic plunging waterfall ribbon (arches cleanly forward from x = -18.9 at top to x = -17.5 at pool — ZERO cliff clipping!)
+      const segW = 14;
+      const segH = 26;
+      const wfGeo = new THREE.PlaneGeometry(5.0, 27.6, segW, segH);
+      const pos = wfGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i); // width across z (-2.5 .. +2.5)
+        const v = pos.getY(i); // height (-13.8 .. +13.8)
+        const fallT = (13.8 - v) / 27.6; // 0 at top lip -> 1 at plunge pool
+        // Slight outward gravity curve + gentle convex bow so the sheet has real 3D volume
+        const archOut = Math.sqrt(Math.max(0, fallT)) * 1.45;
+        const bow = (1 - (u / 2.5) * (u / 2.5)) * 0.28;
+        const flare = 1 + fallT * 0.14;
+        pos.setXYZ(i, u * flare, v, archOut + bow);
+      }
+      wfGeo.computeVertexNormals();
+
+      // Crisp Wind Waker procedural vector waterfall shader matching the turquoise brook below!
+      this.waterfallShaderMat = new THREE.ShaderMaterial({
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        uniforms: {
+          uTime: { value: 0 },
+          uTopColor: { value: new THREE.Color(0x52d4e8) },
+          uDeepColor: { value: new THREE.Color(0x169cc2) },
+          uFoamColor: { value: new THREE.Color(0xeefdff) },
+          uFogColor: { value: this.grottoFogColor.clone() },
+          uFogDensity: { value: 0.00155 },
+        },
+        vertexShader: `
+          #include <common>
+          #include <logdepthbuf_pars_vertex>
+          varying vec2 vUv;
+          varying float vFogDepth;
+          void main() {
+            vUv = uv;
+            vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
+            vFogDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
+            #include <logdepthbuf_vertex>
+          }
+        `,
+        fragmentShader: `
+          #include <common>
+          #include <logdepthbuf_pars_fragment>
+          uniform float uTime;
+          uniform vec3 uTopColor;
+          uniform vec3 uDeepColor;
+          uniform vec3 uFoamColor;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          varying vec2 vUv;
+          varying float vFogDepth;
+
+          void main() {
+            // vUv.y = 1.0 at top lip, 0.0 at plunge pool
+            float t = uTime * 2.3;
+            float x = vUv.x;
+            float y = vUv.y;
+
+            // Flowing vertical turquoise water bands
+            float streamA = sin(x * 22.0 + sin(y * 8.0 + t * 0.8) * 0.8);
+            float streamB = sin(x * 38.0 - 1.2) * cos(y * 16.0 + t * 2.1);
+            vec3 col = mix(uDeepColor, uTopColor, smoothstep(-0.4, 0.5, streamA * 0.6 + y * 0.4));
+
+            // Crisp rushing white foam ribbons plunging downward
+            float streak1 = smoothstep(0.55, 0.72, sin(x * 19.0 + 0.5) * sin(y * 11.0 + t * 1.9));
+            float streak2 = smoothstep(0.62, 0.78, sin(x * 31.0 - 0.7) * cos(y * 15.0 + t * 2.5));
+            float edgeFoam = smoothstep(0.36, 0.49, abs(x - 0.5));
+            float lipFoam = smoothstep(0.88, 0.99, y + sin(x * 26.0 + t) * 0.025);
+            float plungeFoam = smoothstep(0.14, 0.0, y + sin(x * 20.0 - t * 1.6) * 0.03);
+
+            float foam = clamp(streak1 * 0.65 + streak2 * 0.55 + edgeFoam * 0.5 + lipFoam * 0.9 + plungeFoam * 0.95, 0.0, 1.0);
+            col = mix(col, uFoamColor, foam);
+
+            // Soft feathered side edges so the cascade never looks like a hard cutout rectangle
+            float sideMask = smoothstep(0.0, 0.08, x) * smoothstep(1.0, 0.92, x);
+            float alpha = clamp((0.8 + foam * 0.18) * sideMask, 0.0, 0.96);
+
+            float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+            col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+            gl_FragColor = vec4(col, alpha);
+            #include <logdepthbuf_fragment>
+            #include <tonemapping_fragment>
+            #include <encodings_fragment>
+          }
+        `,
+      });
+
+      const waterMain = new THREE.Mesh(wfGeo, this.waterfallShaderMat);
+      waterMain.position.set(-18.9, 12.1, 0);
+      waterMain.rotation.y = Math.PI / 2;
+      waterMain.matrixAutoUpdate = false;
+      waterMain.updateMatrix();
+      wfGroup.add(waterMain);
       this.scene.add(wfGroup);
 
+      // Churning sunlit mist puffs right at the plunge pool base (x = -17.4)
       const mistMat = new THREE.MeshBasicMaterial({
-        color: 0xf5feff,
+        color: 0xf4feff,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.68,
       });
-      for (let i = 0; i < 7; i++) {
-        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1 + this.rand() * 0.7, 1), mistMat);
-        const basePos = new THREE.Vector3(-19.5 + (this.rand() - 0.5) * 1.6, -0.5, -4.5 + (this.rand() - 0.5) * 4.2);
+      for (let i = 0; i < 8; i++) {
+        const puff = new THREE.Mesh(this.unitCloudGeo, mistMat);
+        const r = 1.0 + this.rand() * 0.65;
+        puff.scale.setScalar(r);
+        const basePos = new THREE.Vector3(-17.4 + (this.rand() - 0.5) * 1.5, -0.75, -4.5 + (this.rand() - 0.5) * 4.8);
         puff.position.copy(basePos);
         this.scene.add(puff);
-        this.waterfallMist.push({ mesh: puff, basePos, phase: i * 1.1 });
+        this.waterfallMist.push({ mesh: puff, basePos, baseScale: r, phase: i * 1.1 });
       }
     }
 
@@ -1627,11 +1724,16 @@
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
       }
 
-      // Update crisp Wind Waker procedural vector water shader time & fog sync
+      // Update crisp Wind Waker procedural vector water & waterfall shaders
       if (this.waterShaderMat) {
         this.waterShaderMat.uniforms.uTime.value = time;
         this.waterShaderMat.uniforms.uFogColor.value.copy(this.currentFogColor);
         this.waterShaderMat.uniforms.uFogDensity.value = this.scene.fog.density;
+      }
+      if (this.waterfallShaderMat) {
+        this.waterfallShaderMat.uniforms.uTime.value = time;
+        this.waterfallShaderMat.uniforms.uFogColor.value.copy(this.currentFogColor);
+        this.waterfallShaderMat.uniforms.uFogDensity.value = this.scene.fog.density;
       }
 
       // Subtle atmospheric breath on Grotto morning sunbeams
@@ -1675,7 +1777,7 @@
       for (const m of this.waterfallMist) {
         const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + m.phase);
         m.mesh.position.y = m.basePos.y + pulse * 0.65;
-        m.mesh.scale.setScalar(0.85 + pulse * 0.38);
+        m.mesh.scale.setScalar((m.baseScale || 1) * (0.85 + pulse * 0.35));
       }
 
       // Drifting sunlit motes

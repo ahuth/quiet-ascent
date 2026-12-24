@@ -1473,7 +1473,7 @@
 
       // Far Cliff Landing Terrace across the 6.0m chasm
       this._addGrassPlatform(new THREE.Vector3(-1.6, 18.35, -55.4), 3.8, 23.0, { blossomAngle: -0.7, blossomScale: 1.0 });
-      this._addSignpost(new THREE.Vector3(0.2, 18.35, -57.6), Math.PI * 0.72);
+      this._addSignpost(new THREE.Vector3(-2.4, 18.35, -57.8), Math.PI * 0.55);
 
       // Clean stepping spire climbing up into Camp 2
       this._addGrassPlatform(new THREE.Vector3(2.6, 19.8, -58.6), 2.5, 25.0);
