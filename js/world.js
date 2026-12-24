@@ -82,6 +82,11 @@
       this._buildFloatingMotes();
 
       // The Reveal Vista (hidden behind East Screening Ridge until Cloudbreak Overlook!)
+      // Grouped under a single visibility-culled root so 0 draw calls / animations run while inside the Grotto!
+      this.revealVistaGroup = new THREE.Group();
+      this.revealVistaGroup.visible = false;
+      this.scene.add(this.revealVistaGroup);
+
       this._buildCloudSea();
       this._buildRevealMountain();
       this._buildDistantRanges();
@@ -1269,7 +1274,7 @@
         const cz = -190 + this.rand() * 280;
         const cy = -14 + this.rand() * 18;
         group.position.set(cx, cy, cz);
-        this.scene.add(group);
+        this.revealVistaGroup.add(group);
         this.clouds.push({
           mesh: group,
           baseZ: cz,
@@ -1296,7 +1301,7 @@
         const cz = -170 + this.rand() * 230;
         const cy = 85 + this.rand() * 105;
         group.position.set(cx, cy, cz);
-        this.scene.add(group);
+        this.revealVistaGroup.add(group);
         this.clouds.push({
           mesh: group,
           baseZ: cz,
@@ -1468,7 +1473,7 @@
         ig.add(marker);
         ig.updateMatrixWorld(true);
         ig.traverse((o) => { o.matrixAutoUpdate = false; });
-        this.scene.add(ig);
+        this.revealVistaGroup.add(ig);
       }
 
       // 4. THE VISIBLE NATURAL ZIG-ZAGGING ASCENT ROUTE etched across the West face of Mount Quiet!
@@ -1617,7 +1622,7 @@
         }
       }
 
-      this.scene.add(mGroup);
+      this.revealVistaGroup.add(mGroup);
       this.mountainGroup = mGroup;
       this.mountainSummitWorldPos = new THREE.Vector3(mx, 185, mz);
     }
@@ -1640,7 +1645,7 @@
         peak.rotation.y = this.rand() * Math.PI;
         peak.matrixAutoUpdate = false;
         peak.updateMatrix();
-        this.scene.add(peak);
+        this.revealVistaGroup.add(peak);
       }
     }
 
@@ -1724,54 +1729,67 @@
         this.waterfallShaderMat.uniforms.uFogDensity.value = this.scene.fog.density;
       }
 
-      // Subtle atmospheric breath on Grotto morning sunbeams
-      for (const sb of this.sunbeams) {
-        sb.mat.opacity = sb.baseOp * (0.88 + 0.12 * Math.sin(time * 0.65 + sb.phase));
+      // Zone visibility culling: hide entire Reveal Vista behind the East Screening Ridge until Ada enters the Sunburst Cleft
+      const showVista = !!(playerPos && playerPos.x >= 22);
+      if (this.revealVistaGroup) {
+        this.revealVistaGroup.visible = showVista;
       }
 
-      // Gentle sway on underwater aquatic plants
-      for (const kp of this.underwaterPlants) {
-        kp.mesh.rotation.z = Math.sin(time * 1.9 + kp.phase) * 0.22;
-        kp.mesh.rotation.x = Math.cos(time * 1.4 + kp.phase) * 0.14;
+      // Skip Grotto ambient animations once Ada is out on Cloudbreak Overlook
+      const inGrotto = !playerPos || playerPos.x < 46;
+
+      if (inGrotto) {
+        // Subtle atmospheric breath on Grotto morning sunbeams
+        for (const sb of this.sunbeams) {
+          sb.mat.opacity = sb.baseOp * (0.88 + 0.12 * Math.sin(time * 0.65 + sb.phase));
+        }
+
+        // Gentle sway on underwater aquatic plants
+        for (const kp of this.underwaterPlants) {
+          kp.mesh.rotation.z = Math.sin(time * 1.9 + kp.phase) * 0.22;
+          kp.mesh.rotation.x = Math.cos(time * 1.4 + kp.phase) * 0.14;
+        }
+
+        // Waterfall cascade & mist animation
+        for (const st of this.waterfallStrips) {
+          st.mesh.position.y -= st.speed * dt;
+          if (st.mesh.position.y < -12) st.mesh.position.y = 12;
+        }
+        for (const m of this.waterfallMist) {
+          const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + m.phase);
+          m.mesh.position.y = m.basePos.y + pulse * 0.65;
+          m.mesh.scale.setScalar((m.baseScale || 1) * (0.85 + pulse * 0.35));
+        }
+
+        // Drifting sunlit motes
+        for (const m of this.motes) {
+          m.mesh.position.y = m.origin.y + Math.sin(time * m.speed + m.phase) * 0.7;
+          m.mesh.position.x = m.origin.x + Math.cos(time * m.speed * 0.7 + m.phase) * 0.5;
+        }
       }
 
-      // Gentle cloud drift
-      for (const c of this.clouds) {
-        c.mesh.position.z = c.baseZ + Math.sin(time * 0.05 * c.speed + c.phase) * 14;
-      }
+      if (showVista) {
+        // Gentle cloud drift
+        for (const c of this.clouds) {
+          c.mesh.position.z = c.baseZ + Math.sin(time * 0.05 * c.speed + c.phase) * 14;
+        }
 
-      // Fluttering mountain flags
-      for (const f of this.mountainFlags) {
-        f.mesh.rotation.y = Math.sin(time * 3.1 + f.phase) * 0.26;
-      }
+        // Fluttering mountain flags
+        for (const f of this.mountainFlags) {
+          f.mesh.rotation.y = Math.sin(time * 3.1 + f.phase) * 0.26;
+        }
 
-      // Distant campsite smoke wisps rising gently
-      for (const s of this.mountainCampSmoke) {
-        const t = (time * 0.14 + s.offset) % 1;
-        s.mesh.position.set(
-          s.origin.x + Math.sin(time + s.offset * 5) * 0.8,
-          s.origin.y + t * 14,
-          s.origin.z + t * 3.0
-        );
-        s.mesh.scale.setScalar(0.8 + t * 1.6);
-        s.mesh.material.opacity = (1 - t) * 0.42;
-      }
-
-      // Waterfall cascade & mist animation
-      for (const st of this.waterfallStrips) {
-        st.mesh.position.y -= st.speed * dt;
-        if (st.mesh.position.y < -12) st.mesh.position.y = 12;
-      }
-      for (const m of this.waterfallMist) {
-        const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + m.phase);
-        m.mesh.position.y = m.basePos.y + pulse * 0.65;
-        m.mesh.scale.setScalar((m.baseScale || 1) * (0.85 + pulse * 0.35));
-      }
-
-      // Drifting sunlit motes
-      for (const m of this.motes) {
-        m.mesh.position.y = m.origin.y + Math.sin(time * m.speed + m.phase) * 0.7;
-        m.mesh.position.x = m.origin.x + Math.cos(time * m.speed * 0.7 + m.phase) * 0.5;
+        // Distant campsite smoke wisps rising gently
+        for (const s of this.mountainCampSmoke) {
+          const t = (time * 0.14 + s.offset) % 1;
+          s.mesh.position.set(
+            s.origin.x + Math.sin(time + s.offset * 5) * 0.8,
+            s.origin.y + t * 14,
+            s.origin.z + t * 3.0
+          );
+          s.mesh.scale.setScalar(0.8 + t * 1.6);
+          s.mesh.material.opacity = (1 - t) * 0.42;
+        }
       }
 
       // Songbirds
