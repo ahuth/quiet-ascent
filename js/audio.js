@@ -10,6 +10,7 @@
       this.windFilter = null;
       this.brookGain = null;
       this.initialized = false;
+      this._lastAmbienceUpdate = -1;
     }
 
     init() {
@@ -37,6 +38,11 @@
       this.muted = muted;
       if (this.master && this.ctx) {
         this.master.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.05);
+        if (muted && this.ctx.state === 'running') {
+          this.ctx.suspend();
+        } else if (!muted && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
       }
     }
 
@@ -110,7 +116,9 @@
     }
 
     updateAmbience(openness, brookProximity, time) {
-      if (!this.initialized || !this.windGain || !this.windFilter) return;
+      if (!this.initialized || this.muted || !this.windGain || !this.windFilter) return;
+      if (time - this._lastAmbienceUpdate < 0.12) return;
+      this._lastAmbienceUpdate = time;
       const now = this.ctx.currentTime;
       const gust = 0.5 + 0.5 * Math.sin(time * 0.42) * Math.sin(time * 0.17);
       const targetWindVol = 0.024 + openness * 0.075 + gust * 0.022;

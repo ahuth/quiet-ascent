@@ -270,7 +270,12 @@
       this.helpPressed = helpPressed;
       this.mutePressed = mutePressed;
 
-      this.prevKeys = Object.assign({}, this.keys);
+      for (const k in this.prevKeys) {
+        this.prevKeys[k] = false;
+      }
+      for (const k in this.keys) {
+        this.prevKeys[k] = this.keys[k];
+      }
     }
   }
 

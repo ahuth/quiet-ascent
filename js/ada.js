@@ -16,9 +16,13 @@
       this.crouchBlend = 0;
       this.diveTilt = 0;
 
-      // Stylized white wind ribbon trail for Long Jumps
-      this.trailPoints = [];
+      // Stylized white wind ribbon trail for Long Jumps (pre-allocated pool for zero GC)
       this.maxTrailPoints = 18;
+      this.trailPool = [];
+      for (let i = 0; i < this.maxTrailPoints; i++) {
+        this.trailPool.push(new THREE.Vector3());
+      }
+      this.trailCount = 0;
 
       this._buildModel();
       // Ada uses her dedicated crisp stylized dropShadow decal, so skip dynamic 3D shadow-casting on her sub-meshes
@@ -418,23 +422,25 @@
 
     updateTrail(dt, active, worldPos) {
       if (active) {
-        this.trailPoints.unshift(new THREE.Vector3(worldPos.x, worldPos.y + 0.42, worldPos.z));
-        if (this.trailPoints.length > this.maxTrailPoints) {
-          this.trailPoints.pop();
+        const limit = Math.min(this.trailCount, this.maxTrailPoints - 1);
+        for (let i = limit; i > 0; i--) {
+          this.trailPool[i].copy(this.trailPool[i - 1]);
         }
-      } else if (this.trailPoints.length > 0) {
-        this.trailPoints.pop();
+        this.trailPool[0].set(worldPos.x, worldPos.y + 0.42, worldPos.z);
+        if (this.trailCount < this.maxTrailPoints) this.trailCount++;
+      } else if (this.trailCount > 0) {
+        this.trailCount--;
       }
 
-      if (this.trailPoints.length >= 2) {
+      if (this.trailCount >= 2) {
         this.trailLine.visible = true;
         const posAttr = this.trailLine.geometry.attributes.position;
         for (let i = 0; i < this.maxTrailPoints; i++) {
-          const p = this.trailPoints[Math.min(i, this.trailPoints.length - 1)];
+          const p = this.trailPool[Math.min(i, this.trailCount - 1)];
           posAttr.setXYZ(i, p.x, p.y, p.z);
         }
         posAttr.needsUpdate = true;
-        this.trailLine.material.opacity = Math.min(0.84, (this.trailPoints.length / this.maxTrailPoints) * 0.9);
+        this.trailLine.material.opacity = Math.min(0.84, (this.trailCount / this.maxTrailPoints) * 0.9);
       } else {
         this.trailLine.visible = false;
       }
