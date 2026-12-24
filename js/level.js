@@ -806,11 +806,11 @@
     // 0. BASE CAMP — PINEHEAD TRAILHEAD (Buildings + Trail Map + Archway!)
     // =========================================================================
     _buildBaseCamp() {
-      const basePos = new THREE.Vector3(0, 0, 58);
+      const basePos = new THREE.Vector3(0, 0, 68);
 
-      // --- Building 1: Pinehead Ranger Lodge / Cabin at (-8.2, 0, 61.5) ---
+      // --- Building 1: Pinehead Ranger Lodge / Cabin at (-8.4, 0, 71.5) ---
       const cabin = new THREE.Group();
-      cabin.position.set(-8.2, 0, 61.5);
+      cabin.position.set(-8.4, 0, 71.5);
       cabin.rotation.y = 0.48;
 
       // Stone foundation
@@ -885,8 +885,8 @@
 
       this.wallColliders.push({
         type: 'box',
-        cx: -8.2,
-        cz: 61.5,
+        cx: -8.4,
+        cz: 71.5,
         halfW: 2.9,
         halfD: 2.4,
         rotY: 0.48,
@@ -894,9 +894,9 @@
         maxY: 6.5,
       });
 
-      // --- Building 2: Climber's Gear Shed at (8.0, 0, 60.5) ---
+      // --- Building 2: Climber's Gear Shed at (8.2, 0, 70.5) ---
       const shed = new THREE.Group();
-      shed.position.set(8.0, 0, 60.5);
+      shed.position.set(8.2, 0, 70.5);
       shed.rotation.y = -0.52;
 
       const shedBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.2, 3.0), this.matWood);
@@ -924,8 +924,8 @@
       this.scene.add(shed);
       this.wallColliders.push({
         type: 'box',
-        cx: 8.0,
-        cz: 60.5,
+        cx: 8.2,
+        cz: 70.5,
         halfW: 2.15,
         halfD: 1.75,
         rotY: -0.52,
@@ -933,8 +933,8 @@
         maxY: 4.0,
       });
 
-      // --- Interactive Trail Map Kiosk at (-3.2, 0, 53.0) ---
-      const mapPos = new THREE.Vector3(-3.2, 0, 53.0);
+      // --- Interactive Trail Map Kiosk at (-3.4, 0, 62.0) ---
+      const mapPos = new THREE.Vector3(-3.4, 0, 62.0);
       const kiosk = new THREE.Group();
       kiosk.position.copy(mapPos);
       kiosk.rotation.y = 0.38;
@@ -1016,9 +1016,9 @@
         radius: 3.1,
       });
 
-      // --- Timber Trailhead Archway at (0, 0, 48.2) framing the Forest Grotto entrance! ---
+      // --- Timber Trailhead Archway at (0, 0, 56.2) framing the scenic forest walk into the Grotto! ---
       const archGroup = new THREE.Group();
-      archGroup.position.set(0, 0, 48.2);
+      archGroup.position.set(0, 0, 56.2);
       for (const sx of [-2.7, 2.7]) {
         const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 4.3, 7), this.matDarkWood);
         pillar.position.set(sx, 2.15, 0);
@@ -1027,7 +1027,7 @@
         this.wallColliders.push({
           type: 'cylinder',
           cx: sx,
-          cz: 48.2,
+          cz: 56.2,
           radius: 0.32,
           minY: -1,
           maxY: 4.5,
@@ -1051,14 +1051,14 @@
       archGroup.add(archLight);
 
       this.scene.add(archGroup);
-      this._addPennantLine(new THREE.Vector3(-2.6, 1.2, 48.2), new THREE.Vector3(2.6, 1.2, 48.2), 2.7);
+      this._addPennantLine(new THREE.Vector3(-2.6, 1.2, 56.2), new THREE.Vector3(2.6, 1.2, 56.2), 2.7);
 
-      // Cozy oversized foreground flowers & rustic fencing around Base Camp's edges (Ref 6!)
+      // Cozy oversized foreground flowers around Base Camp's edges
       const flowerSpots = [
-        [-4.8, 51.2, 0xef6c84],
-        [4.9, 51.0, 0xf28c5c],
-        [5.6, 58.0, 0xef6c84],
-        [-5.8, 56.5, 0xf2b84b],
+        [-4.8, 59.5, 0xef6c84],
+        [4.9, 59.2, 0xf28c5c],
+        [5.8, 67.5, 0xef6c84],
+        [-6.0, 66.0, 0xf2b84b],
       ];
       for (const [fx, fz, col] of flowerSpots) {
         const fl = this.world.createFlowerCluster(col, 1.15);
@@ -1066,7 +1066,7 @@
         this.scene.add(fl);
       }
 
-      // Cozy Base Campfire (no Arlo letter at Base Camp — Arlo's notes begin at Camp 1!)
+      // Cozy Base Campfire (no Arlo letter at Base Camp)
       this._addCampsiteFurnishings({
         id: 0,
         name: 'Pinehead Base Camp',
@@ -1075,22 +1075,24 @@
         tentOffset: null,
         fireOffset: new THREE.Vector3(2.5, 0, -2.5),
         noteOffset: null,
-        spawnPos: new THREE.Vector3(0, 0.08, 60.5),
-        triggerRadius: 7.5,
+        spawnPos: new THREE.Vector3(0, 0.08, 70.8),
+        triggerRadius: 8.2,
         note: null,
       });
     }
 
     // =========================================================================
-    // 1. LEVEL 1 — THE FOREST GROTTO (Basic Jumping, Elevation & Ledge Clamber)
+    // 1. LEVEL 1 — THE FOREST GROTTO (Scenic forest walk -> Brook -> Steps -> Waterfall)
     // =========================================================================
     _buildLevel1Grotto() {
-      // Clean entry boardwalk from the Archway to the brook edge (grounded on timber pilings!)
-      const entryBoardwalk = this._addBoxPlatform(new THREE.Vector3(0, 0.08, 44.2), 4.6, 0.55, 7.6, 0, 'wood');
-      this._addTimberSupports(entryBoardwalk, { dropHeight: 3.4 });
-      this._addSignpost(new THREE.Vector3(2.0, 0.08, 41.2), Math.PI); // Pointing -Z straight across the brook!
+      // Longer relaxing timber forest boardwalk strolling from the Archway (z=56) down to the brook edge (z=40.2)
+      const approachWalkA = this._addBoxPlatform(new THREE.Vector3(0, 0.08, 52.0), 4.6, 0.55, 8.2, 0, 'wood');
+      this._addTimberSupports(approachWalkA, { dropHeight: 2.2 });
+      const approachWalkB = this._addBoxPlatform(new THREE.Vector3(0, 0.14, 44.1), 4.6, 0.55, 7.8, 0, 'wood');
+      this._addTimberSupports(approachWalkB, { dropHeight: 3.4 });
+      this._addSignpost(new THREE.Vector3(2.0, 0.14, 41.2), Math.PI); // Pointing -Z straight across the brook!
 
-      // Three clean, crisp stepping-stone grass islands over the turquoise brook (gentle hop progression!)
+      // Three clean, crisp stepping-stone grass islands over the turquoise brook
       this._addGrassPlatform(new THREE.Vector3(0.0, 0.35, 37.0), 2.5, 4.2, { blossomAngle: 0.7 });
       this._addGrassPlatform(new THREE.Vector3(-3.2, 0.85, 31.6), 2.4, 4.6, { blossomAngle: -2.2 });
       this.world.spawnBird(new THREE.Vector3(-4.1, 0.88, 32.3));
@@ -1098,17 +1100,17 @@
       this._addGrassPlatform(new THREE.Vector3(1.4, 1.35, 26.6), 2.4, 5.0, { blossomAngle: -0.6 });
 
       // Crisp wooden footbridge crossing the brook on sturdy trestle piers rooted in the stream bed
-      const brookBridge = this._addBoxPlatform(new THREE.Vector3(3.8, 1.65, 21.0), 2.5, 0.42, 6.8, -0.38, 'wood');
+      const brookBridge = this._addBoxPlatform(new THREE.Vector3(3.8, 1.65, 20.8), 2.5, 0.42, 7.2, -0.38, 'wood');
       this._addTimberSupports(brookBridge, { dropHeight: 4.8, endStruts: true });
 
-      // Mossy Terrace A — clear directional turn pointing West-Up onto the Carved Stone Steps!
-      this._addGrassPlatform(new THREE.Vector3(6.2, 2.0, 15.4), 3.3, 6.2, { blossomAngle: 0.5, blossomScale: 1.0 });
-      this._addCairn(new THREE.Vector3(7.4, 2.0, 13.8), true);
-      this._addSignpost(new THREE.Vector3(5.1, 2.0, 13.4), -Math.PI * 0.58); // Pointing West-North cleanly clear of Slab 1!
+      // Mossy Terrace A: wider breather clearing before the Carved Stone Steps
+      this._addGrassPlatform(new THREE.Vector3(6.8, 2.0, 14.8), 4.1, 6.2, { blossomAngle: 0.5, blossomScale: 1.0 });
+      this._addCairn(new THREE.Vector3(8.5, 2.0, 13.0), true);
+      this._addSignpost(new THREE.Vector3(5.3, 2.0, 13.0), -Math.PI * 0.58);
 
       // Three crisp Carved Stone Stair Monoliths rooted deep into the grotto floor!
-      this._addBoxPlatform(new THREE.Vector3(2.0, 3.1, 13.8), 3.2, 5.8, 2.8, 0.14, 'stone');
-      this._addBoxPlatform(new THREE.Vector3(-2.4, 4.4, 13.0), 3.2, 7.2, 2.8, 0.1, 'stone');
+      this._addBoxPlatform(new THREE.Vector3(1.8, 3.1, 13.8), 3.2, 5.8, 2.8, 0.14, 'stone');
+      this._addBoxPlatform(new THREE.Vector3(-2.6, 4.4, 13.0), 3.2, 7.2, 2.8, 0.1, 'stone');
       this._addBoxPlatform(new THREE.Vector3(-7.2, 5.8, 12.6), 3.2, 8.6, 3.0, 0.08, 'stone');
 
       // Coral blossom landmark tucked on the edge of Slab 3 drawing the eye to the Waterfall Alcove
@@ -1116,17 +1118,17 @@
       slabBlossom.position.set(-8.4, 5.8, 11.4);
       this.scene.add(slabBlossom);
 
-      // Waterfall Alcove Ledge — sparkling mist & wide view back over Base Camp!
-      this._addGrassPlatform(new THREE.Vector3(-11.2, 7.2, 8.0), 3.2, 9.6, { blossomAngle: 2.3, blossomScale: 1.05 });
-      this._addSignpost(new THREE.Vector3(-12.6, 7.2, 6.0), Math.PI); // Pointing North toward the Rock Arch!
+      // Waterfall Alcove Ledge: generous scenic breathing terrace beside the waterfall mist
+      this._addGrassPlatform(new THREE.Vector3(-11.4, 7.2, 7.6), 3.9, 9.6, { blossomAngle: 2.3, blossomScale: 1.05 });
+      this._addSignpost(new THREE.Vector3(-13.2, 7.2, 5.4), Math.PI);
 
       // Grotto Rock Arch Ledge (with sculpted mossy stone arch & warm lantern!)
-      const archLedgePos = new THREE.Vector3(-10.6, 8.6, 1.4);
-      this._addGrassPlatform(archLedgePos, 2.6, 11.2);
+      const archLedgePos = new THREE.Vector3(-10.6, 8.6, 1.0);
+      this._addGrassPlatform(archLedgePos, 2.7, 11.2);
       this._addMossyRockArch(archLedgePos, 0.18, 5.4, 5.4);
 
       // Final clean stone pillar stepping right up into Campsite 1
-      this._addGrassPlatform(new THREE.Vector3(-6.8, 9.6, -2.5), 2.3, 12.4, { blossomAngle: -0.9 });
+      this._addGrassPlatform(new THREE.Vector3(-6.8, 9.6, -2.8), 2.4, 12.4, { blossomAngle: -0.9 });
     }
 
     _addMossyRockArch(centerPos, rotY, span = 5.4, height = 5.4) {
@@ -1179,7 +1181,7 @@
     // =========================================================================
     _buildCamp1Mosslight() {
       const camp1Pos = new THREE.Vector3(-1.5, 10.5, -5.5);
-      this._addGrassPlatform(camp1Pos, 5.4, 14.5, { tufts: true });
+      this._addGrassPlatform(camp1Pos, 5.8, 14.5, { tufts: true });
 
       // Coral blossom landmark tree on the Eastern rim of Camp 1
       const blossomTree = this.world.createBroadleafTree(0.85, true);
@@ -1224,39 +1226,36 @@
     // 2. LEVEL 2 — THE HIGH RAVINE (Easy Reset -> Crouch -> Long Jumps -> Cleft)
     // =========================================================================
     _buildLevel2Ravine() {
-      // 1. Gentle Reset Entry Bridge leaving Camp 1 (anchored with end cliff trusses + ravine trestle piers!)
-      const l2EntryBridge = this._addBoxPlatform(new THREE.Vector3(-3.0, 10.65, -12.6), 2.8, 0.44, 5.6, 0.14, 'wood');
+      // 1. Longer breathing-room Entry Bridge leaving Camp 1 across the ravine
+      const l2EntryBridge = this._addBoxPlatform(new THREE.Vector3(-3.2, 10.65, -14.0), 2.8, 0.44, 7.6, 0.14, 'wood');
       this._addTimberSupports(l2EntryBridge, { dropHeight: 15.6, endStruts: true });
 
-      // 2. The Fallen Cedar Terrace (Teaches CROUCH cleanly, then launches into Long Jump #1!)
-      const cedarPlatPos = new THREE.Vector3(-4.2, 10.9, -19.8);
-      this._addBoxPlatform(cedarPlatPos, 4.6, 15.0, 8.2, 0, 'grass', { longJumpCue: true });
+      // 2. The Fallen Cedar Terrace: generous run-up before sliding under the trunk, plus space to line up Long Jump #1!
+      const cedarPlatPos = new THREE.Vector3(-4.2, 10.9, -22.2);
+      this._addBoxPlatform(cedarPlatPos, 4.6, 15.0, 9.4, 0, 'grass', { longJumpCue: true });
 
-      // Massive mossy Fallen Cedar Trunk spanning across z = -19.6 with 1.02m vertical clearance!
-      // Standing Ada (1.32m) stops cleanly; crouched Ada (0.68m) slides right under!
-      const trunkY = 10.9 + 1.02 + 0.55; // bottom of cylinder at 10.9 + 1.02 = 11.92!
+      // Massive mossy Fallen Cedar Trunk spanning across z = -22.0 with 1.02m vertical clearance
+      const trunkY = 10.9 + 1.02 + 0.55;
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 6.2, 9), this.world.matBark);
       trunk.rotation.z = Math.PI / 2;
-      trunk.position.set(-4.2, trunkY, -19.6);
+      trunk.position.set(-4.2, trunkY, -22.0);
       trunk.castShadow = true;
       trunk.receiveShadow = true;
       this.scene.add(trunk);
 
-      // Moss cap & bright coral mushrooms on top of the fallen cedar trunk (Ref 5 charm!)
       const trunkMoss = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.18, 0.65), this.matGrassTop);
-      trunkMoss.position.set(-4.2, trunkY + 0.54, -19.6);
+      trunkMoss.position.set(-4.2, trunkY + 0.54, -22.0);
       this.scene.add(trunkMoss);
 
       for (const sx of [-1, 1]) {
         const abutment = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), this.matCliffRock);
-        abutment.position.set(-4.2 + sx * 2.55, 10.9 + 0.85, -19.6);
+        abutment.position.set(-4.2 + sx * 2.55, 10.9 + 0.85, -22.0);
         abutment.castShadow = true;
         this.scene.add(abutment);
-        // Side abutment solid wall colliders (so you must duck under the center, not walk around!)
         this.wallColliders.push({
           type: 'cylinder',
           cx: -4.2 + sx * 2.55,
-          cz: -19.6,
+          cz: -22.0,
           radius: 0.9,
           minY: 10.5,
           maxY: 14.0,
@@ -1267,63 +1266,62 @@
       this.wallColliders.push({
         type: 'box',
         cx: -4.2,
-        cz: -19.6,
+        cz: -22.0,
         halfW: 2.8,
         halfD: 0.58,
         rotY: 0,
-        minY: 10.9 + 1.02, // 1.02m clearance: crouched Ada (0.68m) passes cleanly, standing Ada (1.32m) blocked!
+        minY: 10.9 + 1.02,
         maxY: 10.9 + 2.5,
       });
 
-      // 3. Long Jump #1 Landing Terrace (edge-to-edge gap = 4.7m, dy = +0.2m — forgiving intro!)
-      this._addGrassPlatform(new THREE.Vector3(-4.4, 11.1, -31.8), 3.2, 16.0, { blossomAngle: 2.7 });
-      this._addSignpost(new THREE.Vector3(-6.4, 11.1, -33.2), -Math.PI * 0.62); // Pointing West-South up the switchback!
+      // 3. Long Jump #1 Landing Terrace (edge-to-edge gap = 4.6m, dy = +0.2m)
+      this._addGrassPlatform(new THREE.Vector3(-4.4, 11.1, -34.8), 3.3, 16.0, { blossomAngle: 2.7 });
+      this._addSignpost(new THREE.Vector3(-6.4, 11.1, -36.2), -Math.PI * 0.62);
 
-      // 4. Ravine Switchback Climb (verticality — lets you look down at Camp 1 & Base Camp!)
-      this._addGrassPlatform(new THREE.Vector3(-10.4, 12.6, -34.2), 2.4, 17.5);
-      this._addGrassPlatform(new THREE.Vector3(-13.2, 14.2, -29.0), 2.2, 19.0, { blossomAngle: 0.4 });
-      // Handcrafted alpine cliffside catwalk anchored into the West Grotto Cliff + tall braced timber stilts!
-      const cliffWalk = this._addBoxPlatform(new THREE.Vector3(-11.8, 15.8, -22.2), 2.6, 0.44, 6.2, -0.22, 'wood');
+      // 4. Ravine Switchback Climb with longer cliffside boardwalk
+      this._addGrassPlatform(new THREE.Vector3(-10.4, 12.6, -36.6), 2.4, 17.5);
+      this._addGrassPlatform(new THREE.Vector3(-13.2, 14.2, -31.2), 2.3, 19.0, { blossomAngle: 0.4 });
+      const cliffWalk = this._addBoxPlatform(new THREE.Vector3(-11.8, 15.8, -23.4), 2.6, 0.44, 7.6, -0.22, 'wood');
       this._addTimberSupports(cliffWalk, { dropHeight: 20.5, cliffBracketSide: -1, cliffReach: 7.5, endStruts: true });
 
-      // Blossom Turn Ledge — vivid pink blossom tree framing the dramatic turn back North!
-      const turnLedgePos = new THREE.Vector3(-9.2, 17.3, -16.8);
-      this._addGrassPlatform(turnLedgePos, 2.6, 22.0, { blossomAngle: 1.4, blossomScale: 1.0 });
-      this._addCairn(new THREE.Vector3(-10.6, 17.3, -15.6), true);
+      // Blossom Turn Ledge
+      const turnLedgePos = new THREE.Vector3(-9.2, 17.3, -17.2);
+      this._addGrassPlatform(turnLedgePos, 2.8, 22.0, { blossomAngle: 1.4, blossomScale: 1.0 });
+      this._addCairn(new THREE.Vector3(-10.8, 17.3, -15.8), true);
 
-      // 5. Signature Long Jump #2 Takeoff Runway (Sunlit Chasm Leap!)
-      this._addBoxPlatform(new THREE.Vector3(-6.8, 18.6, -22.2), 3.4, 24.5, 5.8, -0.28, 'grass', { longJumpCue: true });
-      this._addPennantLine(new THREE.Vector3(-8.4, 18.6, -24.4), new THREE.Vector3(-4.8, 18.6, -25.4), 2.6);
+      // 5. Signature Long Jump #2 Takeoff Runway (generous 6.2m runway to gather speed!)
+      this._addBoxPlatform(new THREE.Vector3(-6.8, 18.6, -23.0), 3.4, 24.5, 6.2, -0.28, 'grass', { longJumpCue: true });
+      this._addPennantLine(new THREE.Vector3(-8.4, 18.6, -25.4), new THREE.Vector3(-4.8, 18.6, -26.4), 2.6);
 
-      // Far Cliff Landing Terrace across the 6.0m chasm (slight -0.4m drop makes Long Jump feel HUGE!)
-      this._addGrassPlatform(new THREE.Vector3(-1.8, 18.2, -33.6), 3.5, 22.5, { blossomAngle: -0.7, blossomScale: 1.0 });
-      this._addSignpost(new THREE.Vector3(-0.2, 18.2, -35.8), Math.PI * 0.72); // Pointing East-North toward Camp 2!
+      // Far Cliff Landing Terrace across the 6.0m chasm
+      this._addGrassPlatform(new THREE.Vector3(-1.8, 18.2, -34.8), 3.6, 22.5, { blossomAngle: -0.7, blossomScale: 1.0 });
+      this._addSignpost(new THREE.Vector3(-0.2, 18.2, -37.0), Math.PI * 0.72);
 
-      // Clean stepping spire climbing up into Camp 2 · Cedar Crest
-      this._addGrassPlatform(new THREE.Vector3(1.8, 19.7, -36.6), 2.3, 24.5);
+      // Clean stepping spire climbing up into Camp 2: Cedar Crest
+      this._addGrassPlatform(new THREE.Vector3(2.0, 19.7, -37.8), 2.3, 24.5);
     }
 
     // =========================================================================
-    // CAMPSITE 2 — CEDAR CREST (Rest before the hardest tutorial climb: High Crags!)
+    // CAMPSITE 2: CEDAR CREST
     // =========================================================================
     _buildCamp2CedarCrest() {
-      const camp2Pos = new THREE.Vector3(6.2, 21.0, -39.0);
-      this._addGrassPlatform(camp2Pos, 4.9, 26.0, { tufts: true });
+      const camp2Pos = new THREE.Vector3(6.4, 21.0, -40.2);
+      this._addGrassPlatform(camp2Pos, 5.2, 26.0, { tufts: true });
 
       const blossomTree = this.world.createBroadleafTree(0.82, true);
-      blossomTree.position.set(9.4, 21.0, -40.8);
+      blossomTree.position.set(9.8, 21.0, -42.0);
       this.scene.add(blossomTree);
       this.wallColliders.push({
         type: 'cylinder',
-        cx: 9.4,
-        cz: -40.8,
+        cx: 9.8,
+        cz: -42.0,
         radius: 0.5,
         minY: 21.0,
         maxY: 25.0,
       });
 
-      this._addCairn(new THREE.Vector3(3.2, 21.0, -41.4), true);
-      this._addSignpost(new THREE.Vector3(8.5, 21.0, -35.6), 0.16); // Pointing South along the High Crags!
+      this._addCairn(new THREE.Vector3(3.2, 21.0, -42.6), true);
+      this._addSignpost(new THREE.Vector3(8.7, 21.0, -36.6), 0.16);
 
       this._addCampsiteFurnishings({
         id: 2,
@@ -1335,8 +1333,8 @@
         tentMat: this.matCream,
         fireOffset: new THREE.Vector3(-0.5, 0, -0.4),
         noteOffset: new THREE.Vector3(-2.1, 0, -1.6),
-        spawnPos: new THREE.Vector3(5.6, 21.08, -36.8),
-        triggerRadius: 5.8,
+        spawnPos: new THREE.Vector3(5.8, 21.08, -37.8),
+        triggerRadius: 6.0,
         note: {
           title: 'Cedar Crest',
           body:
@@ -1349,39 +1347,39 @@
     }
 
     // =========================================================================
-    // 3. LEVEL 3 — THE HIGH CRAGS (Hardest Phase 1 Tutorial: Combines All Moves!)
+    // 3. LEVEL 3: THE HIGH CRAGS
     // =========================================================================
     _buildLevel3HighCrags() {
-      // 1. Reset Entry Bridge heading South off Camp 2
-      const l3Bridge = this._addBoxPlatform(new THREE.Vector3(7.4, 21.2, -31.8), 2.4, 0.44, 5.2, -0.16, 'wood');
+      // 1. Longer breathing-room Entry Bridge heading South off Camp 2
+      const l3Bridge = this._addBoxPlatform(new THREE.Vector3(7.5, 21.2, -32.2), 2.4, 0.44, 7.2, -0.16, 'wood');
       this._addTimberSupports(l3Bridge, { dropHeight: 25.8, endStruts: true });
 
-      // 2. Crag Overhang Terrace: Crouch under low stone arch -> immediate coral-marked Long Jump #3 South!
-      const overhangPos = new THREE.Vector3(8.4, 21.6, -24.0);
-      this._addBoxPlatform(overhangPos, 4.2, 26.5, 7.8, Math.PI, 'grass', { longJumpCue: true });
+      // 2. Crag Overhang Terrace: generous run-up to slide under the stone arch -> coral Long Jump #3 South!
+      const overhangPos = new THREE.Vector3(8.4, 21.6, -23.4);
+      this._addBoxPlatform(overhangPos, 4.2, 26.5, 8.8, Math.PI, 'grass', { longJumpCue: true });
 
-      // Low Carved Stone Overhang Arch at z = -24.0 (1.02m clearance: must crouch underneath!)
+      // Low Carved Stone Overhang Arch at z = -23.4 (1.02m clearance)
       const lintelY = 21.6 + 1.02 + 0.55;
       const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.1, 1.35), this.matCliffRock);
-      lintel.position.set(8.4, lintelY, -24.0);
+      lintel.position.set(8.4, lintelY, -23.4);
       lintel.castShadow = true;
       lintel.receiveShadow = true;
       this.scene.add(lintel);
       this.cameraOccluders.push(lintel);
 
       const lintelMoss = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.24, 1.25), this.matGrassTop);
-      lintelMoss.position.set(8.4, lintelY + 0.62, -24.0);
+      lintelMoss.position.set(8.4, lintelY + 0.62, -23.4);
       this.scene.add(lintelMoss);
 
       for (const sx of [-1, 1]) {
         const pier = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.3, 1.5), this.matDarkRock);
-        pier.position.set(8.4 + sx * 2.45, 21.6 + 1.15, -24.0);
+        pier.position.set(8.4 + sx * 2.45, 21.6 + 1.15, -23.4);
         pier.castShadow = true;
         this.scene.add(pier);
         this.wallColliders.push({
           type: 'box',
           cx: 8.4 + sx * 2.45,
-          cz: -24.0,
+          cz: -23.4,
           halfW: 0.55,
           halfD: 0.85,
           rotY: 0,
@@ -1389,11 +1387,10 @@
           maxY: 24.8,
         });
       }
-      // Low-clearance overhead collider (standing Ada 1.32m blocked; crouched Ada 0.68m slides cleanly under!)
       this.wallColliders.push({
         type: 'box',
         cx: 8.4,
-        cz: -24.0,
+        cz: -23.4,
         halfW: 2.6,
         halfD: 0.72,
         rotY: 0,
@@ -1401,49 +1398,47 @@
         maxY: 21.6 + 2.6,
       });
 
-      // 3. Long Jump #3 Landing Spire (gap = 5.4m, tighter r = 2.5 target!)
-      this._addGrassPlatform(new THREE.Vector3(8.2, 21.4, -12.2), 2.5, 26.0, { blossomAngle: 0.65 });
-      this._addSignpost(new THREE.Vector3(7.0, 21.4, -10.8), 0.48); // Pointing South-East cleanly toward Spire A!
+      // 3. Long Jump #3 Landing Spire (gap = 5.2m, dy = -0.2m)
+      this._addGrassPlatform(new THREE.Vector3(8.2, 21.4, -11.2), 2.6, 26.0, { blossomAngle: 0.65 });
+      this._addSignpost(new THREE.Vector3(7.0, 21.4, -9.8), 0.48);
 
-      // 4. Precision Stepping Spires (cleanly West of the East Ridge with plenty of breathing room!)
-      this._addGrassPlatform(new THREE.Vector3(10.8, 23.2, -7.2), 2.0, 27.5, { blossomAngle: 0.9 });
-      this._addGrassPlatform(new THREE.Vector3(9.4, 25.0, -1.6), 1.9, 29.0, { blossomAngle: 2.1 });
+      // 4. Precision Stepping Spires
+      this._addGrassPlatform(new THREE.Vector3(10.8, 23.2, -6.2), 2.0, 27.5, { blossomAngle: 0.9 });
+      this._addGrassPlatform(new THREE.Vector3(9.4, 25.0, -0.8), 1.9, 29.0, { blossomAngle: 2.1 });
 
-      // Turnaround Spire C — breathtaking view back down to Pinehead Base Camp & Mosslight Hollow!
-      this._addGrassPlatform(new THREE.Vector3(6.2, 26.6, 1.8), 2.0, 30.5, { blossomAngle: -2.4 });
-      this._addSignpost(new THREE.Vector3(7.1, 26.6, 2.7), Math.PI + 0.25); // Pointing North along the high catwalk!
+      // Turnaround Spire C
+      this._addGrassPlatform(new THREE.Vector3(6.2, 26.6, 2.4), 2.1, 30.5, { blossomAngle: -2.4 });
+      this._addSignpost(new THREE.Vector3(7.2, 26.6, 3.3), Math.PI + 0.25);
 
-      // 5. High Narrow Timber Balance Catwalk heading North (1.9m wide, grounded on tall braced trestle piers!)
-      const highCatwalk = this._addBoxPlatform(new THREE.Vector3(4.4, 28.1, -6.2), 1.9, 0.44, 6.4, 0.2, 'wood');
+      // 5. High Narrow Timber Balance Catwalk heading North (longer 7.2m walk!)
+      const highCatwalk = this._addBoxPlatform(new THREE.Vector3(4.4, 28.1, -6.0), 1.9, 0.44, 7.2, 0.2, 'wood');
       this._addTimberSupports(highCatwalk, { dropHeight: 32.5, endStruts: true });
 
       // 6. Signature Phase 1 Finale: Long Jump #4 Runway -> High Spire across 6.1m chasm!
-      this._addBoxPlatform(new THREE.Vector3(3.2, 29.5, -14.0), 2.8, 34.0, 5.4, 0.04, 'grass', { longJumpCue: true });
-      this._addPennantLine(new THREE.Vector3(1.8, 29.5, -16.4), new THREE.Vector3(4.6, 29.5, -16.6), 2.6);
+      this._addBoxPlatform(new THREE.Vector3(3.2, 29.5, -14.2), 2.8, 34.0, 5.8, 0.04, 'grass', { longJumpCue: true });
+      this._addPennantLine(new THREE.Vector3(1.8, 29.5, -16.8), new THREE.Vector3(4.6, 29.5, -17.0), 2.6);
 
-      // Far High Spire Landing across the chasm (gap = 6.10m, dy = -0.3m, r = 2.6)
-      this._addGrassPlatform(new THREE.Vector3(2.8, 29.2, -25.4), 2.6, 34.0, { blossomAngle: -0.9, blossomScale: 1.0 });
+      // Far High Spire Landing across the chasm
+      this._addGrassPlatform(new THREE.Vector3(2.8, 29.2, -25.8), 2.6, 34.0, { blossomAngle: -0.9, blossomScale: 1.0 });
 
       // 7. Final Precision Spires + High Timber Ravine Bridge climbing to the North Cliff Skywalk
-      this._addGrassPlatform(new THREE.Vector3(3.4, 30.8, -31.8), 1.9, 35.5);
-      // Braced high timber bridge spanning cleanly from Spire E to Spire F above Level 2 (no blocking column!)
-      const highBridge = this._addBoxPlatform(new THREE.Vector3(1.5, 31.5, -37.0), 2.0, 0.44, 6.2, 0.35, 'wood');
+      this._addGrassPlatform(new THREE.Vector3(3.4, 30.8, -32.2), 1.9, 35.5);
+      const highBridge = this._addBoxPlatform(new THREE.Vector3(1.5, 31.5, -37.2), 2.0, 0.44, 6.2, 0.35, 'wood');
       this._addTimberSupports(highBridge, { dropHeight: 0, endStruts: true });
-      this._addGrassPlatform(new THREE.Vector3(-0.4, 32.1, -42.2), 2.1, 36.8, { blossomAngle: 1.4 });
+      this._addGrassPlatform(new THREE.Vector3(-0.4, 32.1, -42.4), 2.1, 36.8, { blossomAngle: 1.4 });
 
-      // 8. Cantilevered North Cliff Skywalk soaring high above Camp 2 straight into the Sunburst Cleft!
-      // Anchored solidly into the North Grotto Cliff wall right behind it (cliffBracketSide: -1 after rotY=-PI/2 points North -Z!)
-      const skywalk = this._addBoxPlatform(new THREE.Vector3(6.6, 33.2, -44.0), 2.4, 0.44, 10.6, -Math.PI / 2, 'wood');
+      // 8. Longer Cantilevered North Cliff Skywalk soaring high above Camp 2 straight into the Sunburst Cleft!
+      const skywalk = this._addBoxPlatform(new THREE.Vector3(6.6, 33.2, -44.0), 2.4, 0.44, 10.8, -Math.PI / 2, 'wood');
       this._addTimberSupports(skywalk, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 8.5, endStruts: true });
     }
 
     // =========================================================================
-    // 4. THE SUNBURST CLEFT (Handcrafted Timber-Braced Mountain Tunnel -> THE REVEAL!)
+    // 4. THE SUNBURST CLEFT (Longer contemplative walk through the lantern tunnel -> THE REVEAL!)
     // =========================================================================
     _buildSunburstCleft() {
       const y = 33.5;
-      // Natural cavern bedrock starts slightly below y so earthSkin & flagstones sit cleanly on top with zero overlap
-      const cleftFloor = this._addBoxPlatform(new THREE.Vector3(24.0, y, -44.0), 22.0, 38.0, 4.8, 0, 'cavern');
+      // Extended bedrock passage (x = 13.0 to 37.0, 24m scenic walk!)
+      const cleftFloor = this._addBoxPlatform(new THREE.Vector3(25.0, y, -44.0), 24.0, 38.0, 4.8, 0, 'cavern');
       cleftFloor.mesh.position.y = y - 0.06;
 
       const cleftGroup = new THREE.Group();
@@ -1453,21 +1448,18 @@
       const matFlagstoneB = new THREE.MeshStandardMaterial({ color: 0x7a756b, roughness: 0.88, flatShading: true });
       const matMossEdge = new THREE.MeshStandardMaterial({ color: 0x2d6e33, roughness: 0.92, flatShading: true });
 
-      // Lower bedrock apron sits 0.08m BELOW floor top so zero Z-fighting ever occurs!
-      const baseBedrock = new THREE.Mesh(new THREE.BoxGeometry(22.4, 37.8, 9.2), this.matDarkRock);
-      baseBedrock.position.set(24.0, y - 18.98, -44.0);
+      const baseBedrock = new THREE.Mesh(new THREE.BoxGeometry(24.4, 37.8, 9.2), this.matDarkRock);
+      baseBedrock.position.set(25.0, y - 18.98, -44.0);
       baseBedrock.receiveShadow = true;
       cleftGroup.add(baseBedrock);
 
-      // Subtle natural dirt/gravel top skin slightly above bedrock (y + 0.015)
-      const earthSkin = new THREE.Mesh(new THREE.BoxGeometry(21.9, 0.03, 5.2), matEarthFloor);
-      earthSkin.position.set(24.0, y + 0.005, -44.0);
+      const earthSkin = new THREE.Mesh(new THREE.BoxGeometry(23.9, 0.03, 5.2), matEarthFloor);
+      earthSkin.position.set(25.0, y + 0.005, -44.0);
       earthSkin.receiveShadow = true;
       cleftGroup.add(earthSkin);
 
-      // Hand-laid weathered stepping flagstones cleanly above earthSkin (y + 0.035)
-      for (let i = 0; i < 15; i++) {
-        const fx = 13.8 + i * 1.44;
+      for (let i = 0; i < 17; i++) {
+        const fx = 13.8 + i * 1.42;
         const fz = -44.0 + Math.sin(i * 1.7) * 0.45;
         const fw = 0.95 + (i % 3) * 0.14;
         const fd = 1.55 + ((i + 1) % 3) * 0.25;
@@ -1482,17 +1474,16 @@
         cleftGroup.add(slab);
       }
 
-      // Continuous SOLID faceted rock walls rooted below the floor up into the vaulted ceiling
       for (const side of [-1, 1]) {
-        const solidBackWall = new THREE.Mesh(new THREE.BoxGeometry(19.6, 10.5, 2.2), this.matDarkRock);
-        solidBackWall.position.set(24.0, y + 3.0, -44.0 + side * 3.75);
+        const solidBackWall = new THREE.Mesh(new THREE.BoxGeometry(21.6, 10.5, 2.2), this.matDarkRock);
+        solidBackWall.position.set(25.0, y + 3.0, -44.0 + side * 3.75);
         solidBackWall.castShadow = true;
         solidBackWall.receiveShadow = true;
         cleftGroup.add(solidBackWall);
         this.cameraOccluders.push(solidBackWall);
 
-        for (let i = 0; i <= 8; i++) {
-          const rx = 14.8 + (i / 8) * 18.2;
+        for (let i = 0; i <= 9; i++) {
+          const rx = 14.8 + (i / 9) * 20.2;
           const cragH = 8.4 + (i % 3) * 0.7;
           const crag = new THREE.Mesh(
             new THREE.CylinderGeometry(1.15, 1.65, cragH, 6),
@@ -1515,16 +1506,15 @@
         }
       }
 
-      // Continuous solid rock ceiling slab + sculpted vaulted rock ribs overhead
-      const solidCeiling = new THREE.Mesh(new THREE.BoxGeometry(19.2, 2.4, 8.6), this.matDarkRock);
-      solidCeiling.position.set(24.0, y + 7.1, -44.0);
+      const solidCeiling = new THREE.Mesh(new THREE.BoxGeometry(21.2, 2.4, 8.6), this.matDarkRock);
+      solidCeiling.position.set(25.0, y + 7.1, -44.0);
       solidCeiling.castShadow = true;
       solidCeiling.receiveShadow = true;
       cleftGroup.add(solidCeiling);
       this.cameraOccluders.push(solidCeiling);
 
-      for (let i = 0; i <= 6; i++) {
-        const rx = 15.2 + (i / 6) * 17.4;
+      for (let i = 0; i <= 7; i++) {
+        const rx = 15.2 + (i / 7) * 19.4;
         const archRib = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 0), this.matCliffRock);
         archRib.scale.set(1.1, 0.48, 1.45);
         archRib.position.set(rx, y + 6.15, -44.0);
@@ -1533,8 +1523,7 @@
         this.cameraOccluders.push(archRib);
       }
 
-      // 4 Handcrafted Dark-Timber Tunnel Shoring Frames with hanging warm lanterns
-      const frameXs = [15.4, 20.8, 26.2, 31.6];
+      const frameXs = [15.4, 20.6, 25.8, 31.0, 35.0];
       for (let f = 0; f < frameXs.length; f++) {
         const fx = frameXs[f];
         const frame = new THREE.Group();
@@ -1557,7 +1546,7 @@
         header.castShadow = true;
         frame.add(header);
 
-        if (f === 1 || f === 2) {
+        if (f === 1 || f === 3) {
           const side = f === 1 ? -1 : 1;
           const hook = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.42), this.matIron);
           hook.position.set(0, 3.65, side * 2.02);
@@ -1571,23 +1560,21 @@
         cleftGroup.add(frame);
       }
 
-      // Draping bright emerald vines framing the sunlit Eastern exit mouth
       for (const vz of [-46.1, -45.2, -42.8, -41.9]) {
         const vLen = 1.6 + Math.abs(vz + 44.0) * 0.45;
         const vine = new THREE.Mesh(new THREE.BoxGeometry(0.28, vLen, 0.35), this.world.matVine);
-        vine.position.set(33.5, y + 6.1 - vLen / 2, vz);
+        vine.position.set(35.6, y + 6.1 - vLen / 2, vz);
         cleftGroup.add(vine);
       }
 
       this.scene.add(cleftGroup);
 
-      // Solid North & South cleft wall colliders
       for (const side of [-1, 1]) {
         this.wallColliders.push({
           type: 'box',
-          cx: 23.8,
+          cx: 24.8,
           cz: -44.0 + side * 2.95,
-          halfW: 9.6,
+          halfW: 10.6,
           halfD: 0.78,
           rotY: 0,
           minY: y - 1.5,
@@ -1598,35 +1585,34 @@
     }
 
     // =========================================================================
-    // 5. CAMPSITE 3 — CLOUDBREAK OVERLOOK (AUTOMATIC CINEMATIC MOUNTAIN REVEAL!)
+    // 5. CAMPSITE 3: CLOUDBREAK OVERLOOK (Wider panoramic headland!)
     // =========================================================================
     _buildCamp3CloudbreakOverlook() {
       const y = 33.7;
-      const overlookCenter = new THREE.Vector3(43.8, y, -44.0);
+      const overlookCenter = new THREE.Vector3(47.8, y, -44.0);
 
-      // Main cantilevered grass-and-stone headland (zero coplanar faces with support pillar below!)
-      this._addBoxPlatform(overlookCenter, 18.0, 4.2, 14.4, 0, 'grass');
+      // Generous 22m x 15.6m headland so walking out toward the lookout rail feels expansive and unhurried
+      this._addBoxPlatform(overlookCenter, 22.0, 4.2, 15.6, 0, 'grass');
 
-      // Raised carved-stone front outlook balcony (y + 0.12 -> crisp 12cm architectural curb, ZERO Z-fighting!)
-      this._addBoxPlatform(new THREE.Vector3(53.4, y + 0.12, -44.0), 4.0, 44.0, 7.6, 0, 'stone');
+      // Raised carved-stone front outlook balcony (y + 0.12, zero Z-fighting)
+      this._addBoxPlatform(new THREE.Vector3(59.4, y + 0.12, -44.0), 4.0, 44.0, 8.0, 0, 'stone');
 
-      // Rustic Wooden Lookout Railing & Bench right at the front cliff rim!
+      // Rustic Wooden Lookout Railing & Bench right at the front cliff rim
       const railGroup = new THREE.Group();
-      railGroup.position.set(55.0, y + 0.12, -44.0);
-      for (const rz of [-2.8, -1.0, 1.0, 2.8]) {
+      railGroup.position.set(61.0, y + 0.12, -44.0);
+      for (const rz of [-3.0, -1.0, 1.0, 3.0]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 1.15, 6), this.matDarkWood);
         post.position.set(0, 0.57, rz);
         post.castShadow = true;
         railGroup.add(post);
       }
-      const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 6.0), this.matWood);
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 6.4), this.matWood);
       topRail.position.set(0, 1.08, 0);
       topRail.castShadow = true;
       const midRail = topRail.clone();
       midRail.position.y = 0.62;
       railGroup.add(topRail, midRail);
 
-      // Cozy vista wooden bench just behind the rail
       const seat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 2.1), this.matWood);
       seat.position.set(-1.35, 0.48, 0);
       seat.castShadow = true;
@@ -1639,17 +1625,17 @@
 
       this.wallColliders.push({
         type: 'box',
-        cx: 55.0,
+        cx: 61.0,
         cz: -44.0,
         halfW: 0.16,
-        halfD: 3.05,
+        halfD: 3.25,
         rotY: 0,
         minY: y,
         maxY: y + 1.4,
       });
       this.wallColliders.push({
         type: 'box',
-        cx: 53.65,
+        cx: 59.65,
         cz: -44.0,
         halfW: 0.34,
         halfD: 1.1,
@@ -1658,49 +1644,45 @@
         maxY: y + 0.72,
       });
 
-      // Teaser Phase 2 Trailhead Broken Arch at the South-East shoulder pointing toward the stepping islands
       const p2PostA = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 3.6, 6), this.matCarvedStone);
-      p2PostA.position.set(50.8, y + 1.8, -37.6);
+      p2PostA.position.set(56.6, y + 1.8, -37.2);
       const p2PostB = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.5, 6), this.matCarvedStone);
-      p2PostB.position.set(53.4, y + 1.25, -39.4);
+      p2PostB.position.set(59.2, y + 1.25, -39.0);
       this.scene.add(p2PostA, p2PostB);
       this.wallColliders.push(
-        { type: 'cylinder', cx: 50.8, cz: -37.6, radius: 0.52, minY: y, maxY: y + 3.8 },
-        { type: 'cylinder', cx: 53.4, cz: -39.4, radius: 0.48, minY: y, maxY: y + 2.8 }
+        { type: 'cylinder', cx: 56.6, cz: -37.2, radius: 0.52, minY: y, maxY: y + 3.8 },
+        { type: 'cylinder', cx: 59.2, cz: -39.0, radius: 0.48, minY: y, maxY: y + 2.8 }
       );
 
-      // Festive fluttering alpine pennants framing Cloudbreak Overlook
-      this._addPennantLine(new THREE.Vector3(38.0, y, -37.8), new THREE.Vector3(48.5, y, -38.2), 3.1);
-      this._addPennantLine(new THREE.Vector3(38.0, y, -50.2), new THREE.Vector3(48.5, y, -49.8), 3.1);
+      this._addPennantLine(new THREE.Vector3(41.0, y, -37.2), new THREE.Vector3(54.0, y, -37.6), 3.1);
+      this._addPennantLine(new THREE.Vector3(41.0, y, -50.8), new THREE.Vector3(54.0, y, -50.4), 3.1);
 
-      // Vibrant pink blossom tree tucked in the North-West corner of Overlook
       const ovBlossom = this.world.createBroadleafTree(0.95, true);
-      ovBlossom.position.set(38.2, y, -49.2);
+      ovBlossom.position.set(40.8, y, -49.6);
       this.scene.add(ovBlossom);
       this.wallColliders.push({
         type: 'cylinder',
-        cx: 38.2,
-        cz: -49.2,
+        cx: 40.8,
+        cz: -49.6,
         radius: 0.55,
         minY: y,
         maxY: y + 4.3,
       });
 
-      this._addCairn(new THREE.Vector3(48.0, y, -48.6), true);
+      this._addCairn(new THREE.Vector3(53.2, y, -49.0), true);
 
-      // Cloudbreak Overlook Campfire, Teal Tent & Reveal Field Note #3
       this._addCampsiteFurnishings({
         id: 3,
         name: 'Camp 3: Cloudbreak Overlook',
         elevationLabel: 'The Reveal',
-        pos: new THREE.Vector3(43.0, y, -44.0),
-        tentOffset: new THREE.Vector3(-2.6, 0, -3.4),
+        pos: new THREE.Vector3(47.0, y, -44.0),
+        tentOffset: new THREE.Vector3(-3.0, 0, -3.6),
         tentRot: 0.45,
         tentMat: this.matTentTeal,
         fireOffset: new THREE.Vector3(0.5, 0, -1.5),
-        noteOffset: new THREE.Vector3(2.8, 0, -2.6),
-        spawnPos: new THREE.Vector3(39.0, y + 0.1, -44.0),
-        triggerRadius: 8.5,
+        noteOffset: new THREE.Vector3(3.4, 0, -2.8),
+        spawnPos: new THREE.Vector3(41.5, y + 0.1, -44.0),
+        triggerRadius: 9.5,
         note: {
           title: 'Beyond the Cleft',
           body:

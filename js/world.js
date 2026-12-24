@@ -179,14 +179,14 @@
     // Walkable Grotto floor height (valid inside the Forest Grotto basin x < 24)
     // Beyond x > 26 is the open Cloud Chasm (returns null so Ada can fall off Cloudbreak Overlook!)
     getGrottoGroundHeight(x, z) {
-      if (x > 24.5 || x < -34 || z < -58 || z > 84) return null;
+      if (x > 24.5 || x < -34 || z < -58 || z > 96) return null;
 
-      // Base Camp clean meadow plateau around (0, 58)
-      const baseDist = Math.hypot((x - 0) * 0.9, (z - 58) * 1.0);
-      if (baseDist < 12.2) return 0.0;
+      // Base Camp clean meadow plateau around (0, 68) — extra breathing room before the forest trail!
+      const baseDist = Math.hypot((x - 0) * 0.9, (z - 68) * 0.95);
+      if (baseDist < 13.2) return 0.0;
 
       // Gentle transition from Base Camp meadow down into the sunken grotto brook basin
-      const campBlend = THREE.MathUtils.smoothstep(baseDist, 12.2, 18.5);
+      const campBlend = THREE.MathUtils.smoothstep(baseDist, 13.2, 21.0);
 
       // Brook bed winds from Waterfall (-18, 6) -> (0, 31) -> (12, 46), deepened for genuine underwater diving!
       const brookDist = this._distanceToBrook(x, z);
@@ -198,7 +198,7 @@
       // Outer grotto rim rise near walls
       const edgeRise =
         Math.max(0, Math.abs(x) - 16.5) * 0.65 +
-        (z > 68 ? (z - 68) * 0.75 : 0);
+        (z > 80 ? (z - 80) * 0.75 : 0);
 
       const gentleUndulation =
         Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.4;
@@ -241,12 +241,12 @@
     }
 
     _buildGrottoFloorAndBrook() {
-      // Sculpted Grotto floor mesh covering x in [-34, 24], z in [-58, 84]
+      // Sculpted Grotto floor mesh covering x in [-34, 24], z in [-58, 96]
       const w = 58;
-      const d = 142;
-      const geo = new THREE.PlaneGeometry(w, d, 58, 96);
+      const d = 154;
+      const geo = new THREE.PlaneGeometry(w, d, 58, 104);
       geo.rotateX(-Math.PI / 2);
-      geo.translate(-5, 0, 13);
+      geo.translate(-5, 0, 19);
 
       const pos = geo.attributes.position;
       const colors = [];
@@ -268,18 +268,18 @@
         const col = new THREE.Color();
         const patch = 0.5 + 0.5 * Math.sin(x * 0.14 + 0.7) * Math.cos(z * 0.12 - 0.4);
 
-        // Subtle warm cobblestone/earth dirt trail inside Base Camp leading to the Archway (Ref 6!)
+        // Subtle warm cobblestone/earth dirt trail inside Base Camp leading through the Archway
         const onCampPath =
-          z > 46 &&
-          z < 64 &&
-          Math.abs(x - Math.sin((z - 50) * 0.18) * 1.1) < 2.2;
+          z > 52 &&
+          z < 75 &&
+          Math.abs(x - Math.sin((z - 56) * 0.16) * 1.1) < 2.2;
 
         if (safeY < -1.35) {
           col.lerpColors(cBrookSand, cRavineSlate, THREE.MathUtils.clamp((-safeY - 1.35) / 3.0, 0, 1));
         } else if (onCampPath) {
-          const distFromCenter = Math.abs(x - Math.sin((z - 50) * 0.18) * 1.1);
+          const distFromCenter = Math.abs(x - Math.sin((z - 56) * 0.16) * 1.1);
           col.lerpColors(cWarmPath, cSunMeadow, THREE.MathUtils.smoothstep(distFromCenter, 0.9, 2.2));
-        } else if (z > 44) {
+        } else if (z > 50) {
           col.lerpColors(cLushGrass, cSunMeadow, patch);
         } else {
           col.lerpColors(cShadeMoss, cLushGrass, patch);
@@ -435,7 +435,8 @@
       // Carefully leaves a clean sculpted portal ONLY at z = -44, y = 25..31.5 for the Sunburst Cleft!
       const eastRidgeSpecs = [
         // South half of East Ridge (rotY = 0 keeps inner West face cleanly at x >= 17, giving Level 3 wide open air!)
-        [27, -4, 72, 52, 9.0, 12, 0],
+        [27, -4, 84, 52, 9.0, 12, 0],
+        [27, -4, 70, 56, 9.0, 12, 0],
         [26, -4, 56, 60, 8.8, 12, 0],
         [26, -4, 40, 64, 8.8, 12, 0],
         [26, -4, 24, 68, 8.8, 12, 0],
@@ -443,10 +444,10 @@
         [26, -4, -8, 70, 8.8, 12, 0],
         [26, -4, -22, 68, 8.8, 10, 0],
         // Framing pillars flanking the elevated Sunburst Cleft (z = -44) — exact non-rotated bounds keep z = -47..-41 100% clear!
-        [25, -4, -33.2, 70, 8.5, 5.4, 0],
-        [25, -4, -54.8, 70, 8.5, 5.6, 0],
+        [26, -4, -33.2, 70, 9.5, 5.4, 0],
+        [26, -4, -54.8, 70, 9.5, 5.6, 0],
         // Massive solid stone bridge / ridge ABOVE the elevated Sunburst Cleft (y = 40.4 -> 70)
-        [25, 40.4, -44.0, 70, 9.2, 11.0, 0],
+        [26, 40.4, -44.0, 70, 10.5, 11.0, 0],
         // Secondary outer East buttress keeping the South-East skyline completely sealed
         [34, -8, 42, 56, 9.5, 14, 0],
         [34, -8, 14, 60, 9.5, 14, 0],
@@ -462,7 +463,8 @@
 
       // 2. WEST GROTTO CLIFF WALLS (rotY = 0 keeps inner East face cleanly at x <= -16.8!)
       const westSpecs = [
-        [-26, -4, 72, 34, 9.0, 12],
+        [-26, -4, 84, 34, 9.0, 12],
+        [-26, -4, 70, 36, 9.0, 12],
         [-26, -4, 55, 38, 9.0, 12],
         [-26, -4, 38, 42, 9.0, 12],
         [-26, -4, 21, 44, 9.0, 11],
@@ -485,24 +487,24 @@
         this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, true);
       }
 
-      // 4. SOUTH HOLLOW RIM behind Base Camp (z = 78..86)
+      // 4. SOUTH HOLLOW RIM behind Base Camp (z = 90..95)
       const southSpecs = [
-        [-14, -4, 80, 28, 11, 9],
-        [0, -4, 83, 26, 12, 9],
-        [14, -4, 80, 30, 11, 9],
+        [-14, -4, 90, 28, 11, 9],
+        [0, -4, 93, 26, 12, 9],
+        [14, -4, 90, 30, 11, 9],
       ];
       for (const [x, by, z, ty, rx, rz] of southSpecs) {
         this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, false);
       }
 
-      // 5. Sheer Cliff Support Skirt directly beneath Cloudbreak Overlook (x = 34..54, z = -44)
+      // 5. Sheer Cliff Support Skirt directly beneath Cloudbreak Overlook (x = 37..60, z = -44)
       // Top sits cleanly at y = 32.2 (1.5m BELOW the 33.7m Overlook grass deck) so there is ZERO Z-fighting!
       const overlookPillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(10.2, 4.8, 46, 9),
+        new THREE.CylinderGeometry(11.6, 5.2, 46, 9),
         this.matCliffRock
       );
-      overlookPillar.scale.set(1.05, 1, 0.85);
-      overlookPillar.position.set(43.5, 9.2, -44.0);
+      overlookPillar.scale.set(1.08, 1, 0.85);
+      overlookPillar.position.set(47.8, 9.2, -44.0);
       overlookPillar.castShadow = true;
       overlookPillar.receiveShadow = true;
       this.scene.add(overlookPillar);
@@ -660,11 +662,12 @@
     _buildGrottoPerimeterFoliage() {
       // 1. Lush Broadleaf Trees ringing Base Camp & the Grotto walls (high surrounding density, clean center!)
       const treeRingSpots = [
-        // Surrounding Base Camp meadow perimeter (cleanly outside radius 11m!)
-        [-13.5, 66, 1.35], [-15.0, 58, 1.25], [-13.8, 50, 1.15],
-        [13.5, 66, 1.3], [14.8, 57, 1.2], [13.2, 49, 1.15],
-        [-8.5, 72, 1.4], [0.5, 74, 1.45], [9.5, 71, 1.35],
-        // Grotto brook flanks (leaving the platform trail crisp & unobstructed!)
+        // Surrounding Base Camp meadow perimeter (z = 68)
+        [-14.2, 76, 1.35], [-15.2, 68, 1.25], [-14.0, 59, 1.15],
+        [14.2, 76, 1.3], [15.2, 67, 1.2], [13.8, 58, 1.15],
+        [-8.8, 83, 1.4], [0.5, 85, 1.45], [9.8, 82, 1.35],
+        // Scenic forest approach framing the boardwalk walk into Level 1!
+        [-8.5, 52, 1.15], [8.5, 51, 1.2],
         [-12.5, 42, 1.2], [-14.2, 33, 1.35], [-14.8, 24, 1.25],
         [12.5, 38, 1.3], [13.8, 28, 1.4], [14.2, 18, 1.25],
         [13.5, 7, 1.35], [13.8, -4, 1.4],
@@ -695,10 +698,10 @@
       const bushMat = new THREE.MeshStandardMaterial({ color: 0x24782e, roughness: 0.88, flatShading: true });
 
       for (let i = 0; i < 42; i++) {
-        const z = -42 + this.rand() * 110;
+        const z = -42 + this.rand() * 124;
         const side = this.rand() > 0.5 ? 1 : -1;
         const x = side * (11.5 + this.rand() * 7.0);
-        if (Math.hypot(x, z - 58) < 10.5) continue; // Keep Base Camp clean
+        if (Math.hypot(x, z - 68) < 12.0) continue; // Keep Base Camp clean
         const y = this.getGrottoGroundHeight(x, z);
         if (y === null || y < -2.4) continue;
 

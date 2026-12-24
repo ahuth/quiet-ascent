@@ -418,7 +418,7 @@
       }
 
       // 3. Trigger the automatic CINEMATIC MOUNTAIN REVEAL the moment Ada steps into Cloudbreak Overlook!
-      if (!this.revealTriggered && this.playerPos.x >= 35.8 && this.playerPos.y >= 32.5) {
+      if (!this.revealTriggered && this.playerPos.x >= 37.8 && this.playerPos.y >= 32.5) {
         this._triggerMountainReveal();
         return;
       }
@@ -565,7 +565,7 @@
 
       // Keep inside Grotto perimeter
       this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -17.8, 15.8);
-      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -49.5, 72.5);
+      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -49.5, 83.5);
 
       // Gentle swim strokes & surface splashes
       const hSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
@@ -839,7 +839,7 @@
       const inCleftEntry = this.playerPos.z > -47.2 && this.playerPos.z < -40.8 && this.playerPos.y > 31.0;
       if (this.playerPos.x < 16 && !inCleftEntry) {
         this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -17.8, 15.8);
-        this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -49.5, 72.5);
+        this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -49.5, 83.5);
       }
 
       // Vertical Landing / Ground Check
@@ -1041,8 +1041,8 @@
       // 1. Title Screen: Cozy live framing inside Pinehead Base Camp (NEVER spoils Mount Quiet!)
       if (!this.started) {
         const sway = Math.sin(this.elapsedTime * 0.18) * 6.5;
-        this.camera.position.set(sway, 7.8 + Math.sin(this.elapsedTime * 0.25) * 0.7, 70.5);
-        this.camera.lookAt(0, 2.2, 50.0);
+        this.camera.position.set(sway, 8.2 + Math.sin(this.elapsedTime * 0.25) * 0.7, 81.0);
+        this.camera.lookAt(0, 2.2, 58.0);
         return;
       }
 
@@ -1054,9 +1054,9 @@
         // Show subtle title banner during the panoramic peak moment
         this.ui.showRevealBanner(rc.timer >= 2.2 && rc.timer <= 6.0);
 
-        const posEdgeA = new THREE.Vector3(50.5, 36.4, -47.2);
-        const posEdgeB = new THREE.Vector3(53.4, 38.0, -40.8);
-        const posEdgeHold = new THREE.Vector3(51.8, 37.2, -43.6);
+        const posEdgeA = new THREE.Vector3(56.0, 36.4, -47.5);
+        const posEdgeB = new THREE.Vector3(59.2, 38.0, -40.5);
+        const posEdgeHold = new THREE.Vector3(57.4, 37.2, -43.6);
 
         const lookFoothills = new THREE.Vector3(155, 44, -52);
         const lookMidTrail = new THREE.Vector3(188, 118, -40);
