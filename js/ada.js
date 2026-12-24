@@ -4,8 +4,9 @@
   window.QuietAscent = window.QuietAscent || {};
 
   class AdaCharacter {
-    constructor(scene) {
+    constructor(scene, textures) {
       this.scene = scene;
+      this.textures = textures;
       this.group = new THREE.Group();
       this.bodyPivot = new THREE.Group();
       this.group.add(this.bodyPivot);
@@ -76,19 +77,23 @@
     }
 
     _buildModel() {
-      const matSkin = new THREE.MeshStandardMaterial({ color: 0xf2bfa0, roughness: 0.72 });
-      const matHair = new THREE.MeshStandardMaterial({ color: 0x1e130f, roughness: 0.68 });
-      const matTunic = new THREE.MeshStandardMaterial({ color: 0xf2f4f0, roughness: 0.76 });
-      const matVest = new THREE.MeshStandardMaterial({ color: 0x226e6c, roughness: 0.78 });
-      const matScarf = new THREE.MeshStandardMaterial({ color: 0xe6495c, roughness: 0.72 });
-      const matPants = new THREE.MeshStandardMaterial({ color: 0x252b3d, roughness: 0.85 });
-      const matBoots = new THREE.MeshStandardMaterial({ color: 0x61381e, roughness: 0.8 });
-      const matPack = new THREE.MeshStandardMaterial({ color: 0xd1b37d, roughness: 0.82 });
-      const matPackStrap = new THREE.MeshStandardMaterial({ color: 0x6e4223, roughness: 0.85 });
-      const matBedroll = new THREE.MeshStandardMaterial({ color: 0xc9492c, roughness: 0.82 });
-      const matBrass = new THREE.MeshStandardMaterial({ color: 0xf2ba44, roughness: 0.28, metalness: 0.75 });
-      const matEye = new THREE.MeshStandardMaterial({ color: 0x16100e, roughness: 0.2 });
-      const matCheek = new THREE.MeshStandardMaterial({ color: 0xe68478, roughness: 0.88 });
+      const ramp = this.textures ? this.textures.toonRamp : null;
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+
+      // Crisp untextured Wind Waker HD cel-soft shading on Ada, with real metallic brass accents!
+      const matSkin = new THREE.MeshToonMaterial({ color: 0xf4c3a4, gradientMap: rampSoft });
+      const matHair = new THREE.MeshToonMaterial({ color: 0x241611, gradientMap: rampSoft });
+      const matTunic = new THREE.MeshToonMaterial({ color: 0xf6f7f2, gradientMap: rampSoft });
+      const matVest = new THREE.MeshToonMaterial({ color: 0x247875, gradientMap: rampSoft });
+      const matScarf = new THREE.MeshToonMaterial({ color: 0xeb4d60, gradientMap: rampSoft });
+      const matPants = new THREE.MeshToonMaterial({ color: 0x283045, gradientMap: ramp });
+      const matBoots = new THREE.MeshToonMaterial({ color: 0x693d22, gradientMap: ramp });
+      const matPack = new THREE.MeshToonMaterial({ color: 0xd9bb84, gradientMap: rampSoft });
+      const matPackStrap = new THREE.MeshToonMaterial({ color: 0x734526, gradientMap: ramp });
+      const matBedroll = new THREE.MeshToonMaterial({ color: 0xd14f30, gradientMap: rampSoft });
+      const matBrass = new THREE.MeshStandardMaterial({ color: 0xf5be48, roughness: 0.22, metalness: 0.86, envMapIntensity: 1.35 });
+      const matEye = new THREE.MeshStandardMaterial({ color: 0x16100e, roughness: 0.14, envMapIntensity: 1.1 });
+      const matCheek = new THREE.MeshToonMaterial({ color: 0xeb887c, gradientMap: rampSoft });
 
       // Legs (nimble child-like proportions, standing height ~1.30m)
       this.leftLeg = new THREE.Group();
@@ -197,7 +202,7 @@
       // Handcrafted alpine wooden walking stick held in Ada's right hand!
       this.walkingStick = new THREE.Group();
       this.walkingStick.position.set(0.03, -0.26, 0.03);
-      const matStickWood = new THREE.MeshStandardMaterial({ color: 0x6b4326, roughness: 0.86 });
+      const matStickWood = new THREE.MeshToonMaterial({ color: 0x73492a, gradientMap: ramp });
 
       const staffShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.015, 1.02, 7), matStickWood);
       staffShaft.position.y = -0.02;
@@ -372,12 +377,14 @@
     }
 
     _buildDropShadow(scene) {
-      const geo = new THREE.CircleGeometry(0.44, 24);
+      const hasSoft = this.textures && this.textures.softShadowTex;
+      const geo = hasSoft ? new THREE.PlaneGeometry(1.24, 1.24) : new THREE.CircleGeometry(0.46, 24);
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0x091018,
+        color: hasSoft ? 0xffffff : 0x091018,
+        map: hasSoft ? this.textures.softShadowTex : null,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.56,
         depthWrite: false,
       });
       this.dropShadow = new THREE.Mesh(geo, mat);
@@ -611,7 +618,7 @@
       const closeness = 1 / (1 + dist * 0.95);
       const scale = 0.18 + 0.9 * closeness;
       this.dropShadow.scale.set(scale, 1, scale);
-      this.dropShadow.material.opacity = 0.16 + 0.4 * closeness;
+      this.dropShadow.material.opacity = 0.22 + 0.52 * closeness;
     }
   }
 

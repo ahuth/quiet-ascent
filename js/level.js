@@ -5,9 +5,10 @@
   window.QuietAscent = window.QuietAscent || {};
 
   class Phase1Level {
-    constructor(scene, world) {
+    constructor(scene, world, textures) {
       this.scene = scene;
       this.world = world;
+      this.textures = textures;
 
       this.platforms = [];
       this.wallColliders = []; // Horizontal + low-ceiling colliders (supports crouching underneath!)
@@ -41,7 +42,7 @@
       this._sharedMoteGeo = new THREE.OctahedronGeometry(0.055, 0);
       this._sharedPennantGeo = new THREE.ConeGeometry(0.18, 0.42, 3);
       this._sharedPennantMats = [0xef6c7e, 0xf5b95b, 0x4ca69a, 0xfff3de, 0x5c8fc4].map(
-        (c) => new THREE.MeshStandardMaterial({ color: c, side: THREE.DoubleSide, roughness: 0.72 })
+        (c) => new THREE.MeshToonMaterial({ color: c, side: THREE.DoubleSide, gradientMap: this.textures ? this.textures.toonRampSoft : null })
       );
 
       this._initMaterials();
@@ -104,34 +105,43 @@
     }
 
     _initMaterials() {
-      // Rich, bold, crisp stylized palette with strong contrast between walkable surfaces & props
-      this.matGrassTop = new THREE.MeshStandardMaterial({ color: 0x42ad36, roughness: 0.84, flatShading: true });
-      this.matGrassLip = new THREE.MeshStandardMaterial({ color: 0x338f2d, roughness: 0.85, flatShading: true });
-      this.matGrassTuft = new THREE.MeshStandardMaterial({ color: 0x4ec43e, roughness: 0.82, side: THREE.DoubleSide });
-      this.matCliffRock = new THREE.MeshStandardMaterial({ color: 0x4f5966, roughness: 0.9, flatShading: true });
-      this.matDarkRock = new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.92, flatShading: true });
-      this.matCarvedStone = new THREE.MeshStandardMaterial({ color: 0x798491, roughness: 0.82, flatShading: true });
-      this.matWarmStone = new THREE.MeshStandardMaterial({ color: 0xbda98c, roughness: 0.84, flatShading: true });
-      this.matWood = new THREE.MeshStandardMaterial({ color: 0x854f2a, roughness: 0.82 });
-      this.matDarkWood = new THREE.MeshStandardMaterial({ color: 0x4e2d17, roughness: 0.86 });
-      this.matRoof = new THREE.MeshStandardMaterial({ color: 0xc24332, roughness: 0.82, flatShading: true });
-      this.matRoofSlate = new THREE.MeshStandardMaterial({ color: 0x324d63, roughness: 0.84, flatShading: true });
-      this.matIron = new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.52, metalness: 0.5 });
-      this.matCoralCue = new THREE.MeshStandardMaterial({
-        color: 0xed4763,
-        roughness: 0.68,
-        emissive: 0x691424,
-        emissiveIntensity: 0.25,
+      const ramp = this.textures ? this.textures.toonRamp : null;
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+
+      // Crisp untextured Wind Waker HD palette: clean stepped light bands, zero blurry textures!
+      this.matGrassTop = new THREE.MeshToonMaterial({ color: 0x47b538, gradientMap: rampSoft });
+      this.matGrassLip = new THREE.MeshToonMaterial({ color: 0x36962f, gradientMap: rampSoft });
+      this.matGrassTuft = new THREE.MeshToonMaterial({ color: 0x56cc45, gradientMap: rampSoft, side: THREE.DoubleSide });
+      this.matCliffRock = new THREE.MeshToonMaterial({ color: 0x5c6b7c, gradientMap: ramp, flatShading: true });
+      this.matDarkRock = new THREE.MeshToonMaterial({ color: 0x445160, gradientMap: ramp, flatShading: true });
+      this.matCarvedStone = new THREE.MeshToonMaterial({ color: 0x8694a3, gradientMap: ramp, flatShading: true });
+      this.matWarmStone = new THREE.MeshToonMaterial({ color: 0xc9b597, gradientMap: ramp, flatShading: true });
+      this.matWood = new THREE.MeshToonMaterial({ color: 0x945c32, gradientMap: ramp });
+      this.matDarkWood = new THREE.MeshToonMaterial({ color: 0x59341b, gradientMap: ramp });
+      this.matRoof = new THREE.MeshToonMaterial({ color: 0xd14c38, gradientMap: ramp });
+      this.matRoofSlate = new THREE.MeshToonMaterial({ color: 0x3a5b75, gradientMap: ramp });
+      // Metallic wrought iron keeps crisp sky IBL sheen
+      this.matIron = new THREE.MeshStandardMaterial({
+        color: 0x323b45,
+        roughness: 0.32,
+        metalness: 0.78,
+        envMapIntensity: 1.25,
       });
-      this.matAmberGlow = new THREE.MeshBasicMaterial({ color: 0xffd56b });
-      this.matTentWarm = new THREE.MeshStandardMaterial({ color: 0xd95a2b, roughness: 0.78, side: THREE.DoubleSide });
-      this.matTentTeal = new THREE.MeshStandardMaterial({ color: 0x227570, roughness: 0.78, side: THREE.DoubleSide });
-      this.matCream = new THREE.MeshStandardMaterial({ color: 0xebe0c7, roughness: 0.84, side: THREE.DoubleSide });
-      this.matPaper = new THREE.MeshStandardMaterial({
-        color: 0xfff5de,
+      this.matCoralCue = new THREE.MeshToonMaterial({
+        color: 0xf24e6b,
+        emissive: 0x691424,
+        emissiveIntensity: 0.24,
+        gradientMap: rampSoft,
+      });
+      this.matAmberGlow = new THREE.MeshBasicMaterial({ color: 0xffdc78 });
+      this.matTentWarm = new THREE.MeshToonMaterial({ color: 0xe06232, gradientMap: rampSoft, side: THREE.DoubleSide });
+      this.matTentTeal = new THREE.MeshToonMaterial({ color: 0x26857e, gradientMap: rampSoft, side: THREE.DoubleSide });
+      this.matCream = new THREE.MeshToonMaterial({ color: 0xf0e5ce, gradientMap: rampSoft, side: THREE.DoubleSide });
+      this.matPaper = new THREE.MeshToonMaterial({
+        color: 0xfff6e0,
         emissive: 0xffd480,
-        emissiveIntensity: 0.35,
-        roughness: 0.72,
+        emissiveIntensity: 0.34,
+        gradientMap: rampSoft,
       });
 
       // Procedural soft warm golden light-pool texture projected onto the ground under key lanterns
@@ -227,10 +237,10 @@
       const group = new THREE.Group();
       group.position.copy(pos);
 
-      // Tapered faceted rock shaft underneath (starts cleanly at bottom of grass cap -0.36 to prevent any overlap)
+      // Tapered sculpted rock shaft underneath (starts cleanly at bottom of grass cap -0.36 to prevent any overlap)
       const shaftH = Math.max(0.2, height - 0.36);
       const shaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 0.94, radius * 0.62, shaftH, 8),
+        new THREE.CylinderGeometry(radius * 0.94, radius * 0.62, shaftH, 14),
         this.matCliffRock
       );
       shaft.position.y = -shaftH / 2 - 0.36;
@@ -240,7 +250,7 @@
 
       // Clean, thick overhanging grass turf cap!
       const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 1.02, radius * 0.97, 0.36, 8),
+        new THREE.CylinderGeometry(radius * 1.02, radius * 0.97, 0.36, 14),
         this.matGrassTop
       );
       cap.position.y = -0.18;
@@ -624,7 +634,7 @@
 
         const door = new THREE.Mesh(
           new THREE.ConeGeometry(0.45, 1.0, 3),
-          new THREE.MeshStandardMaterial({ color: 0x241d1a, roughness: 0.95 })
+          new THREE.MeshToonMaterial({ color: 0x241d1a, gradientMap: this.textures ? this.textures.toonRamp : null })
         );
         door.position.set(0, 0.48, 0.92);
         tentGroup.add(door);
@@ -659,18 +669,43 @@
       fireGroup.add(log1, log2);
 
       const flame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.24, 0.62, 6),
+        new THREE.ConeGeometry(0.24, 0.62, 8),
         new THREE.MeshBasicMaterial({ color: 0xffa63d })
       );
       flame.position.y = 0.36;
       fireGroup.add(flame);
 
       const innerFlame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.13, 0.38, 5),
+        new THREE.ConeGeometry(0.13, 0.38, 7),
         new THREE.MeshBasicMaterial({ color: 0xfff2ad })
       );
       innerFlame.position.y = 0.3;
       fireGroup.add(innerFlame);
+
+      // Warm glowing coal bed + subtle radial firelight spill on the earth around the stone ring
+      const emberBed = new THREE.Mesh(
+        new THREE.CircleGeometry(0.46, 14),
+        new THREE.MeshBasicMaterial({ color: 0xff621f })
+      );
+      emberBed.rotation.x = -Math.PI / 2;
+      emberBed.position.y = 0.03;
+      fireGroup.add(emberBed);
+
+      const fireGlowGeo = new THREE.CircleGeometry(2.3, 24);
+      fireGlowGeo.rotateX(-Math.PI / 2);
+      const fireGlow = new THREE.Mesh(
+        fireGlowGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.lightPoolTex,
+          color: 0xffb259,
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      fireGlow.position.y = 0.04;
+      fireGroup.add(fireGlow);
 
       const fireWorldPos = pos.clone().add(fireOffset).add(new THREE.Vector3(0, 0.95, 0));
       this._registerVirtualLight(fireWorldPos, 0xffa04a, 1.25, 14, 1.5, id * 1.9);
@@ -786,12 +821,12 @@
         streamerGeo.translate(0.375, 0, 0);
         const streamer = new THREE.Mesh(
           streamerGeo,
-          new THREE.MeshStandardMaterial({
+          new THREE.MeshToonMaterial({
             color: 0xf24764,
             emissive: 0x5c1120,
             emissiveIntensity: 0.35,
             side: THREE.DoubleSide,
-            roughness: 0.65,
+            gradientMap: this.textures ? this.textures.toonRampSoft : null,
           })
         );
         streamer.position.set(0, 1.88, -0.44);
@@ -905,15 +940,40 @@
       found.receiveShadow = true;
       cabin.add(found);
 
-      // Timber walls
+      // Timber walls + corner structural posts & eaves trim for grounded chalet architecture
       const walls = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.7, 4.0), this.matWood);
       walls.position.y = 1.95;
       walls.castShadow = true;
       walls.receiveShadow = true;
       cabin.add(walls);
 
-      // Pitched warm terracotta roof
-      const roofGeo = new THREE.ConeGeometry(4.15, 2.2, 4);
+      for (const cx of [-2.58, 2.58]) {
+        for (const cz of [-1.98, 1.98]) {
+          const cornerPost = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.75, 0.22), this.matDarkWood);
+          cornerPost.position.set(cx, 1.95, cz);
+          cornerPost.castShadow = true;
+          cabin.add(cornerPost);
+        }
+      }
+
+      // Soft ambient occlusion ground contact shadow rooting the cabin into the meadow
+      if (this.textures && this.textures.softShadowTex) {
+        const cabAo = new THREE.Mesh(
+          new THREE.PlaneGeometry(7.8, 6.4),
+          new THREE.MeshBasicMaterial({
+            map: this.textures.softShadowTex,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+          })
+        );
+        cabAo.rotation.x = -Math.PI / 2;
+        cabAo.position.y = 0.03;
+        cabin.add(cabAo);
+      }
+
+      // Pitched warm terracotta shingle roof
+      const roofGeo = new THREE.ConeGeometry(4.25, 2.25, 4);
       roofGeo.rotateY(Math.PI / 4);
       const roof = new THREE.Mesh(roofGeo, this.matRoof);
       roof.scale.set(1.06, 1.0, 0.88);
@@ -921,23 +981,29 @@
       roof.castShadow = true;
       cabin.add(roof);
 
-      // Stone chimney + animated smoke
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.6, 0.78), this.matDarkRock);
+      // Stone chimney with overhanging cap + animated smoke
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.6, 0.78), this.matCarvedStone);
       chimney.position.set(-1.5, 4.4, -0.7);
       chimney.castShadow = true;
-      cabin.add(chimney);
+      const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.96), this.matDarkRock);
+      chimneyCap.position.set(-1.5, 5.74, -0.7);
+      cabin.add(chimney, chimneyCap);
 
-      // Cozy front door + glowing warm windows
+      // Cozy front door + paned glowing warm windows
       const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.85, 0.14), this.matDarkWood);
       door.position.set(0, 1.5, 2.02);
       cabin.add(door);
 
       for (const wx of [-1.45, 1.45]) {
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.14), this.matDarkWood);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.88, 0.14), this.matDarkWood);
         frame.position.set(wx, 2.05, 2.01);
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.66, 0.16), this.matAmberGlow);
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.68, 0.16), this.matAmberGlow);
         glass.position.set(wx, 2.05, 2.02);
-        cabin.add(frame, glass);
+        const muntinV = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.72, 0.18), this.matDarkWood);
+        muntinV.position.set(wx, 2.05, 2.025);
+        const muntinH = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.055, 0.18), this.matDarkWood);
+        muntinH.position.set(wx, 2.05, 2.025);
+        cabin.add(frame, glass, muntinV, muntinH);
       }
 
       // Porch step + barrels & wooden crate (Ref 6!)
@@ -990,6 +1056,21 @@
       shedBody.castShadow = true;
       shedBody.receiveShadow = true;
       shed.add(shedBody);
+
+      if (this.textures && this.textures.softShadowTex) {
+        const shedAo = new THREE.Mesh(
+          new THREE.PlaneGeometry(5.6, 4.8),
+          new THREE.MeshBasicMaterial({
+            map: this.textures.softShadowTex,
+            transparent: true,
+            opacity: 0.4,
+            depthWrite: false,
+          })
+        );
+        shedAo.rotation.x = -Math.PI / 2;
+        shedAo.position.y = 0.03;
+        shed.add(shedAo);
+      }
 
       const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.28, 3.6), this.matRoofSlate);
       shedRoof.position.set(0, 2.45, 0);
@@ -1074,12 +1155,12 @@
       mapRibbonGeo.translate(0.36, 0, 0);
       const mapRibbon = new THREE.Mesh(
         mapRibbonGeo,
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshToonMaterial({
           color: 0xf24764,
           emissive: 0x5c1120,
           emissiveIntensity: 0.32,
           side: THREE.DoubleSide,
-          roughness: 0.65,
+          gradientMap: this.textures ? this.textures.toonRampSoft : null,
         })
       );
       mapRibbon.position.set(0.96, 2.22, 0);
@@ -1542,10 +1623,12 @@
 
       const cleftGroup = new THREE.Group();
 
-      const matEarthFloor = new THREE.MeshStandardMaterial({ color: 0x45433d, roughness: 0.96, flatShading: true });
-      const matFlagstoneA = new THREE.MeshStandardMaterial({ color: 0x696760, roughness: 0.9, flatShading: true });
-      const matFlagstoneB = new THREE.MeshStandardMaterial({ color: 0x7a756b, roughness: 0.88, flatShading: true });
-      const matMossEdge = new THREE.MeshStandardMaterial({ color: 0x2d6e33, roughness: 0.92, flatShading: true });
+      const ramp = this.textures ? this.textures.toonRamp : null;
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+      const matEarthFloor = new THREE.MeshToonMaterial({ color: 0x4c4a43, gradientMap: rampSoft });
+      const matFlagstoneA = new THREE.MeshToonMaterial({ color: 0x73726b, gradientMap: ramp, flatShading: true });
+      const matFlagstoneB = new THREE.MeshToonMaterial({ color: 0x878277, gradientMap: ramp, flatShading: true });
+      const matMossEdge = new THREE.MeshToonMaterial({ color: 0x357d3a, gradientMap: rampSoft });
 
       const baseBedrock = new THREE.Mesh(new THREE.BoxGeometry(30.4, 37.8, 9.2), this.matDarkRock);
       baseBedrock.position.set(30.0, y - 18.98, -64.0);

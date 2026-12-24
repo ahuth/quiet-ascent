@@ -28,15 +28,19 @@
       this.renderer.toneMappingExposure = 1.08;
 
       this.scene = new THREE.Scene();
+      this.textures = new QA.TextureLibrary(this.renderer);
+      if (this.textures.envMap) {
+        this.scene.environment = this.textures.envMap;
+      }
       this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 700);
 
       // Core modules
       this.sound = new QA.SoundManager();
       this.input = new QA.InputManager(this.canvas);
       this.ui = new QA.UIManager();
-      this.world = new QA.MountainWorld(this.scene);
-      this.level = new QA.Phase1Level(this.scene, this.world);
-      this.ada = new QA.AdaCharacter(this.scene);
+      this.world = new QA.MountainWorld(this.scene, this.textures);
+      this.level = new QA.Phase1Level(this.scene, this.world, this.textures);
+      this.ada = new QA.AdaCharacter(this.scene, this.textures);
 
       // Game progression & automatic Reveal cinematic state
       this.started = false;

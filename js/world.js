@@ -17,13 +17,15 @@
   }
 
   class MountainWorld {
-    constructor(scene) {
+    constructor(scene, textures) {
       this.scene = scene;
+      this.textures = textures;
       this.rand = mulberry32(20261223);
 
       this.clouds = [];
       this.birds = [];
       this.motes = [];
+      this.sunbeams = [];
       this.waterfallStrips = [];
       this.waterfallMist = [];
       this.mountainFlags = [];
@@ -31,12 +33,15 @@
       this.cameraOccluders = [];
       this.wallColliders = []; // Solid cliff, tree-trunk & boulder colliders so Ada never passes through world geometry!
 
-      // Shared unit geometries to dramatically cut GPU memory & shader/VAO state swaps
-      this.unitDodeca = new THREE.DodecahedronGeometry(1, 1);
-      this.unitDodecaLow = new THREE.DodecahedronGeometry(1, 0);
-      this.unitCyl6 = new THREE.CylinderGeometry(1, 1, 1, 6);
-      this.unitCone7 = new THREE.ConeGeometry(1, 1, 7);
+      // Shared higher-fidelity unit geometries (smooth sculpted forms with instanced rendering!)
+      this.unitDodeca = new THREE.IcosahedronGeometry(1, 2);
+      this.unitDodecaLow = new THREE.IcosahedronGeometry(1, 1);
+      this.unitCloudGeo = new THREE.IcosahedronGeometry(1, 2);
+      this.unitCyl6 = new THREE.CylinderGeometry(0.86, 1.05, 1, 10);
+      this.unitCone7 = new THREE.ConeGeometry(1, 1, 11);
       this.unitBox = new THREE.BoxGeometry(1, 1, 1);
+      this.unitShadowDecal = new THREE.PlaneGeometry(1, 1);
+      this.unitShadowDecal.rotateX(-Math.PI / 2);
 
       // Batched static instance transforms (rendered as InstancedMeshes at end of constructor -> ~700 fewer draw calls!)
       this._pineTrunkMatrices = [];
@@ -47,6 +52,7 @@
       this._broadleafCanopyA = [];
       this._broadleafCanopyB = [];
       this._broadleafCanopyC = [];
+      this._treeShadowMatrices = [];
       this._boulderMatrices = [];
       this._bushMatrices = [];
 
@@ -57,11 +63,12 @@
       this._lastSunSnapZ = Infinity;
 
       // Atmosphere colors for smooth Grotto -> Reveal transition (plus underwater dive tint!)
-      this.grottoFogColor = new THREE.Color(0x9bc4cc);
-      this.revealFogColor = new THREE.Color(0xb8dcf5);
-      this.underwaterFogColor = new THREE.Color(0x0f5f78);
+      this.grottoFogColor = new THREE.Color(0xa6cdd6);
+      this.revealFogColor = new THREE.Color(0xbedff5);
+      this.underwaterFogColor = new THREE.Color(0x0d5870);
       this.currentFogColor = this.grottoFogColor.clone();
       this.waterLevel = -1.22;
+      this.waterShaderMat = null;
       this.underwaterPlants = [];
 
       this._initSharedMaterials();
@@ -70,6 +77,7 @@
       this._buildGrottoEnclosingCliffs();
       this._buildGrottoWaterfall();
       this._buildGrottoPerimeterFoliage();
+      this._buildGrottoSunbeams();
       this._buildFloatingMotes();
 
       // The Reveal Vista (hidden behind East Screening Ridge until Cloudbreak Overlook!)
@@ -77,59 +85,68 @@
       this._buildRevealMountain();
       this._buildDistantRanges();
 
-      // Flush all collected static instanced geometry (pines, boulders, bushes) into just 5 draw calls!
+      // Flush all collected static instanced geometry (pines, trees, boulders, bushes, soft tree shadows) into compact draw calls!
       this._flushStaticInstances();
     }
 
     _initSharedMaterials() {
-      // Richer, bolder stylized palette with strong figure-ground contrast
-      this.matCliffRock = new THREE.MeshStandardMaterial({
-        color: 0x5c6878,
-        roughness: 0.88,
+      const ramp = this.textures ? this.textures.toonRamp : null;
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+
+      // Crisp untextured Wind Waker HD palette: clean stepped light bands, zero blurry repeating textures!
+      this.matCliffRock = new THREE.MeshToonMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        gradientMap: ramp,
         flatShading: true,
       });
-      this.matCliffDark = new THREE.MeshStandardMaterial({
-        color: 0x4c5766,
-        roughness: 0.9,
+      this.matCliffDark = new THREE.MeshToonMaterial({
+        color: 0xe6edf5,
+        vertexColors: true,
+        gradientMap: ramp,
         flatShading: true,
       });
-      this.matGrassCap = new THREE.MeshStandardMaterial({
-        color: 0x3ea832,
-        roughness: 0.84,
+      // Non-vertex-colored cliff rock for approach islands & overlook support skirt
+      this.matCliffSolid = new THREE.MeshToonMaterial({
+        color: 0x627387,
+        gradientMap: ramp,
         flatShading: true,
       });
-      this.matVine = new THREE.MeshStandardMaterial({
-        color: 0x258732,
-        roughness: 0.84,
-        flatShading: true,
+      this.matGrassCap = new THREE.MeshToonMaterial({
+        color: 0x47b538,
+        gradientMap: rampSoft,
       });
-      this.matBark = new THREE.MeshStandardMaterial({
-        color: 0x5c3922,
-        roughness: 0.92,
-        flatShading: true,
+      this.matVine = new THREE.MeshToonMaterial({
+        color: 0x2a8f38,
+        gradientMap: rampSoft,
       });
-      this.matFoliageA = new THREE.MeshStandardMaterial({ color: 0x22782c, roughness: 0.86, flatShading: true });
-      this.matFoliageB = new THREE.MeshStandardMaterial({ color: 0x359634, roughness: 0.84, flatShading: true });
-      this.matFoliageC = new THREE.MeshStandardMaterial({ color: 0x195e27, roughness: 0.9, flatShading: true });
-      this.matPineA = new THREE.MeshStandardMaterial({ color: 0x164a2d, roughness: 0.9, flatShading: true });
-      this.matPineB = new THREE.MeshStandardMaterial({ color: 0x1f5e36, roughness: 0.9, flatShading: true });
-      this.matBlossom = new THREE.MeshStandardMaterial({ color: 0xe84a70, roughness: 0.72, flatShading: true });
-      this.matBlossomSoft = new THREE.MeshStandardMaterial({ color: 0xf77b98, roughness: 0.74, flatShading: true });
+      this.matBark = new THREE.MeshToonMaterial({
+        color: 0x664026,
+        gradientMap: ramp,
+      });
+      this.matFoliageA = new THREE.MeshToonMaterial({ color: 0x2b8a34, gradientMap: rampSoft });
+      this.matFoliageB = new THREE.MeshToonMaterial({ color: 0x3ea83b, gradientMap: rampSoft });
+      this.matFoliageC = new THREE.MeshToonMaterial({ color: 0x206e2e, gradientMap: rampSoft });
+      this.matPineA = new THREE.MeshToonMaterial({ color: 0x1c5936, gradientMap: rampSoft });
+      this.matPineB = new THREE.MeshToonMaterial({ color: 0x257042, gradientMap: rampSoft });
+      this.matBlossom = new THREE.MeshToonMaterial({ color: 0xf05278, gradientMap: rampSoft });
+      this.matBlossomSoft = new THREE.MeshToonMaterial({ color: 0xfb86a1, gradientMap: rampSoft });
     }
 
     _buildSkyAndLighting() {
-      this.scene.fog = new THREE.FogExp2(this.grottoFogColor.getHex(), 0.0017);
+      this.scene.fog = new THREE.FogExp2(this.grottoFogColor.getHex(), 0.00155);
 
-      // Vibrant crisp alpine sky dome (properly tone-mapped & sRGB-encoded!)
-      const skyGeo = new THREE.SphereGeometry(560, 28, 18);
+      // Rich alpine sky dome with Mie solar halo + soft high-altitude cirrus cloud wisps!
+      const skyGeo = new THREE.SphereGeometry(560, 36, 24);
       const skyMat = new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
         uniforms: {
           topColor: { value: new THREE.Color(0x1653a8) },
-          midColor: { value: new THREE.Color(0x4b9fe0) },
-          horizonColor: { value: new THREE.Color(0xf7d8a6) },
-          bottomColor: { value: new THREE.Color(0x8bb5d6) },
+          midColor: { value: new THREE.Color(0x4ea3e3) },
+          horizonColor: { value: new THREE.Color(0xf7dec0) },
+          bottomColor: { value: new THREE.Color(0x95bdd9) },
+          sunDir: { value: new THREE.Vector3(270, 200, -170).normalize() },
         },
         vertexShader: `
           #include <common>
@@ -149,18 +166,31 @@
           uniform vec3 midColor;
           uniform vec3 horizonColor;
           uniform vec3 bottomColor;
+          uniform vec3 sunDir;
           varying vec3 vWorldPos;
           void main() {
-            float h = normalize(vWorldPos).y;
+            vec3 dir = normalize(vWorldPos);
+            float h = dir.y;
             vec3 col;
             if (h >= 0.0) {
-              float t1 = smoothstep(0.0, 0.24, h);
-              float t2 = smoothstep(0.20, 0.78, h);
+              float t1 = smoothstep(0.0, 0.22, h);
+              float t2 = smoothstep(0.18, 0.78, h);
               col = mix(horizonColor, midColor, t1);
               col = mix(col, topColor, t2);
+
+              // Subtle wispy high-altitude cirrus cloud bands
+              float wisp = sin(dir.x * 7.5 + dir.z * 3.8) * cos(dir.z * 9.0 - dir.x * 4.5);
+              float wisp2 = sin(dir.x * 14.0 - dir.z * 11.0);
+              float cirrus = smoothstep(0.32, 0.85, wisp * 0.65 + wisp2 * 0.35) * smoothstep(0.06, 0.26, h) * smoothstep(0.75, 0.28, h);
+              col = mix(col, vec3(0.98, 0.96, 0.93), cirrus * 0.16);
             } else {
               col = mix(horizonColor, bottomColor, smoothstep(0.0, -0.28, h));
             }
+
+            // Warm Mie solar scattering halo around the morning sun
+            float sunDot = max(0.0, dot(dir, sunDir));
+            col += vec3(1.0, 0.92, 0.72) * (pow(sunDot, 10.0) * 0.24 + pow(sunDot, 96.0) * 0.55);
+
             gl_FragColor = vec4(col, 1.0);
             #include <logdepthbuf_fragment>
             #include <tonemapping_fragment>
@@ -175,24 +205,24 @@
 
       // Warm alpine sun high to the East-Northeast
       const sunMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(18, 16, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfff0ba, fog: false })
+        new THREE.SphereGeometry(16, 20, 20),
+        new THREE.MeshBasicMaterial({ color: 0xfff4cc, fog: false })
       );
       sunMesh.position.set(270, 200, -170);
       sunMesh.matrixAutoUpdate = false;
       sunMesh.updateMatrix();
       this.scene.add(sunMesh);
 
-      // Balanced cool sky + mossy ground bounce so shadows stay crisp & legible (never near-black!)
-      const hemi = new THREE.HemisphereLight(0xb3ddff, 0x2a4f36, 0.78);
+      // Luminous Wind Waker sky + mossy meadow bounce (keeps every shadow crisp, colorful & readable!)
+      const hemi = new THREE.HemisphereLight(0xb2deff, 0x3a6b48, 0.94);
       this.scene.add(hemi);
 
-      this.sunLight = new THREE.DirectionalLight(0xffefc7, 1.58);
+      this.sunLight = new THREE.DirectionalLight(0xfff1cc, 1.38);
       this.sunLight.position.set(55, 88, 30);
       this.sunLight.castShadow = true;
-      // Tight ±40m shadow frustum at 1024x1024 gives crisp shadow texels around Ada with 4x fewer shadow pixels!
-      this.sunLight.shadow.mapSize.width = 1024;
-      this.sunLight.shadow.mapSize.height = 1024;
+      // Sharp 2048x2048 shadows on our tight ±40m frustum -> ultra-clean grounded shadows!
+      this.sunLight.shadow.mapSize.width = 2048;
+      this.sunLight.shadow.mapSize.height = 2048;
       this.sunLight.shadow.camera.near = 15;
       this.sunLight.shadow.camera.far = 210;
       const d = 40;
@@ -200,12 +230,13 @@
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
       this.sunLight.shadow.camera.bottom = -d;
-      this.sunLight.shadow.bias = -0.0006;
+      this.sunLight.shadow.bias = -0.0003;
+      this.sunLight.shadow.normalBias = 0.035;
       this.scene.add(this.sunLight);
       this.scene.add(this.sunLight.target);
 
-      // Cool rim fill from the West so shadowed cliff faces show crisp stylized facets
-      const rim = new THREE.DirectionalLight(0x7cb9eb, 0.54);
+      // Cool sky bounce rim fill from the West so shadowed cliff faces show crisp blue-slate tones
+      const rim = new THREE.DirectionalLight(0x7cc0f5, 0.52);
       rim.position.set(-70, 52, 45);
       this.scene.add(rim);
     }
@@ -332,10 +363,9 @@
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.computeVertexNormals();
 
-      const floorMat = new THREE.MeshStandardMaterial({
+      const floorMat = new THREE.MeshToonMaterial({
         vertexColors: true,
-        roughness: 0.9,
-        flatShading: true,
+        gradientMap: this.textures ? this.textures.toonRampSoft : null,
       });
       const floor = new THREE.Mesh(geo, floorMat);
       floor.receiveShadow = true;
@@ -343,17 +373,80 @@
       floor.updateMatrix();
       this.scene.add(floor);
 
-      // Unified crystal-turquoise swimmable Grotto Waterway covering z in [-76, 48]
-      const waterMat = new THREE.MeshStandardMaterial({
-        color: 0x1697b5,
-        roughness: 0.14,
-        metalness: 0.12,
+      // Crisp Wind Waker-inspired procedural vector water shader (infinitely sharp swirling foam arcs & sunlit sparkles!)
+      this.waterShaderMat = new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.76,
         side: THREE.DoubleSide,
         depthWrite: false,
+        uniforms: {
+          uTime: { value: 0 },
+          uDeepColor: { value: new THREE.Color(0x0f82a8) },
+          uShallowColor: { value: new THREE.Color(0x28bdd1) },
+          uFoamColor: { value: new THREE.Color(0xe6fcff) },
+          uFogColor: { value: this.grottoFogColor.clone() },
+          uFogDensity: { value: 0.00155 },
+        },
+        vertexShader: `
+          #include <common>
+          #include <logdepthbuf_pars_vertex>
+          varying vec3 vWorldPos;
+          varying float vFogDepth;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vec4 mv = viewMatrix * wp;
+            vFogDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
+            #include <logdepthbuf_vertex>
+          }
+        `,
+        fragmentShader: `
+          #include <common>
+          #include <logdepthbuf_pars_fragment>
+          uniform float uTime;
+          uniform vec3 uDeepColor;
+          uniform vec3 uShallowColor;
+          uniform vec3 uFoamColor;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          varying vec3 vWorldPos;
+          varying float vFogDepth;
+
+          void main() {
+            vec2 p = vWorldPos.xz * 0.42;
+            float t = uTime * 0.72;
+
+            // Interlocking crisp procedural wave-caustic lattice (Wind Waker style, razor-sharp at any zoom!)
+            float w1 = sin(p.x * 1.9 + sin(p.y * 1.4 + t * 0.85) * 1.3 + t);
+            float w2 = sin(p.y * 2.1 - cos(p.x * 1.5 - t * 0.75) * 1.25 - t * 0.8);
+            float w3 = cos((p.x + p.y) * 1.6 + t * 0.65);
+
+            // Broad gentle depth-color undulation
+            float band = smoothstep(-0.35, 0.45, w1 * 0.5 + w3 * 0.5);
+            vec3 col = mix(uDeepColor, uShallowColor, band);
+
+            // Crisp bright stylized foam rings / wave crests
+            float ridge = abs(w1 + w2);
+            float foamLine = smoothstep(0.19, 0.09, ridge) * smoothstep(0.15, 0.65, w3 + 0.35);
+
+            // Delicate sunlit water glints
+            float glint = smoothstep(0.92, 0.985, sin(p.x * 3.8 + t * 1.6) * cos(p.y * 4.1 - t * 1.3));
+
+            col = mix(col, uFoamColor, foamLine * 0.52 + glint * 0.42);
+            float alpha = clamp(0.76 + foamLine * 0.18 + glint * 0.12, 0.0, 0.94);
+
+            // Match scene exponential fog smoothly
+            float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+            col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+            gl_FragColor = vec4(col, alpha);
+            #include <logdepthbuf_fragment>
+            #include <tonemapping_fragment>
+            #include <encodings_fragment>
+          }
+        `,
       });
-      const waterway = new THREE.Mesh(new THREE.PlaneGeometry(54, 126), waterMat);
+      const waterway = new THREE.Mesh(new THREE.PlaneGeometry(54, 126), this.waterShaderMat);
       waterway.rotation.x = -Math.PI / 2;
       waterway.position.set(-2, this.waterLevel, -14);
       waterway.matrixAutoUpdate = false;
@@ -361,13 +454,15 @@
       this.scene.add(waterway);
 
       // Underwater riverbed charm: smooth sunken pebbles, swaying kelp & glowing river crystals (shared geometries!)
-      const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x4f6873, roughness: 0.85, flatShading: true });
-      const kelpMat = new THREE.MeshStandardMaterial({ color: 0x1e8a6b, roughness: 0.8, side: THREE.DoubleSide });
-      const glowStoneMat = new THREE.MeshStandardMaterial({
-        color: 0x52e0d4,
-        emissive: 0x1b7a78,
-        emissiveIntensity: 0.45,
-        roughness: 0.4,
+      const ramp = this.textures ? this.textures.toonRamp : null;
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+      const pebbleMat = new THREE.MeshToonMaterial({ color: 0x54707d, gradientMap: ramp, flatShading: true });
+      const kelpMat = new THREE.MeshToonMaterial({ color: 0x209473, gradientMap: rampSoft, side: THREE.DoubleSide });
+      const glowStoneMat = new THREE.MeshToonMaterial({
+        color: 0x58e8dc,
+        emissive: 0x1b8280,
+        emissiveIntensity: 0.48,
+        gradientMap: ramp,
         flatShading: true,
       });
       const crystalGeo = new THREE.OctahedronGeometry(1, 0);
@@ -411,7 +506,7 @@
       }
     }
 
-    // Helper: Sculpted faceted cliff column with thick overhanging green grass cap & hanging vines (Ref 1-4!)
+    // Helper: Crisp faceted low-poly cliff with intentional vertical color gradient & subtle rock strata bands!
     _addSculptedCliff(x, baseY, z, topY, radiusX, radiusZ, rotY = 0, addVines = true) {
       const h = topY - baseY;
       const group = new THREE.Group();
@@ -419,7 +514,42 @@
       group.rotation.y = rotY;
 
       const mat = this.rand() > 0.45 ? this.matCliffRock : this.matCliffDark;
-      const rock = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.15, h, 7), mat);
+      const rockGeo = new THREE.CylinderGeometry(0.92, 1.15, h, 10, 7);
+      const rPos = rockGeo.attributes.position;
+      const rCols = [];
+      const seedOff = x * 0.17 + z * 0.23;
+
+      // Crisp vertical color gradient (cool slate-blue base -> weathered mid-stone -> sunlit limestone crown!)
+      const cBase = new THREE.Color(0x45586e);
+      const cMid = new THREE.Color(0x63768a);
+      const cCrown = new THREE.Color(0x8393a3);
+      const cStrata = new THREE.Color(0x526478);
+      const tmpCol = new THREE.Color();
+
+      for (let i = 0; i < rPos.count; i++) {
+        const vx = rPos.getX(i);
+        const vy = rPos.getY(i);
+        const vz = rPos.getZ(i);
+        const hFrac = THREE.MathUtils.clamp((vy + h / 2) / h, 0, 1);
+        const ang = Math.atan2(vz, vx);
+        const strata = Math.sin(vy * 0.36 + seedOff) * 0.04;
+        const crag = Math.sin(ang * 5 + vy * 0.09 + seedOff) * 0.055 + Math.cos(ang * 3 - vy * 0.07) * 0.04;
+        const disp = 1 + strata + crag;
+        rPos.setXYZ(i, vx * disp, vy, vz * disp);
+
+        if (hFrac < 0.55) {
+          tmpCol.lerpColors(cBase, cMid, hFrac / 0.55);
+        } else {
+          tmpCol.lerpColors(cMid, cCrown, (hFrac - 0.55) / 0.45);
+        }
+        // Subtle crisp geological strata color band every ~9m
+        const band = Math.sin(vy * 0.65 + seedOff) > 0.55 ? 0.22 : 0.0;
+        if (band > 0) tmpCol.lerp(cStrata, band);
+        rCols.push(tmpCol.r, tmpCol.g, tmpCol.b);
+      }
+      rockGeo.setAttribute('color', new THREE.Float32BufferAttribute(rCols, 3));
+      rockGeo.computeVertexNormals();
+      const rock = new THREE.Mesh(rockGeo, mat);
       rock.scale.set(radiusX, 1, radiusZ);
       rock.position.y = h / 2;
       rock.castShadow = true;
@@ -427,9 +557,9 @@
       group.add(rock);
       this.cameraOccluders.push(rock);
 
-      // Thick lush overhanging green grass cap on top of cliff
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.94, 1.2, 7), this.matGrassCap);
-      cap.scale.set(radiusX * 1.03, 1, radiusZ * 1.03);
+      // Thick crisp overhanging green grass cap on top of cliff
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.99, 0.94, 1.35, 10), this.matGrassCap);
+      cap.scale.set(radiusX * 1.04, 1, radiusZ * 1.04);
       cap.position.y = h + 0.35;
       cap.receiveShadow = true;
       group.add(cap);
@@ -564,8 +694,8 @@
       // 5. Sheer Cliff Support Skirt directly beneath Cloudbreak Overlook (x = 45..74, z = -64)
       // Top sits cleanly at y = 32.2 (1.5m BELOW the 33.7m Overlook grass deck) so there is ZERO Z-fighting!
       const overlookPillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(14.0, 6.2, 46, 9),
-        this.matCliffRock
+        new THREE.CylinderGeometry(14.0, 6.2, 46, 10),
+        this.matCliffSolid
       );
       overlookPillar.scale.set(1.1, 1, 0.78);
       overlookPillar.position.set(58.8, 9.2, -64.0);
@@ -667,6 +797,12 @@
       m.compose(pos, q, scl);
       this._broadleafTrunkMatrices.push(m.clone());
 
+      // Soft ground contact shadow decal rooting the tree trunk cleanly into the turf
+      pos.set(x, y + 0.19, z);
+      scl.set(2.8 * scale, 1, 2.8 * scale);
+      m.compose(pos, new THREE.Quaternion(), scl);
+      this._treeShadowMatrices.push(m.clone());
+
       const puffs = [
         [0, 3.55, 0, 1.55, 1.05],
         [-0.95, 3.05, 0.45, 1.12, 0.82],
@@ -717,18 +853,36 @@
       makeInst(this.unitDodeca, this.matFoliageA, this._broadleafCanopyA, false);
       makeInst(this.unitDodeca, this.matFoliageB, this._broadleafCanopyB, false);
       makeInst(this.unitDodeca, this.matFoliageC, this._broadleafCanopyC, false);
+      const ramp = this.textures ? this.textures.toonRamp : null;
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
       makeInst(
         this.unitDodecaLow,
-        new THREE.MeshStandardMaterial({ color: 0x545e6b, roughness: 0.9, flatShading: true }),
+        new THREE.MeshToonMaterial({ color: 0x627080, gradientMap: ramp, flatShading: true }),
         this._boulderMatrices,
         true
       );
       makeInst(
         this.unitDodecaLow,
-        new THREE.MeshStandardMaterial({ color: 0x24782e, roughness: 0.88, flatShading: true }),
+        new THREE.MeshToonMaterial({ color: 0x2e8c38, gradientMap: rampSoft }),
         this._bushMatrices,
         false
       );
+      if (this.textures && this._treeShadowMatrices.length > 0) {
+        const shMat = new THREE.MeshBasicMaterial({
+          map: this.textures.softShadowTex,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+        });
+        const shInst = new THREE.InstancedMesh(this.unitShadowDecal, shMat, this._treeShadowMatrices.length);
+        for (let i = 0; i < this._treeShadowMatrices.length; i++) {
+          shInst.setMatrixAt(i, this._treeShadowMatrices[i]);
+        }
+        shInst.instanceMatrix.needsUpdate = true;
+        shInst.matrixAutoUpdate = false;
+        shInst.updateMatrix();
+        this.scene.add(shInst);
+      }
     }
 
     // Stylized Broadleaf Tree using shared unit geometries (Ref 6 style)
@@ -798,9 +952,10 @@
     // Oversized stylized wildflower cluster (Ref 6!)
     createFlowerCluster(colorHex = 0xef6c84, scale = 1) {
       const group = new THREE.Group();
-      const matPetal = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.72 });
-      const matCenter = new THREE.MeshStandardMaterial({ color: 0xf7cf52, roughness: 0.65 });
-      const matStem = new THREE.MeshStandardMaterial({ color: 0x3b8c42, roughness: 0.85 });
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+      const matPetal = new THREE.MeshToonMaterial({ color: colorHex, gradientMap: rampSoft });
+      const matCenter = new THREE.MeshToonMaterial({ color: 0xfad255, gradientMap: rampSoft });
+      const matStem = new THREE.MeshToonMaterial({ color: 0x3e9445, gradientMap: rampSoft });
 
       const count = 3;
       for (let i = 0; i < count; i++) {
@@ -905,8 +1060,8 @@
       }
 
       // Cattails / reeds along the brook banks (shared geometries & frozen matrices!)
-      const reedMat = new THREE.MeshStandardMaterial({ color: 0x458c3e, roughness: 0.85 });
-      const tipMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.9 });
+      const reedMat = new THREE.MeshToonMaterial({ color: 0x489440, gradientMap: this.textures ? this.textures.toonRampSoft : null });
+      const tipMat = new THREE.MeshToonMaterial({ color: 0x704128, gradientMap: this.textures ? this.textures.toonRamp : null });
       const stemGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.4, 5);
       const tipGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.34, 6);
       const reedCoords = [
@@ -928,6 +1083,45 @@
           stem.updateMatrix();
           this.scene.add(stem);
         }
+      }
+    }
+
+    _buildGrottoSunbeams() {
+      if (!this.textures || !this.textures.sunbeamTex) return;
+      // Subtle diagonal morning sunbeams slanting from the East cliff rim into the Grotto & out of the Cleft!
+      const beamSpecs = [
+        { x: -1.5, y: 15, z: 86, w: 9.5, h: 36, rotZ: -0.44, rotY: 0.25, op: 0.13 }, // Base Camp trailhead
+        { x: -3.0, y: 17, z: 33, w: 11.0, h: 42, rotZ: -0.42, rotY: 0.18, op: 0.14 }, // Turquoise brook & stones
+        { x: -13.5, y: 18, z: -4, w: 10.5, h: 40, rotZ: -0.38, rotY: 0.32, op: 0.15 }, // Grotto waterfall
+        { x: -1.5, y: 24, z: -22, w: 11.5, h: 38, rotZ: -0.42, rotY: 0.12, op: 0.13 }, // Camp 1 Mosslight
+        { x: 44.5, y: 39, z: -64, w: 7.5, h: 18, rotZ: 0.55, rotY: Math.PI / 2, op: 0.2 }, // Sunburst Cleft exit glow
+      ];
+
+      for (let i = 0; i < beamSpecs.length; i++) {
+        const b = beamSpecs[i];
+        const mat = new THREE.MeshBasicMaterial({
+          map: this.textures.sunbeamTex,
+          color: 0xfff0c4,
+          transparent: true,
+          opacity: b.op,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const geo = new THREE.PlaneGeometry(b.w, b.h);
+        const group = new THREE.Group();
+        group.position.set(b.x, b.y, b.z);
+        group.rotation.y = b.rotY;
+        group.rotation.z = b.rotZ;
+
+        const p1 = new THREE.Mesh(geo, mat);
+        const p2 = new THREE.Mesh(geo, mat);
+        p2.rotation.y = Math.PI / 2;
+        group.add(p1, p2);
+        group.updateMatrixWorld(true);
+        group.traverse((o) => { o.matrixAutoUpdate = false; });
+        this.scene.add(group);
+        this.sunbeams.push({ mat, baseOp: b.op, phase: i * 1.4 });
       }
     }
 
@@ -957,25 +1151,29 @@
     // =========================================================================
 
     _buildCloudSea() {
-      const cloudMatBright = new THREE.MeshStandardMaterial({
+      // Crisp sunlit Wind Waker HD sculpted clouds (bright sunlit white tops, luminous powder-blue undersides!)
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+      const cloudMatBright = new THREE.MeshToonMaterial({
         color: 0xffffff,
-        roughness: 0.95,
-        flatShading: true,
+        emissive: 0x8cbce0,
+        emissiveIntensity: 0.36,
+        gradientMap: rampSoft,
       });
-      const cloudMatSoft = new THREE.MeshStandardMaterial({
-        color: 0xe6f1fa,
-        roughness: 0.95,
-        flatShading: true,
+      const cloudMatSoft = new THREE.MeshToonMaterial({
+        color: 0xf0f7fd,
+        emissive: 0x7eaed4,
+        emissiveIntensity: 0.38,
+        gradientMap: rampSoft,
       });
 
-      // Lower billowing sea of stylized clouds using shared unit geometry!
+      // Lower billowing sea of sculpted clouds using smooth subdivided unit geometry
       for (let i = 0; i < 48; i++) {
         const group = new THREE.Group();
         const puffs = 3 + Math.floor(this.rand() * 3);
         const mat = i % 2 === 0 ? cloudMatBright : cloudMatSoft;
         for (let p = 0; p < puffs; p++) {
           const r = 6.5 + this.rand() * 9.5;
-          const puff = new THREE.Mesh(this.unitDodeca, mat);
+          const puff = new THREE.Mesh(this.unitCloudGeo, mat);
           puff.position.set(
             (p - puffs / 2) * 8.5,
             (this.rand() - 0.5) * 3.2,
@@ -1000,13 +1198,13 @@
         });
       }
 
-      // High sculpted alpine clouds using shared unit geometry!
+      // High sculpted alpine clouds
       for (let i = 0; i < 16; i++) {
         const group = new THREE.Group();
         const puffs = 3 + Math.floor(this.rand() * 2);
         for (let p = 0; p < puffs; p++) {
           const r = 5.5 + this.rand() * 6.5;
-          const puff = new THREE.Mesh(this.unitDodeca, cloudMatBright);
+          const puff = new THREE.Mesh(this.unitCloudGeo, cloudMatBright);
           puff.position.set((p - puffs / 2) * 7.2, (this.rand() - 0.5) * 2.2, (this.rand() - 0.5) * 4.5);
           puff.scale.set(r * 1.5, r * 0.54, r * 1.0);
           puff.matrixAutoUpdate = false;
@@ -1036,30 +1234,30 @@
       const mGroup = new THREE.Group();
       mGroup.position.set(mx, -22, mz);
 
-      // 1. Main Mountain Massif (sculpted angular alpine peak with dramatic vertical biome bands)
+      // 1. Main Mountain Massif (high-resolution sculpted alpine peak with stratified rock bump & natural snowline!)
       const height = 232;
       const baseR = 92;
-      const geo = new THREE.CylinderGeometry(1.4, baseR, height, 34, 42, false);
+      const geo = new THREE.CylinderGeometry(1.4, baseR, height, 56, 52, false);
       geo.translate(0, height / 2, 0);
 
       const pos = geo.attributes.position;
       const colors = [];
 
       const cFootGreen = new THREE.Color(0x318c34);
-      const cPineBelt = new THREE.Color(0x1b4d2e);
-      const cWarmGranite = new THREE.Color(0x635f59);
-      const cSlateWall = new THREE.Color(0x3e4d5e);
-      const cGlacierBlue = new THREE.Color(0x8cb8db);
-      const cSummitSnow = new THREE.Color(0xf5faff);
+      const cPineBelt = new THREE.Color(0x1f5534);
+      const cWarmGranite = new THREE.Color(0x6e6961);
+      const cSlateWall = new THREE.Color(0x4a5b6e);
+      const cGlacierBlue = new THREE.Color(0x95c1e3);
+      const cSummitSnow = new THREE.Color(0xf7fbff);
 
       const getMountainR = (yLocal, ang) => {
         const t = THREE.MathUtils.clamp(yLocal / height, 0, 1);
-        // Slightly concave graceful alpine silhouette (wide foothills, dramatic sweeping spire!)
         const profile = Math.pow(1 - t, 1.08);
         const ridge =
           Math.sin(ang * 4 + 0.6) * 10.5 * (1 - t * 0.7) +
           Math.cos(ang * 7 - yLocal * 0.03) * 5.2 * (1 - t * 0.6) +
-          Math.sin(ang * 11 + yLocal * 0.05) * 2.4 * (1 - t * 0.5);
+          Math.sin(ang * 11 + yLocal * 0.05) * 2.4 * (1 - t * 0.5) +
+          Math.cos(ang * 17 - yLocal * 0.08) * 1.1 * (1 - t * 0.4);
         return Math.max(1.2, baseR * profile + ridge);
       };
 
@@ -1079,7 +1277,7 @@
         }
 
         const worldY = y - 22;
-        const snowLineNoise = Math.sin(ang * 5 + y * 0.08) * 11 + Math.cos(ang * 3) * 7;
+        const snowLineNoise = Math.sin(ang * 5 + y * 0.08) * 11 + Math.cos(ang * 3) * 7 + Math.sin(ang * 11) * 3.5;
         const alt = worldY + snowLineNoise;
 
         const col = new THREE.Color();
@@ -1100,38 +1298,58 @@
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.computeVertexNormals();
 
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
       const mountainMesh = new THREE.Mesh(
         geo,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true })
+        new THREE.MeshToonMaterial({
+          vertexColors: true,
+          gradientMap: rampSoft,
+        })
       );
       mountainMesh.receiveShadow = true;
       mGroup.add(mountainMesh);
 
-      // 2. Flanking Sub-Peaks / Buttresses — single subdivided mesh with vertex-colored snow line (ZERO coplanar Z-fighting!)
+      // 2. Crisp Sculpted Flanking Alpine Sub-Peaks (24x18 segments + ridge displacement + Wind Waker cel-soft shading!)
       const subPeaks = [
         { x: -18, y: -18, z: -64, r: 44, h: 135, snow: true },
         { x: 14, y: -18, z: 68, r: 48, h: 148, snow: true },
         { x: -46, y: -16, z: 42, r: 34, h: 86, snow: false },
         { x: -52, y: -16, z: -36, r: 30, h: 74, snow: false },
       ];
-      const cSubRock = new THREE.Color(0x526478);
-      const cSubFoothill = new THREE.Color(0x3a5c44);
-      const cSubSnow = new THREE.Color(0xf4f9ff);
+      const cSubRock = new THREE.Color(0x5a6e82);
+      const cSubFoothill = new THREE.Color(0x3a6147);
+      const cSubSnow = new THREE.Color(0xf5faff);
+
+      const subPeakMat = new THREE.MeshToonMaterial({
+        vertexColors: true,
+        gradientMap: rampSoft,
+      });
 
       for (const sp of subPeaks) {
-        const spGeo = new THREE.ConeGeometry(sp.r, sp.h, 8, 12);
+        const spGeo = new THREE.ConeGeometry(sp.r, sp.h, 24, 18);
         const spPos = spGeo.attributes.position;
         const spCols = [];
         for (let i = 0; i < spPos.count; i++) {
-          const vy = spPos.getY(i); // ranges from -sp.h/2 to +sp.h/2
+          let vx = spPos.getX(i);
+          const vy = spPos.getY(i);
+          let vz = spPos.getZ(i);
           const hFrac = (vy + sp.h / 2) / sp.h;
+          const rHoriz = Math.hypot(vx, vz);
+          if (rHoriz > 0.1 && hFrac < 0.98) {
+            const ang = Math.atan2(vz, vx);
+            const ridge = 1 + Math.sin(ang * 5 + sp.x) * 0.14 * (1 - hFrac * 0.5) + Math.cos(ang * 9 + vy * 0.06) * 0.06;
+            vx *= ridge;
+            vz *= ridge;
+            spPos.setXYZ(i, vx, vy, vz);
+          }
+
           const col = new THREE.Color();
           if (sp.snow) {
-            const snowNoise = Math.sin(spPos.getX(i) * 0.14 + spPos.getZ(i) * 0.12) * 0.06;
+            const snowNoise = Math.sin(vx * 0.14 + vz * 0.12) * 0.07;
             if (hFrac + snowNoise > 0.62) {
               col.copy(cSubSnow);
-            } else if (hFrac + snowNoise > 0.50) {
-              col.lerpColors(cSubRock, cSubSnow, (hFrac + snowNoise - 0.50) / 0.12);
+            } else if (hFrac + snowNoise > 0.48) {
+              col.lerpColors(cSubRock, cSubSnow, (hFrac + snowNoise - 0.48) / 0.14);
             } else {
               col.lerpColors(cSubFoothill, cSubRock, THREE.MathUtils.clamp(hFrac / 0.35, 0, 1));
             }
@@ -1141,12 +1359,8 @@
           spCols.push(col.r, col.g, col.b);
         }
         spGeo.setAttribute('color', new THREE.Float32BufferAttribute(spCols, 3));
-        const spMat = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.88,
-          flatShading: true,
-        });
-        const mesh = new THREE.Mesh(spGeo, spMat);
+        spGeo.computeVertexNormals();
+        const mesh = new THREE.Mesh(spGeo, subPeakMat);
         mesh.position.set(sp.x, sp.y + sp.h * 0.45, sp.z);
         mesh.rotation.y = this.rand() * Math.PI;
         mGroup.add(mesh);
@@ -1162,7 +1376,7 @@
       for (const isl of approachIslands) {
         const ig = new THREE.Group();
         ig.position.set(isl.x, isl.y, isl.z);
-        const rock = new THREE.Mesh(new THREE.CylinderGeometry(isl.r, isl.r * 0.42, isl.h, 7), this.matCliffRock);
+        const rock = new THREE.Mesh(new THREE.CylinderGeometry(isl.r, isl.r * 0.42, isl.h, 8), this.matCliffSolid);
         rock.position.y = -isl.h / 2;
         const cap = new THREE.Mesh(new THREE.CylinderGeometry(isl.r * 1.05, isl.r * 0.98, 0.9, 7), this.matGrassCap);
         cap.position.y = -0.35;
@@ -1200,8 +1414,8 @@
         { y: 211, ang: Math.PI, camp: false, summit: true },
       ];
 
-      const matPathLedge = new THREE.MeshStandardMaterial({ color: 0xe6d6b8, roughness: 0.85, flatShading: true });
-      const matBridgeWood = new THREE.MeshStandardMaterial({ color: 0xa66a3c, roughness: 0.85 });
+      const matPathLedge = new THREE.MeshToonMaterial({ color: 0xebdcc0, gradientMap: this.textures ? this.textures.toonRamp : null, flatShading: true });
+      const matBridgeWood = new THREE.MeshToonMaterial({ color: 0xab6e3f, gradientMap: this.textures ? this.textures.toonRamp : null });
       const matBeaconFire = new THREE.MeshBasicMaterial({ color: 0xffb347 });
       const matFlagCoral = new THREE.MeshBasicMaterial({ color: 0xf25c6e, side: THREE.DoubleSide });
       const matTrailLine = new THREE.MeshBasicMaterial({ color: 0xf28766, transparent: true, opacity: 0.82 });
@@ -1337,7 +1551,7 @@
         [210, 175, 58, 135],
         [165, -210, 56, 145],
       ];
-      const rangeMat = new THREE.MeshStandardMaterial({ color: 0x87a4bf, roughness: 0.95, flatShading: true });
+      const rangeMat = new THREE.MeshToonMaterial({ color: 0x8aa8c4, gradientMap: this.textures ? this.textures.toonRampSoft : null, flatShading: true });
       for (const [rx, rz, rad, h] of ranges) {
         const peak = new THREE.Mesh(this.unitCone7, rangeMat);
         peak.scale.set(rad, h, rad);
@@ -1356,9 +1570,10 @@
 
       const bodyColors = [0x4c8ec4, 0xe86c7a, 0xeba942, 0x4ca696];
       const bodyCol = bodyColors[this.birds.length % bodyColors.length];
-      const matBody = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.72 });
-      const matBelly = new THREE.MeshStandardMaterial({ color: 0xfaf4e8, roughness: 0.8 });
-      const matBeak = new THREE.MeshStandardMaterial({ color: 0xf0ad3c, roughness: 0.5 });
+      const rampSoft = this.textures ? this.textures.toonRampSoft : null;
+      const matBody = new THREE.MeshToonMaterial({ color: bodyCol, gradientMap: rampSoft });
+      const matBelly = new THREE.MeshToonMaterial({ color: 0xfaf4e8, gradientMap: rampSoft });
+      const matBeak = new THREE.MeshToonMaterial({ color: 0xf5b23e, gradientMap: rampSoft });
 
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 7), matBody);
       body.scale.set(0.88, 0.85, 1.3);
@@ -1414,6 +1629,18 @@
         this.scene.fog.color.copy(this.currentFogColor);
         const targetDensity = THREE.MathUtils.lerp(0.0017, 0.00095, revealBlend);
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
+      }
+
+      // Update crisp Wind Waker procedural vector water shader time & fog sync
+      if (this.waterShaderMat) {
+        this.waterShaderMat.uniforms.uTime.value = time;
+        this.waterShaderMat.uniforms.uFogColor.value.copy(this.currentFogColor);
+        this.waterShaderMat.uniforms.uFogDensity.value = this.scene.fog.density;
+      }
+
+      // Subtle atmospheric breath on Grotto morning sunbeams
+      for (const sb of this.sunbeams) {
+        sb.mat.opacity = sb.baseOp * (0.88 + 0.12 * Math.sin(time * 0.65 + sb.phase));
       }
 
       // Gentle sway on underwater aquatic plants
