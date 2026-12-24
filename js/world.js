@@ -59,6 +59,10 @@
       // Scratch objects for zero-GC per-frame updates
       this._tmpFogTarget = new THREE.Color();
       this._tmpAway = new THREE.Vector3();
+      this._tmpMat4 = new THREE.Matrix4();
+      this._tmpPos = new THREE.Vector3();
+      this._tmpQuat = new THREE.Quaternion();
+      this._tmpScale = new THREE.Vector3(1, 1, 1);
       this._lastSunSnapX = Infinity;
       this._lastSunSnapZ = Infinity;
 
@@ -1212,24 +1216,31 @@
     }
 
     _buildFloatingMotes() {
-      // Soft golden sunlit pollen motes drifting lazily through the Grotto air
+      // Soft golden sunlit pollen motes batched into 1 InstancedMesh (45 -> 1 draw call!)
+      const count = 45;
       const geo = new THREE.OctahedronGeometry(0.08, 0);
       const mat = new THREE.MeshBasicMaterial({
         color: 0xfff3c4,
         transparent: true,
         opacity: 0.72,
       });
-      for (let i = 0; i < 45; i++) {
-        const m = new THREE.Mesh(geo, mat);
+      this.moteInst = new THREE.InstancedMesh(geo, mat, count);
+      this.moteInst.frustumCulled = false;
+      this.moteInst.matrixAutoUpdate = false;
+      this.moteInst.updateMatrix();
+      this.scene.add(this.moteInst);
+
+      for (let i = 0; i < count; i++) {
         const origin = new THREE.Vector3(
           (this.rand() - 0.5) * 32,
           1.5 + this.rand() * 24,
           -42 + this.rand() * 105
         );
-        m.position.copy(origin);
-        this.scene.add(m);
-        this.motes.push({ mesh: m, origin, phase: this.rand() * Math.PI * 2, speed: 0.4 + this.rand() * 0.6 });
+        this._tmpMat4.makeTranslation(origin.x, origin.y, origin.z);
+        this.moteInst.setMatrixAt(i, this._tmpMat4);
+        this.motes.push({ origin, phase: this.rand() * Math.PI * 2, speed: 0.4 + this.rand() * 0.6 });
       }
+      this.moteInst.instanceMatrix.needsUpdate = true;
     }
 
     // =========================================================================
@@ -1237,7 +1248,7 @@
     // =========================================================================
 
     _buildCloudSea() {
-      // Crisp sunlit Wind Waker HD sculpted clouds (bright sunlit white tops, luminous powder-blue undersides!)
+      // Crisp sunlit Wind Waker HD sculpted clouds batched into 2 InstancedMeshes (~250 -> 2 draw calls!)
       const rampSoft = this.textures ? this.textures.toonRampSoft : null;
       const cloudMatBright = new THREE.MeshToonMaterial({
         color: 0xffffff,
@@ -1252,64 +1263,75 @@
         gradientMap: rampSoft,
       });
 
-      // Lower billowing sea of sculpted clouds using smooth subdivided unit geometry
+      this._cloudPuffsBright = [];
+      this._cloudPuffsSoft = [];
+
+      // Lower billowing sea of sculpted clouds
       for (let i = 0; i < 48; i++) {
-        const group = new THREE.Group();
         const puffs = 3 + Math.floor(this.rand() * 3);
-        const mat = i % 2 === 0 ? cloudMatBright : cloudMatSoft;
-        for (let p = 0; p < puffs; p++) {
-          const r = 6.5 + this.rand() * 9.5;
-          const puff = new THREE.Mesh(this.unitCloudGeo, mat);
-          puff.position.set(
-            (p - puffs / 2) * 8.5,
-            (this.rand() - 0.5) * 3.2,
-            (this.rand() - 0.5) * 7.0
-          );
-          puff.scale.set(r * 1.45, r * 0.52, r * 1.15);
-          puff.matrixAutoUpdate = false;
-          puff.updateMatrix();
-          group.add(puff);
-        }
+        const target = i % 2 === 0 ? this._cloudPuffsBright : this._cloudPuffsSoft;
         const cx = 48 + this.rand() * 260;
         const cz = -190 + this.rand() * 280;
         const cy = -14 + this.rand() * 18;
-        group.position.set(cx, cy, cz);
-        this.revealVistaGroup.add(group);
-        this.clouds.push({
-          mesh: group,
-          baseZ: cz,
-          speed: 0.6 + this.rand() * 1.1,
-          phase: this.rand() * Math.PI * 2,
-          isHigh: false,
-        });
+        const speed = 0.6 + this.rand() * 1.1;
+        const phase = this.rand() * Math.PI * 2;
+        for (let p = 0; p < puffs; p++) {
+          const r = 6.5 + this.rand() * 9.5;
+          target.push({
+            x: cx + (p - puffs / 2) * 8.5,
+            y: cy + (this.rand() - 0.5) * 3.2,
+            baseZ: cz + (this.rand() - 0.5) * 7.0,
+            sx: r * 1.45,
+            sy: r * 0.52,
+            sz: r * 1.15,
+            speed,
+            phase,
+          });
+        }
       }
 
       // High sculpted alpine clouds
       for (let i = 0; i < 16; i++) {
-        const group = new THREE.Group();
         const puffs = 3 + Math.floor(this.rand() * 2);
-        for (let p = 0; p < puffs; p++) {
-          const r = 5.5 + this.rand() * 6.5;
-          const puff = new THREE.Mesh(this.unitCloudGeo, cloudMatBright);
-          puff.position.set((p - puffs / 2) * 7.2, (this.rand() - 0.5) * 2.2, (this.rand() - 0.5) * 4.5);
-          puff.scale.set(r * 1.5, r * 0.54, r * 1.0);
-          puff.matrixAutoUpdate = false;
-          puff.updateMatrix();
-          group.add(puff);
-        }
         const cx = 95 + this.rand() * 220;
         const cz = -170 + this.rand() * 230;
         const cy = 85 + this.rand() * 105;
-        group.position.set(cx, cy, cz);
-        this.revealVistaGroup.add(group);
-        this.clouds.push({
-          mesh: group,
-          baseZ: cz,
-          speed: 1.0 + this.rand() * 1.2,
-          phase: this.rand() * Math.PI * 2,
-          isHigh: true,
-        });
+        const speed = 1.0 + this.rand() * 1.2;
+        const phase = this.rand() * Math.PI * 2;
+        for (let p = 0; p < puffs; p++) {
+          const r = 5.5 + this.rand() * 6.5;
+          this._cloudPuffsBright.push({
+            x: cx + (p - puffs / 2) * 7.2,
+            y: cy + (this.rand() - 0.5) * 2.2,
+            baseZ: cz + (this.rand() - 0.5) * 4.5,
+            sx: r * 1.5,
+            sy: r * 0.54,
+            sz: r * 1.0,
+            speed,
+            phase,
+          });
+        }
       }
+
+      const makeCloudInst = (list, mat) => {
+        const inst = new THREE.InstancedMesh(this.unitDodecaLow, mat, list.length);
+        inst.frustumCulled = false;
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
+          this._tmpPos.set(c.x, c.y, c.baseZ);
+          this._tmpScale.set(c.sx, c.sy, c.sz);
+          this._tmpMat4.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
+          inst.setMatrixAt(i, this._tmpMat4);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        this.revealVistaGroup.add(inst);
+        return inst;
+      };
+
+      this._cloudInstBright = makeCloudInst(this._cloudPuffsBright, cloudMatBright);
+      this._cloudInstSoft = makeCloudInst(this._cloudPuffsSoft, cloudMatSoft);
     }
 
     // Colossal Mount Quiet at (x = 225, z = -66) rising to y = 212m,
@@ -1761,18 +1783,36 @@
           m.mesh.scale.setScalar((m.baseScale || 1) * (0.85 + pulse * 0.35));
         }
 
-        // Drifting sunlit motes
-        for (const m of this.motes) {
-          m.mesh.position.y = m.origin.y + Math.sin(time * m.speed + m.phase) * 0.7;
-          m.mesh.position.x = m.origin.x + Math.cos(time * m.speed * 0.7 + m.phase) * 0.5;
+        // Drifting sunlit motes (1 InstancedMesh)
+        if (this.moteInst) {
+          for (let i = 0; i < this.motes.length; i++) {
+            const m = this.motes[i];
+            this._tmpMat4.makeTranslation(
+              m.origin.x + Math.cos(time * m.speed * 0.7 + m.phase) * 0.5,
+              m.origin.y + Math.sin(time * m.speed + m.phase) * 0.7,
+              m.origin.z
+            );
+            this.moteInst.setMatrixAt(i, this._tmpMat4);
+          }
+          this.moteInst.instanceMatrix.needsUpdate = true;
         }
       }
 
       if (showVista) {
-        // Gentle cloud drift
-        for (const c of this.clouds) {
-          c.mesh.position.z = c.baseZ + Math.sin(time * 0.05 * c.speed + c.phase) * 14;
-        }
+        // Gentle cloud drift (2 InstancedMeshes instead of ~250 draw calls!)
+        const updateCloudInst = (inst, list) => {
+          if (!inst) return;
+          for (let i = 0; i < list.length; i++) {
+            const c = list[i];
+            this._tmpPos.set(c.x, c.y, c.baseZ + Math.sin(time * 0.05 * c.speed + c.phase) * 14);
+            this._tmpScale.set(c.sx, c.sy, c.sz);
+            this._tmpMat4.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
+            inst.setMatrixAt(i, this._tmpMat4);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+        };
+        updateCloudInst(this._cloudInstBright, this._cloudPuffsBright);
+        updateCloudInst(this._cloudInstSoft, this._cloudPuffsSoft);
 
         // Fluttering mountain flags
         for (const f of this.mountainFlags) {
