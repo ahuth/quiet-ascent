@@ -112,10 +112,10 @@
       this.matGrassTop = new THREE.MeshToonMaterial({ color: 0x47b538, gradientMap: rampSoft });
       this.matGrassLip = new THREE.MeshToonMaterial({ color: 0x36962f, gradientMap: rampSoft });
       this.matGrassTuft = new THREE.MeshToonMaterial({ color: 0x56cc45, gradientMap: rampSoft, side: THREE.DoubleSide });
-      this.matCliffRock = new THREE.MeshToonMaterial({ color: 0x5c6b7c, gradientMap: ramp, flatShading: true });
-      this.matDarkRock = new THREE.MeshToonMaterial({ color: 0x445160, gradientMap: ramp, flatShading: true });
-      this.matCarvedStone = new THREE.MeshToonMaterial({ color: 0x8694a3, gradientMap: ramp, flatShading: true });
-      this.matWarmStone = new THREE.MeshToonMaterial({ color: 0xc9b597, gradientMap: ramp, flatShading: true });
+      this.matCliffRock = new THREE.MeshToonMaterial({ color: 0x5c6b7c, gradientMap: ramp });
+      this.matDarkRock = new THREE.MeshToonMaterial({ color: 0x445160, gradientMap: ramp });
+      this.matCarvedStone = new THREE.MeshToonMaterial({ color: 0x8694a3, gradientMap: ramp });
+      this.matWarmStone = new THREE.MeshToonMaterial({ color: 0xc9b597, gradientMap: ramp });
       this.matWood = new THREE.MeshToonMaterial({ color: 0x945c32, gradientMap: ramp });
       this.matDarkWood = new THREE.MeshToonMaterial({ color: 0x59341b, gradientMap: ramp });
       this.matRoof = new THREE.MeshToonMaterial({ color: 0xd14c38, gradientMap: ramp });
@@ -1626,8 +1626,8 @@
       const ramp = this.textures ? this.textures.toonRamp : null;
       const rampSoft = this.textures ? this.textures.toonRampSoft : null;
       const matEarthFloor = new THREE.MeshToonMaterial({ color: 0x4c4a43, gradientMap: rampSoft });
-      const matFlagstoneA = new THREE.MeshToonMaterial({ color: 0x73726b, gradientMap: ramp, flatShading: true });
-      const matFlagstoneB = new THREE.MeshToonMaterial({ color: 0x878277, gradientMap: ramp, flatShading: true });
+      const matFlagstoneA = new THREE.MeshToonMaterial({ color: 0x73726b, gradientMap: ramp });
+      const matFlagstoneB = new THREE.MeshToonMaterial({ color: 0x878277, gradientMap: ramp });
       const matMossEdge = new THREE.MeshToonMaterial({ color: 0x357d3a, gradientMap: rampSoft });
 
       const baseBedrock = new THREE.Mesh(new THREE.BoxGeometry(30.4, 37.8, 9.2), this.matDarkRock);

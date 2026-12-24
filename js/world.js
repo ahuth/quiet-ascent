@@ -98,19 +98,16 @@
         color: 0xffffff,
         vertexColors: true,
         gradientMap: ramp,
-        flatShading: true,
       });
       this.matCliffDark = new THREE.MeshToonMaterial({
         color: 0xe6edf5,
         vertexColors: true,
         gradientMap: ramp,
-        flatShading: true,
       });
       // Non-vertex-colored cliff rock for approach islands & overlook support skirt
       this.matCliffSolid = new THREE.MeshToonMaterial({
         color: 0x627387,
         gradientMap: ramp,
-        flatShading: true,
       });
       this.matGrassCap = new THREE.MeshToonMaterial({
         color: 0x47b538,
@@ -456,14 +453,13 @@
       // Underwater riverbed charm: smooth sunken pebbles, swaying kelp & glowing river crystals (shared geometries!)
       const ramp = this.textures ? this.textures.toonRamp : null;
       const rampSoft = this.textures ? this.textures.toonRampSoft : null;
-      const pebbleMat = new THREE.MeshToonMaterial({ color: 0x54707d, gradientMap: ramp, flatShading: true });
+      const pebbleMat = new THREE.MeshToonMaterial({ color: 0x54707d, gradientMap: ramp });
       const kelpMat = new THREE.MeshToonMaterial({ color: 0x209473, gradientMap: rampSoft, side: THREE.DoubleSide });
       const glowStoneMat = new THREE.MeshToonMaterial({
         color: 0x58e8dc,
         emissive: 0x1b8280,
         emissiveIntensity: 0.48,
         gradientMap: ramp,
-        flatShading: true,
       });
       const crystalGeo = new THREE.OctahedronGeometry(1, 0);
       const kelpGeo = new THREE.ConeGeometry(0.11, 1, 4);
@@ -857,7 +853,7 @@
       const rampSoft = this.textures ? this.textures.toonRampSoft : null;
       makeInst(
         this.unitDodecaLow,
-        new THREE.MeshToonMaterial({ color: 0x627080, gradientMap: ramp, flatShading: true }),
+        new THREE.MeshToonMaterial({ color: 0x627080, gradientMap: ramp }),
         this._boulderMatrices,
         true
       );
@@ -1414,7 +1410,7 @@
         { y: 211, ang: Math.PI, camp: false, summit: true },
       ];
 
-      const matPathLedge = new THREE.MeshToonMaterial({ color: 0xebdcc0, gradientMap: this.textures ? this.textures.toonRamp : null, flatShading: true });
+      const matPathLedge = new THREE.MeshToonMaterial({ color: 0xebdcc0, gradientMap: this.textures ? this.textures.toonRamp : null });
       const matBridgeWood = new THREE.MeshToonMaterial({ color: 0xab6e3f, gradientMap: this.textures ? this.textures.toonRamp : null });
       const matBeaconFire = new THREE.MeshBasicMaterial({ color: 0xffb347 });
       const matFlagCoral = new THREE.MeshBasicMaterial({ color: 0xf25c6e, side: THREE.DoubleSide });
@@ -1551,7 +1547,7 @@
         [210, 175, 58, 135],
         [165, -210, 56, 145],
       ];
-      const rangeMat = new THREE.MeshToonMaterial({ color: 0x8aa8c4, gradientMap: this.textures ? this.textures.toonRampSoft : null, flatShading: true });
+      const rangeMat = new THREE.MeshToonMaterial({ color: 0x8aa8c4, gradientMap: this.textures ? this.textures.toonRampSoft : null });
       for (const [rx, rz, rad, h] of ranges) {
         const peak = new THREE.Mesh(this.unitCone7, rangeMat);
         peak.scale.set(rad, h, rad);
