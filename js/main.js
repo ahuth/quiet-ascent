@@ -186,7 +186,7 @@
       this.input.allowPointerLock = true;
       this.camYaw = 0.0;
       this.camPitch = 0.2;
-      this.ui.showToast('Pinehead Base Camp · Check the Trail Map or pass through the archway!', 4800);
+      this.ui.showToast('Pinehead Base Camp. Check the Trail Map or head through the archway.', 4800);
     }
 
     _onResize() {
@@ -400,7 +400,7 @@
               camp.visited = true;
               if (camp.id !== 3) {
                 this.sound.playCampSave();
-                this.ui.showToast(`${camp.name} reached — Progress saved`, 3600);
+                this.ui.showToast(`${camp.name} reached. Progress saved.`, 3600);
               }
             } else {
               this.ui.showToast(`Resting at ${camp.name}`, 2000);
@@ -414,7 +414,7 @@
         this.shownLongJumpHint = true;
         const crouchBtn = this.input.lastInputMode === 'gamepad' ? 'B / LT' : 'C / Ctrl / Shift';
         const jumpBtn = this.input.lastInputMode === 'gamepad' ? 'A' : 'Space';
-        this.ui.showToast(`Tip: Tap ${crouchBtn} while running to Slide under low trunks — press ${jumpBtn} out of a slide to Long Jump!`, 6400);
+        this.ui.showToast(`Tip: Tap ${crouchBtn} while running to slide under low trunks. Press ${jumpBtn} out of a slide to Long Jump.`, 6400);
       }
 
       // 3. Trigger the automatic CINEMATIC MOUNTAIN REVEAL the moment Ada steps into Cloudbreak Overlook!

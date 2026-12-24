@@ -20,7 +20,7 @@
     <!-- Title Screen Overlay (live 3D Forest Grotto & Base Camp renders behind this) -->
     <div id="title-screen" class="overlay visible">
       <div class="title-card">
-        <div class="title-eyebrow">PHASE 1 · TRAILHEAD &amp; FOREST GROTTO</div>
+        <div class="title-eyebrow">PHASE 1: TRAILHEAD AND FOREST GROTTO</div>
         <h1 class="title-heading">Quiet Ascent</h1>
         <p class="title-subtitle">
           Begin at Pinehead Trailhead, follow the warm markers up through the Forest Grotto,<br />
@@ -28,8 +28,8 @@
         </p>
         <button id="start-btn" class="primary-btn">Begin Ascent</button>
         <div class="title-controls-hint">
-          <span><strong>Keyboard &amp; Mouse:</strong> WASD Move · Mouse Look · Space Jump · C / Ctrl / Shift Crouch (+ Jump = Long Jump) · E Interact</span>
-          <span><strong>Gamepad:</strong> Left Stick Move · Right Stick Look · A Jump · B / LT Crouch (+ A = Long Jump) · X Interact</span>
+          <span><strong>Keyboard &amp; Mouse:</strong> WASD Move, Mouse Look, Space Jump, C / Ctrl / Shift Crouch or Slide (+ Jump to Long Jump), E Interact</span>
+          <span><strong>Gamepad:</strong> Left Stick Move, Right Stick Look, A Jump, B / LT Crouch or Slide (+ A to Long Jump), X Interact</span>
         </div>
       </div>
     </div>
@@ -83,12 +83,12 @@
       <!-- Toast Notification -->
       <div id="save-toast" class="toast hidden">
         <span class="toast-flame">✦</span>
-        <span id="save-toast-text">Campsite reached — Progress saved</span>
+        <span id="save-toast-text">Campsite reached. Progress saved.</span>
       </div>
 
       <!-- Pointer Lock Hint -->
       <div id="pointer-hint" class="pointer-hint hidden">
-        Click to lock mouse camera · Drag to look · R return to camp · H controls
+        Click to lock mouse camera, drag to look, R return to camp, H controls
       </div>
     </div>
 
@@ -101,7 +101,7 @@
         </div>
         <h2 id="note-title" class="note-title">A Weathered Note</h2>
         <div id="note-body" class="note-body"></div>
-        <div id="note-signature" class="note-signature">— M.</div>
+        <div id="note-signature" class="note-signature">- Arlo</div>
         <div class="note-footer">
           <button id="note-close-btn" class="secondary-btn">Continue <span class="btn-hint">(E / A / Esc)</span></button>
         </div>
@@ -112,7 +112,7 @@
     <div id="map-modal" class="overlay hidden">
       <div class="map-board">
         <div class="map-header">
-          <span class="note-tag">PINEHEAD TRAILHEAD · SECTOR MAP</span>
+          <span class="note-tag">PINEHEAD TRAILHEAD, SECTOR MAP</span>
           <span class="note-elev">PHASE 1 APPROACH</span>
         </div>
         <h2 class="map-title">Grotto Approach &amp; Beyond</h2>
@@ -154,7 +154,7 @@
             <path d="M446,272 L498,255 L482,226 L538,205 L506,174 L568,150 L535,120 L580,96 L568,62" fill="none" stroke="#c95b49" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="round" opacity="0.82"/>
             <circle cx="572" cy="54" r="4" fill="#c95b49"/>
             <text x="530" y="38" fill="#525d69" font-size="11" font-weight="700" letter-spacing="1.6">THE SUMMIT (?)</text>
-            <text x="456" y="314" fill="#6f7c88" font-size="10" font-style="italic">Cloud Sea · Uncharted Beyond Cleft</text>
+            <text x="456" y="314" fill="#6f7c88" font-size="10" font-style="italic">Cloud Sea, Uncharted Beyond Cleft</text>
 
             <!-- Phase 1 Trail Path (3 escalating tutorial sections -> Overlook) -->
             <path d="M126,282 C130,248 166,225 170,196 C172,175 110,175 102,146 C96,122 142,118 166,112 C188,106 160,64 214,62 C248,60 264,74 276,92 C286,110 245,135 280,145 C312,154 328,96 368,86 L418,86" fill="none" stroke="#d4624c" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="7 5"/>
@@ -163,37 +163,37 @@
             <g transform="translate(126, 282)">
               <circle r="8" fill="#3a7d6c" stroke="#fff7e8" stroke-width="2.5"/>
               <text x="14" y="4" fill="#2b231c" font-size="12" font-weight="700">Pinehead Base Camp</text>
-              <text x="14" y="18" fill="#6e5e4f" font-size="10">Buildings · Trailhead</text>
+              <text x="14" y="18" fill="#6e5e4f" font-size="10">Buildings, Trailhead</text>
             </g>
 
             <!-- Level 1 Label -->
             <text x="176" y="218" fill="#4f6d44" font-size="10" font-weight="700" letter-spacing="0.8">1. FOREST GROTTO</text>
-            <text x="176" y="230" fill="#6d6456" font-size="9">Brook · Steps · Waterfall</text>
+            <text x="176" y="230" fill="#6d6456" font-size="9">Brook, Steps, Waterfall</text>
 
             <!-- Camp 1 Marker -->
             <g transform="translate(166, 112)">
               <circle r="6.5" fill="#e07c45" stroke="#fff7e8" stroke-width="2.2"/>
-              <text x="11" y="4" fill="#2b231c" font-size="10.5" font-weight="700">Camp 1 · Mosslight</text>
+              <text x="11" y="4" fill="#2b231c" font-size="10.5" font-weight="700">Camp 1: Mosslight</text>
             </g>
 
             <!-- Level 2 Label -->
             <text x="172" y="44" fill="#7d5c3e" font-size="10" font-weight="700" letter-spacing="0.8">2. HIGH RAVINE</text>
-            <text x="172" y="55" fill="#6d6456" font-size="9">Cedar Arch · Leaps</text>
+            <text x="172" y="55" fill="#6d6456" font-size="9">Cedar Arch, Leaps</text>
 
             <!-- Camp 2 Marker -->
             <g transform="translate(274, 88)">
               <circle r="6.5" fill="#e07c45" stroke="#fff7e8" stroke-width="2.2"/>
-              <text x="-8" y="-12" fill="#2b231c" font-size="10.5" font-weight="700">Camp 2 · Cedar Crest</text>
+              <text x="-8" y="-12" fill="#2b231c" font-size="10.5" font-weight="700">Camp 2: Cedar Crest</text>
             </g>
 
             <!-- Level 3 Label -->
             <text x="242" y="168" fill="#8c4842" font-size="10" font-weight="700" letter-spacing="0.8">3. HIGH CRAGS</text>
-            <text x="242" y="179" fill="#6d6456" font-size="9">Spires · Beams · Cleft</text>
+            <text x="242" y="179" fill="#6d6456" font-size="9">Spires, Beams, Cleft</text>
 
             <!-- Reveal Camp Marker -->
             <g transform="translate(418, 86)">
               <circle r="7.5" fill="#d94f64" stroke="#fff7e8" stroke-width="2.5"/>
-              <text x="-18" y="24" fill="#2b231c" font-size="11" font-weight="700">Camp 3 · Overlook</text>
+              <text x="-18" y="24" fill="#2b231c" font-size="11" font-weight="700">Camp 3: Overlook</text>
               <text x="-18" y="36" fill="#6e5e4f" font-size="9.5">View of the Ascent</text>
             </g>
 
@@ -247,7 +247,7 @@
           </div>
         </div>
         <p class="help-tip">
-          Tip: Ada automatically clambers up ledge edges if you jump slightly short. Hold Crouch while running and tap Jump for an expressive Long Jump across wide gaps!
+          Tip: Ada automatically clambers up ledge edges if you jump slightly short. Hit Crouch while running to slide under low obstacles, and tap Jump out of a slide or crouch to Long Jump across wide gaps!
         </p>
         <button id="help-close-btn" class="secondary-btn">Close</button>
       </div>

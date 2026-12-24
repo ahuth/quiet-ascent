@@ -1105,7 +1105,7 @@
 
       this._addCampsiteFurnishings({
         id: 1,
-        name: 'Camp 1 · Mosslight Hollow',
+        name: 'Camp 1: Mosslight Hollow',
         elevationLabel: 'Mid-Grotto',
         pos: camp1Pos,
         tentOffset: new THREE.Vector3(1.6, 0, -2.2),
@@ -1118,10 +1118,10 @@
         note: {
           title: 'A Note Under the Lantern',
           body:
-            'If someone else is following the old grotto trail — welcome to Mosslight Hollow. Look back over the edge and you can still see the smoke curling up from Pinehead Lodge below.\n\n' +
-            'The High Ravine ahead gets steeper. A fallen cedar blocks the low path just past the bridge, so try hitting crouch while running (C / Ctrl / Shift, or B / LT) to slide cleanly underneath.\n\n' +
-            'Where the ledges pull wider apart, jump straight out of a slide or running crouch to clear the coral-marked gaps. I\'ll leave more notes at the camps ahead.',
-          signature: '— Arlo',
+            'Made it up to Mosslight Hollow before dusk. If you look back over the ledge, you can still make out the chimney smoke rising from Pinehead Lodge down in the trees.\n\n' +
+            'The ravine trail past here gets steeper. A fallen cedar blocks the path just beyond the wooden bridge. I had to hit a low slide to slip under it, then leap straight out of the slide to clear the wider gaps.\n\n' +
+            'Leaving this under the lantern in case anyone else comes up this way.',
+          signature: '- Arlo',
         },
       });
     }
@@ -1233,7 +1233,7 @@
 
       this._addCampsiteFurnishings({
         id: 2,
-        name: 'Camp 2 · Cedar Crest',
+        name: 'Camp 2: Cedar Crest',
         elevationLabel: 'Upper Ravine',
         pos: camp2Pos,
         tentOffset: new THREE.Vector3(1.8, 0, -2.1),
@@ -1246,10 +1246,10 @@
         note: {
           title: 'Cedar Crest',
           body:
-            'One more climb before the cleft through the East Ridge.\n\n' +
-            'The High Crags loop back out over the grotto on narrower rock spires and high timber catwalks. Watch for the low mossy stone arch just past the bridge — duck beneath it and carry your speed straight into a Long Jump.\n\n' +
-            'Keep your eyes on the coral markers. Once you cross the North cliff skywalk into the lantern tunnel, everything changes.',
-          signature: '— Arlo',
+            'Stopped here to catch my breath before tackling the High Crags. The spires loop back out over the grotto on narrower ledges and high timber walks.\n\n' +
+            'Just past the bridge there is a low mossy stone arch. Ducking into a slide carries enough speed to make the leap on the far side.\n\n' +
+            'Beyond the cliff skywalk, there is a narrow lantern tunnel cut straight through the east ridge. Heading there next.',
+          signature: '- Arlo',
         },
       });
     }
@@ -1597,7 +1597,7 @@
       // Cloudbreak Overlook Campfire, Teal Tent & Reveal Field Note #3
       this._addCampsiteFurnishings({
         id: 3,
-        name: 'Camp 3 · Cloudbreak Overlook',
+        name: 'Camp 3: Cloudbreak Overlook',
         elevationLabel: 'The Reveal',
         pos: new THREE.Vector3(43.0, y, -44.0),
         tentOffset: new THREE.Vector3(-2.6, 0, -3.4),
@@ -1608,12 +1608,12 @@
         spawnPos: new THREE.Vector3(39.0, y + 0.1, -44.0),
         triggerRadius: 8.5,
         note: {
-          title: 'The Real Climb Begins',
+          title: 'Beyond the Cleft',
           body:
-            'Now you see why the old trail map stopped at the cleft.\n\n' +
-            'Everything through the Forest Grotto and High Crags was just warming up your legs. Out past the wooden lookout railing stretches Mount Quiet — the zig-zagging ledges, the bridges across granite walls, and the distant camp fires burning all the way to the snow.\n\n' +
-            'Rest here as long as you like, Ada. When Phase 2 begins, we cross the clouds.',
-          signature: '— Arlo',
+            'Now I see why the trail map back at Pinehead stopped at the cleft.\n\n' +
+            'Everything through the grotto and the crags was just the approach. Out past the railing is Mount Quiet itself, with switchback ledges, old cliff bridges, and tiny campfires burning all the way up into the snow.\n\n' +
+            'Resting here for the night. Tomorrow I cross the clouds.',
+          signature: '- Arlo',
         },
       });
     }
