@@ -1751,8 +1751,8 @@
         this.waterfallShaderMat.uniforms.uFogDensity.value = this.scene.fog.density;
       }
 
-      // Zone visibility culling: hide entire Reveal Vista behind the East Screening Ridge until Ada enters the Sunburst Cleft
-      const showVista = !!(playerPos && playerPos.x >= 22);
+      // Zone visibility culling: hide entire Reveal Vista behind the East Screening Ridge until Ada approaches the Sunburst Cleft skywalk
+      const showVista = !!(playerPos && (playerPos.x >= 22 || (playerPos.y >= 30 && playerPos.z <= -55)));
       if (this.revealVistaGroup) {
         this.revealVistaGroup.visible = showVista;
       }
