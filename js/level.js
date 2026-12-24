@@ -16,6 +16,7 @@
       this.interactables = [];
       this.fireParticles = [];
       this.noteSparkles = [];
+      this.lightPools = [];
       this.chimneySmoke = [];
       this.campLights = [];
       this.pennants = [];
@@ -60,6 +61,66 @@
         emissive: 0xffd480,
         emissiveIntensity: 0.35,
         roughness: 0.72,
+      });
+
+      // Procedural soft warm golden light-pool texture projected onto the ground under key lanterns
+      this.lightPoolTex = this._createLightPoolTexture();
+    }
+
+    _createLightPoolTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0.0, 'rgba(255, 240, 175, 0.78)');
+      grad.addColorStop(0.36, 'rgba(255, 212, 112, 0.48)');
+      grad.addColorStop(0.7, 'rgba(255, 182, 74, 0.16)');
+      grad.addColorStop(1.0, 'rgba(255, 165, 60, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    // Projects a soft glowing warm pool onto the ground + gentle volumetric light cone from a lantern
+    _addProjectedLanternLight(parentGroup, lanternX, lanternY, lanternZ, radius = 2.4) {
+      // Soft glowing pool on the ground surface (y = 0.045 in parent local space)
+      const poolGeo = new THREE.CircleGeometry(radius, 28);
+      poolGeo.rotateX(-Math.PI / 2);
+      const poolMat = new THREE.MeshBasicMaterial({
+        map: this.lightPoolTex,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const poolMesh = new THREE.Mesh(poolGeo, poolMat);
+      poolMesh.position.set(lanternX, 0.045, lanternZ);
+      parentGroup.add(poolMesh);
+
+      // Subtle volumetric downward shaft of warm lantern light
+      const beamH = Math.max(0.5, lanternY - 0.05);
+      const beamGeo = new THREE.CylinderGeometry(0.14, radius * 0.62, beamH, 16, 1, true);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xffe291,
+        transparent: true,
+        opacity: 0.12,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+      beamMesh.position.set(lanternX, 0.05 + beamH / 2, lanternZ);
+      parentGroup.add(beamMesh);
+
+      this.lightPools.push({
+        poolMat,
+        beamMat,
+        basePoolOpacity: 0.85,
+        baseBeamOpacity: 0.12,
+        phase: this.lightPools.length * 1.6,
       });
     }
 
@@ -623,14 +684,17 @@
         arm.castShadow = true;
         noteStand.add(arm);
 
-        // Warm brass lantern hanging directly over the parchment, casting a golden pool of light
+        // Warm brass lantern hanging directly over the parchment, casting a golden pool of light onto the ground
         const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 6), this.matIron);
         lanternCap.position.set(0, 1.78, 0.06);
         const lanternGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.24, 6), this.matAmberGlow);
         lanternGlow.position.set(0, 1.62, 0.06);
-        const lanternLight = new THREE.PointLight(0xffcf6e, 1.25, 7.5, 1.5);
+        const lanternLight = new THREE.PointLight(0xffcf6e, 1.45, 8.5, 1.4);
         lanternLight.position.set(0, 1.45, 0.08);
         noteStand.add(lanternCap, lanternGlow, lanternLight);
+
+        // Projected glowing ground pool + gentle volumetric light shaft right under the letter lantern!
+        this._addProjectedLanternLight(noteStand, 0, 1.56, 0.06, 2.35);
 
         // Fluttering vivid coral trail-ribbon tied to the top of the post (movement + color draws the eye!)
         const streamerGeo = new THREE.PlaneGeometry(0.75, 0.22);
@@ -901,6 +965,36 @@
       kioskRoof.rotation.x = 0.15;
       kioskRoof.castShadow = true;
       kiosk.add(kioskRoof);
+
+      // Overhanging brass lantern in front of the Trail Map + projected golden light pool on the grass!
+      const mapArm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.56), this.matDarkWood);
+      mapArm.position.set(0, 2.26, 0.44);
+      const mapLanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.12, 6), this.matIron);
+      mapLanternCap.position.set(0, 2.15, 0.66);
+      const mapLanternGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.26, 6), this.matAmberGlow);
+      mapLanternGlow.position.set(0, 1.98, 0.66);
+      const mapLanternLight = new THREE.PointLight(0xffcf6e, 1.5, 9.5, 1.4);
+      mapLanternLight.position.set(0, 1.85, 0.72);
+      kiosk.add(mapArm, mapLanternCap, mapLanternGlow, mapLanternLight);
+
+      this._addProjectedLanternLight(kiosk, 0, 1.92, 0.66, 2.85);
+
+      // Fluttering coral trail streamer on the Trail Map post so it draws the eye immediately from Base Camp spawn
+      const mapRibbonGeo = new THREE.PlaneGeometry(0.72, 0.22);
+      mapRibbonGeo.translate(0.36, 0, 0);
+      const mapRibbon = new THREE.Mesh(
+        mapRibbonGeo,
+        new THREE.MeshStandardMaterial({
+          color: 0xf24764,
+          emissive: 0x5c1120,
+          emissiveIntensity: 0.32,
+          side: THREE.DoubleSide,
+          roughness: 0.65,
+        })
+      );
+      mapRibbon.position.set(0.96, 2.22, 0);
+      kiosk.add(mapRibbon);
+      this.pennants.push({ mesh: mapRibbon, phase: 0.3 });
 
       this.scene.add(kiosk);
       this.wallColliders.push({
@@ -1679,6 +1773,13 @@
       // Breeze-fluttered pennants
       for (const p of this.pennants) {
         p.mesh.rotation.z = Math.sin(time * 4.2 + p.phase) * 0.22;
+      }
+
+      // Gentle warm lantern breath on projected ground light pools & beams
+      for (const lp of this.lightPools) {
+        const pulse = 1 + Math.sin(time * 4.8 + lp.phase) * 0.08;
+        lp.poolMat.opacity = lp.basePoolOpacity * pulse;
+        lp.beamMat.opacity = lp.baseBeamOpacity * pulse;
       }
     }
   }
