@@ -15,11 +15,10 @@
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         antialias: true,
-        logarithmicDepthBuffer: true,
-        powerPreference: 'high-performance',
+        powerPreference: 'default',
       });
-      // Cap DPR at 1.5 for crisp visuals with ~44% less Retina pixel fill-rate!
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      // Cap DPR at 1.25 for crisp visuals with much lower Retina pixel fill-rate & heat
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;

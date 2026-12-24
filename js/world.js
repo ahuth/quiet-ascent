@@ -148,18 +148,15 @@
         },
         vertexShader: `
           #include <common>
-          #include <logdepthbuf_pars_vertex>
           varying vec3 vWorldPos;
           void main() {
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vWorldPos = wp.xyz;
             gl_Position = projectionMatrix * viewMatrix * wp;
-            #include <logdepthbuf_vertex>
           }
         `,
         fragmentShader: `
           #include <common>
-          #include <logdepthbuf_pars_fragment>
           uniform vec3 topColor;
           uniform vec3 midColor;
           uniform vec3 horizonColor;
@@ -190,7 +187,6 @@
             col += vec3(1.0, 0.92, 0.72) * (pow(sunDot, 10.0) * 0.24 + pow(sunDot, 96.0) * 0.55);
 
             gl_FragColor = vec4(col, 1.0);
-            #include <logdepthbuf_fragment>
             #include <tonemapping_fragment>
             #include <encodings_fragment>
           }
@@ -386,7 +382,6 @@
         },
         vertexShader: `
           #include <common>
-          #include <logdepthbuf_pars_vertex>
           varying vec3 vWorldPos;
           varying float vFogDepth;
           void main() {
@@ -395,12 +390,10 @@
             vec4 mv = viewMatrix * wp;
             vFogDepth = -mv.z;
             gl_Position = projectionMatrix * mv;
-            #include <logdepthbuf_vertex>
           }
         `,
         fragmentShader: `
           #include <common>
-          #include <logdepthbuf_pars_fragment>
           uniform float uTime;
           uniform vec3 uDeepColor;
           uniform vec3 uShallowColor;
@@ -438,7 +431,6 @@
             col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
             gl_FragColor = vec4(col, alpha);
-            #include <logdepthbuf_fragment>
             #include <tonemapping_fragment>
             #include <encodings_fragment>
           }
@@ -763,7 +755,6 @@
         },
         vertexShader: `
           #include <common>
-          #include <logdepthbuf_pars_vertex>
           varying vec2 vUv;
           varying float vFogDepth;
           void main() {
@@ -771,12 +762,10 @@
             vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
             vFogDepth = -mv.z;
             gl_Position = projectionMatrix * mv;
-            #include <logdepthbuf_vertex>
           }
         `,
         fragmentShader: `
           #include <common>
-          #include <logdepthbuf_pars_fragment>
           uniform float uTime;
           uniform vec3 uTopColor;
           uniform vec3 uDeepColor;
@@ -815,7 +804,6 @@
             col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
             gl_FragColor = vec4(col, alpha);
-            #include <logdepthbuf_fragment>
             #include <tonemapping_fragment>
             #include <encodings_fragment>
           }
