@@ -36,22 +36,6 @@
 
     <!-- Minimal In-Game HUD -->
     <div id="hud" class="hidden">
-      <div class="hud-top-left">
-        <div class="camp-badge">
-          <span class="camp-dot"></span>
-          <span id="hud-camp-name">Pinehead Base Camp</span>
-        </div>
-        <div class="phase-progress">
-          <span class="progress-step active" data-camp="0">Base Camp</span>
-          <span class="progress-sep"></span>
-          <span class="progress-step" data-camp="1">Mosslight</span>
-          <span class="progress-sep"></span>
-          <span class="progress-step" data-camp="2">Cedar Crest</span>
-          <span class="progress-sep"></span>
-          <span class="progress-step" data-camp="3">Overlook</span>
-        </div>
-      </div>
-
       <div class="hud-top-right">
         <div id="gamepad-badge" class="status-pill hidden">
           <span class="gp-dot"></span> Gamepad
@@ -63,12 +47,11 @@
       <!-- Contextual Interaction Prompt -->
       <div id="interact-prompt" class="prompt-pill hidden">
         <span id="interact-key" class="keycap">E</span>
-        <span id="interact-text">Read Note</span>
+        <span id="interact-text">Read Letter</span>
       </div>
 
-      <!-- Dive Breath Gauge (only appears while diving underwater or catching breath) -->
+      <!-- Dive Meter (minimal bar only, no text label) -->
       <div id="breath-meter" class="breath-meter hidden">
-        <span class="breath-label">BREATH</span>
         <div class="breath-track">
           <div id="breath-fill" class="breath-fill"></div>
         </div>
@@ -76,7 +59,6 @@
 
       <!-- Reveal Title Banner (appears softly during the automatic Overlook cinematic) -->
       <div id="reveal-banner" class="reveal-banner hidden">
-        <div class="reveal-eyebrow">CLOUDBREAK OVERLOOK</div>
         <div class="reveal-heading">The Mountain Awaits</div>
       </div>
 
@@ -95,10 +77,6 @@
     <!-- Climber's Field Note Modal -->
     <div id="note-modal" class="overlay hidden">
       <div class="note-paper">
-        <div class="note-header">
-          <span id="note-camp-tag" class="note-tag">BASE CAMP</span>
-          <span id="note-elevation" class="note-elev">Trailhead</span>
-        </div>
         <h2 id="note-title" class="note-title">A Weathered Note</h2>
         <div id="note-body" class="note-body"></div>
         <div id="note-signature" class="note-signature">- Arlo</div>

@@ -11,9 +11,6 @@
       this.cinemaTop = document.getElementById('cinema-top');
       this.cinemaBottom = document.getElementById('cinema-bottom');
 
-      this.campNameEl = document.getElementById('hud-camp-name');
-      this.progressSteps = Array.from(document.querySelectorAll('.progress-step'));
-
       this.gamepadBadge = document.getElementById('gamepad-badge');
       this.btnMute = document.getElementById('btn-mute');
       this.btnHelp = document.getElementById('btn-help');
@@ -32,8 +29,6 @@
       this.pointerHint = document.getElementById('pointer-hint');
 
       this.noteModal = document.getElementById('note-modal');
-      this.noteCampTag = document.getElementById('note-camp-tag');
-      this.noteElevation = document.getElementById('note-elevation');
       this.noteTitle = document.getElementById('note-title');
       this.noteBody = document.getElementById('note-body');
       this.noteSignature = document.getElementById('note-signature');
@@ -76,15 +71,6 @@
       this.btnMute.textContent = muted ? '🔇' : '🔊';
     }
 
-    updateHud(campName, activeCampId, highestCampId) {
-      this.campNameEl.textContent = campName;
-      for (const el of this.progressSteps) {
-        const id = parseInt(el.dataset.camp, 10);
-        el.classList.toggle('active', id === activeCampId);
-        el.classList.toggle('reached', id <= highestCampId);
-      }
-    }
-
     showPrompt(text, inputMode) {
       this.interactKey.textContent = inputMode === 'gamepad' ? 'X' : 'E';
       this.interactText.textContent = text;
@@ -124,8 +110,6 @@
     }
 
     openNote(noteData) {
-      this.noteCampTag.textContent = noteData.campTag || 'FIELD NOTE';
-      this.noteElevation.textContent = noteData.elevationLabel || '';
       this.noteTitle.textContent = noteData.title;
       this.noteBody.textContent = noteData.body;
       this.noteSignature.textContent = noteData.signature || '';

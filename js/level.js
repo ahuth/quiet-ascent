@@ -1336,7 +1336,7 @@
         spawnPos: new THREE.Vector3(5.8, 21.08, -37.8),
         triggerRadius: 6.0,
         note: {
-          title: 'Cedar Crest',
+          title: 'Before the Crags',
           body:
             'Stopped here to catch my breath before tackling the High Crags. The spires loop back out over the grotto on narrower ledges and high timber walks.\n\n' +
             'Just past the bridge there is a low mossy stone arch. Ducking into a slide carries enough speed to make the leap on the far side.\n\n' +

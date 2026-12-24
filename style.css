@@ -361,7 +361,7 @@ html, body {
   font-size: 12px;
 }
 
-/* Dive Breath Gauge */
+/* Dive Meter (minimal bar only) */
 .breath-meter {
   position: absolute;
   bottom: 92px;
@@ -369,13 +369,12 @@ html, body {
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
-  background: rgba(12, 28, 38, 0.78);
-  border: 1px solid rgba(118, 224, 240, 0.38);
+  padding: 7px 11px;
+  background: rgba(12, 28, 38, 0.72);
+  border: 1px solid rgba(118, 224, 240, 0.36);
   border-radius: 999px;
   backdrop-filter: blur(8px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
@@ -385,15 +384,8 @@ html, body {
   pointer-events: none;
 }
 
-.breath-label {
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  font-weight: 700;
-  color: #a8eef8;
-}
-
 .breath-track {
-  width: 120px;
+  width: 136px;
   height: 7px;
   background: rgba(255, 255, 255, 0.16);
   border-radius: 999px;

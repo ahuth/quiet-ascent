@@ -186,7 +186,7 @@
       this.input.allowPointerLock = true;
       this.camYaw = 0.0;
       this.camPitch = 0.2;
-      this.ui.showToast('Pinehead Base Camp. Check the Trail Map or head through the archway.', 4800);
+      this.ui.showToast('Check the Trail Map or head through the archway.', 4600);
     }
 
     _onResize() {
@@ -400,10 +400,10 @@
               camp.visited = true;
               if (camp.id !== 3) {
                 this.sound.playCampSave();
-                this.ui.showToast(`${camp.name} reached. Progress saved.`, 3600);
+                this.ui.showToast('Campsite reached. Progress saved.', 3200);
               }
             } else {
-              this.ui.showToast(`Resting at ${camp.name}`, 2000);
+              this.ui.showToast('Resting at camp.', 1800);
             }
           }
         }
@@ -1240,7 +1240,6 @@
         const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 22, 38);
         const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z - 28) / 36, 0, 1);
         this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
-        this.ui.updateHud(this.currentCamp.name, this.currentCamp.id, this.highestCampId);
         this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
       }
 
