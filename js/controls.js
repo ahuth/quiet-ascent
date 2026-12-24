@@ -1,4 +1,5 @@
-// Unified Input Manager: Gamepad API + Keyboard & Mouse (Pointer Lock + Drag fallback)
+// Unified Input Manager: Keyboard & Mouse (Pointer Lock + Drag fallback) + Gamepad API
+// Phase 1 Moveset: Move, Look, Jump, Crouch (+ Jump while running = Long Jump), Interact, Return to Camp
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
@@ -8,14 +9,14 @@
       this.keys = {};
       this.prevKeys = {};
 
-      // Mouse look accumulators
+      // Mouse look state
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
       this.isPointerLocked = false;
       this.isDragging = false;
       this.lastMouseX = 0;
       this.lastMouseY = 0;
-      this.mouseGrappleQueued = false;
+      this.allowPointerLock = false;
 
       // Gamepad state
       this.gamepadConnected = false;
@@ -23,16 +24,18 @@
       this.prevGpButtons = [];
       this.lastInputMode = 'keyboard'; // 'keyboard' | 'gamepad'
 
-      // Per-frame unified state
+      // Unified per-frame outputs
       this.moveX = 0;
       this.moveZ = 0;
       this.lookX = 0;
       this.lookY = 0;
+      this.hasLookInput = false;
+
       this.jumpHeld = false;
       this.jumpPressed = false;
+      this.crouchHeld = false;
+      this.crouchPressed = false;
       this.interactPressed = false;
-      this.grapplePressed = false;
-      this.grappleHeld = false;
       this.respawnPressed = false;
       this.cancelPressed = false;
       this.helpPressed = false;
@@ -61,31 +64,21 @@
         this.isDragging = false;
       });
 
-      // Pointer lock for smooth 3D camera
       document.addEventListener('pointerlockchange', () => {
         this.isPointerLocked = document.pointerLockElement === this.canvas;
       });
 
       this.canvas.addEventListener('mousedown', (e) => {
         this.lastInputMode = 'keyboard';
-        if (e.button === 2) {
-          this.mouseGrappleQueued = true;
-          return;
-        }
-        if (e.button === 0) {
-          if (this.isPointerLocked) {
-            this.mouseGrappleQueued = true;
-          } else {
-            this.isDragging = true;
-            this.lastMouseX = e.clientX;
-            this.lastMouseY = e.clientY;
-            // Request pointer lock on click when playing
-            if (this.allowPointerLock && this.canvas.requestPointerLock) {
-              try {
-                this.canvas.requestPointerLock();
-              } catch (_) {
-                // fallback to drag
-              }
+        if (e.button === 0 && !this.isPointerLocked) {
+          this.isDragging = true;
+          this.lastMouseX = e.clientX;
+          this.lastMouseY = e.clientY;
+          if (this.allowPointerLock && this.canvas.requestPointerLock) {
+            try {
+              this.canvas.requestPointerLock();
+            } catch (_) {
+              // drag fallback handles it
             }
           }
         }
@@ -106,8 +99,8 @@
           const dy = e.clientY - this.lastMouseY;
           this.lastMouseX = e.clientX;
           this.lastMouseY = e.clientY;
-          this.mouseDeltaX += dx * 1.3;
-          this.mouseDeltaY += dy * 1.3;
+          this.mouseDeltaX += dx * 1.25;
+          this.mouseDeltaY += dy * 1.25;
         }
       });
 
@@ -135,8 +128,7 @@
       const mag = Math.hypot(x, y);
       if (mag < dz) return { x: 0, y: 0 };
       const scaled = Math.min(1, (mag - dz) / (1 - dz));
-      // Gentle quadratic curve for precise walking & full speed running
-      const curved = scaled * (0.4 + 0.6 * scaled);
+      const curved = scaled * (0.42 + 0.58 * scaled);
       return { x: (x / mag) * curved, y: (y / mag) * curved };
     }
 
@@ -154,42 +146,42 @@
         kbZ /= kbLen;
       }
 
-      // Keyboard camera look (Arrow keys)
-      let lookX = this.mouseDeltaX * 0.0028;
-      let lookY = this.mouseDeltaY * 0.0024;
+      // Mouse & Arrow look
+      let lookX = this.mouseDeltaX * 0.0027;
+      let lookY = this.mouseDeltaY * 0.0023;
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
 
-      const arrowSpeed = 2.1 * dt;
+      const arrowSpeed = 2.15 * dt;
       if (this.keys['ArrowLeft']) lookX -= arrowSpeed;
       if (this.keys['ArrowRight']) lookX += arrowSpeed;
-      if (this.keys['ArrowUp']) lookY -= arrowSpeed * 0.75;
-      if (this.keys['ArrowDown']) lookY += arrowSpeed * 0.75;
+      if (this.keys['ArrowUp']) lookY -= arrowSpeed * 0.78;
+      if (this.keys['ArrowDown']) lookY += arrowSpeed * 0.78;
 
       let jumpHeld = !!this.keys['Space'];
       let jumpPressed = this._keyJustPressed('Space');
-      let interactPressed = this._keyJustPressed('KeyE') || this._keyJustPressed('KeyF');
-      // Unified Use button (E / F) also triggers Grapple when targeting a ring, plus Click / Q / Shift
-      let grappleHeld =
-        !!this.keys['KeyE'] ||
-        !!this.keys['KeyF'] ||
-        !!this.keys['KeyQ'] ||
+
+      // Crouch: C, Left/Right Ctrl, or Left/Right Shift (super comfortable for Shift+Space or Ctrl+Space Long Jump!)
+      let crouchHeld =
+        !!this.keys['KeyC'] ||
+        !!this.keys['ControlLeft'] ||
+        !!this.keys['ControlRight'] ||
         !!this.keys['ShiftLeft'] ||
         !!this.keys['ShiftRight'];
-      let grapplePressed =
-        interactPressed ||
-        this._keyJustPressed('KeyQ') ||
+      let crouchPressed =
+        this._keyJustPressed('KeyC') ||
+        this._keyJustPressed('ControlLeft') ||
+        this._keyJustPressed('ControlRight') ||
         this._keyJustPressed('ShiftLeft') ||
-        this._keyJustPressed('ShiftRight') ||
-        this.mouseGrappleQueued;
-      this.mouseGrappleQueued = false;
+        this._keyJustPressed('ShiftRight');
 
+      let interactPressed = this._keyJustPressed('KeyE') || this._keyJustPressed('KeyF');
       let respawnPressed = this._keyJustPressed('KeyR');
       let cancelPressed = this._keyJustPressed('Escape');
       let helpPressed = this._keyJustPressed('KeyH');
       let mutePressed = this._keyJustPressed('KeyM');
 
-      // 2. Gamepad API polling
+      // 2. Gamepad polling
       let gpMoveX = 0;
       let gpMoveZ = 0;
       const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -219,7 +211,7 @@
           this.lastInputMode = 'gamepad';
         }
 
-        const gpLookSpeed = 2.65 * dt;
+        const gpLookSpeed = 2.6 * dt;
         lookX += rs.x * gpLookSpeed;
         lookY += rs.y * gpLookSpeed * 0.82;
 
@@ -234,23 +226,22 @@
         if (btn(0)) jumpHeld = true;
         if (btnJust(0)) jumpPressed = true;
 
+        // B / Circle (1), LT (6), LB (4) = Crouch (LT/LB+A or B+A makes Long Jump effortless!)
+        if (btn(1) || btn(6) || btn(4)) crouchHeld = true;
+        if (btnJust(1) || btnJust(6) || btnJust(4)) crouchPressed = true;
+
         // X / Square (2) or Y / Triangle (3) = Interact
         if (btnJust(2) || btnJust(3)) interactPressed = true;
-
-        // RB (5), RT (7), LB (4), LT (6), B (1) = Grapple
-        if (btn(5) || btn(7) || btn(4) || btn(6) || btn(1)) grappleHeld = true;
-        if (btnJust(5) || btnJust(7) || btnJust(4) || btnJust(6) || btnJust(1)) grapplePressed = true;
 
         // Select / Back (8) = Respawn at last camp
         if (btnJust(8)) respawnPressed = true;
 
-        // B (1) or Start (9) = Cancel / Close modal
+        // B (1) or Start (9) = Cancel modal / exit vista
         if (btnJust(1) || btnJust(9)) cancelPressed = true;
 
         this.prevGpButtons = gp.buttons.map((b) => !!(b && (b.pressed || b.value > 0.35)));
       }
 
-      // Combine movement (prefer whichever stick/keys has larger input)
       if (Math.hypot(gpMoveX, gpMoveZ) > Math.hypot(kbX, kbZ)) {
         this.moveX = gpMoveX;
         this.moveZ = gpMoveZ;
@@ -261,17 +252,17 @@
 
       this.lookX = lookX;
       this.lookY = lookY;
+      this.hasLookInput = Math.abs(lookX) > 0.0004 || Math.abs(lookY) > 0.0004;
       this.jumpHeld = jumpHeld;
       this.jumpPressed = jumpPressed;
+      this.crouchHeld = crouchHeld;
+      this.crouchPressed = crouchPressed;
       this.interactPressed = interactPressed;
-      this.grappleHeld = grappleHeld;
-      this.grapplePressed = grapplePressed;
       this.respawnPressed = respawnPressed;
       this.cancelPressed = cancelPressed;
       this.helpPressed = helpPressed;
       this.mutePressed = mutePressed;
 
-      // Save key state for next frame's edge detection
       this.prevKeys = Object.assign({}, this.keys);
     }
   }

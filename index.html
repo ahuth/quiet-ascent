@@ -10,22 +10,26 @@
   <div id="game-container">
     <canvas id="game-canvas"></canvas>
 
-    <!-- Subtle vignette & respawn fade -->
+    <!-- Soft respawn / transition veil -->
     <div id="fade-overlay"></div>
 
-    <!-- Title Screen Overlay (live 3D mountain renders behind this) -->
+    <!-- Cinematic letterbox bars (only shown gently during Reveal / Vista Survey) -->
+    <div id="cinema-top" class="cinema-bar"></div>
+    <div id="cinema-bottom" class="cinema-bar"></div>
+
+    <!-- Title Screen Overlay (live 3D Forest Grotto & Base Camp renders behind this) -->
     <div id="title-screen" class="overlay visible">
       <div class="title-card">
-        <div class="title-eyebrow">A CONTINUOUS MOUNTAIN PLATFORMER</div>
+        <div class="title-eyebrow">PHASE 1 · TRAILHEAD &amp; FOREST GROTTO</div>
         <h1 class="title-heading">Quiet Ascent</h1>
         <p class="title-subtitle">
-          Follow the old cairns and notes left behind by a climber ahead of you.<br />
-          Rest at each campsite. Look back to see how far you've come.
+          Begin at Pinehead Trailhead, follow the warm markers up through the Forest Grotto,<br />
+          and find what waits beyond the cliff cleft.
         </p>
         <button id="start-btn" class="primary-btn">Begin Ascent</button>
         <div class="title-controls-hint">
-          <span><strong>Gamepad:</strong> Left Stick Move · Right Stick Look · A Jump · X Interact · RB Grapple</span>
-          <span><strong>Keyboard &amp; Mouse:</strong> WASD Move · Mouse Look · Space Jump · E Use / Grapple</span>
+          <span><strong>Keyboard &amp; Mouse:</strong> WASD Move · Mouse Look · Space Jump · C / Ctrl / Shift Crouch (+ Jump = Long Jump) · E Interact</span>
+          <span><strong>Gamepad:</strong> Left Stick Move · Right Stick Look · A Jump · B / LT Crouch (+ A = Long Jump) · X Interact</span>
         </div>
       </div>
     </div>
@@ -35,70 +39,179 @@
       <div class="hud-top-left">
         <div class="camp-badge">
           <span class="camp-dot"></span>
-          <span id="hud-camp-name">Base Camp</span>
+          <span id="hud-camp-name">Pinehead Base Camp</span>
         </div>
-        <div class="altitude-row">
-          <span id="hud-altitude">0 m</span>
-          <div class="altitude-track" title="Progress up the mountain">
-            <div id="altitude-fill" class="altitude-fill"></div>
-            <div class="altitude-tick" style="left: 0%" data-label="Base"></div>
-            <div class="altitude-tick" style="left: 16%" data-label="1"></div>
-            <div class="altitude-tick" style="left: 41%" data-label="2"></div>
-            <div class="altitude-tick" style="left: 100%" data-label="3"></div>
-          </div>
-        </div>
-        <div id="hud-equipment" class="equipment-row hidden">
-          <div class="equip-pill" id="equip-grapple">
-            <span class="equip-icon">⚓</span>
-            <span>Brass Grapple</span>
-          </div>
+        <div class="phase-progress">
+          <span class="progress-step active" data-camp="0">Base Camp</span>
+          <span class="progress-sep"></span>
+          <span class="progress-step" data-camp="1">Mosslight</span>
+          <span class="progress-sep"></span>
+          <span class="progress-step" data-camp="2">Cedar Crest</span>
+          <span class="progress-sep"></span>
+          <span class="progress-step" data-camp="3">Overlook</span>
         </div>
       </div>
 
       <div class="hud-top-right">
         <div id="gamepad-badge" class="status-pill hidden">
-          <span class="gp-dot"></span> Gamepad Connected
+          <span class="gp-dot"></span> Gamepad
         </div>
         <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)">🔊</button>
         <button id="btn-help" class="icon-btn" title="Controls (H)">?</button>
       </div>
 
-      <!-- Contextual Prompt -->
+      <!-- Contextual Interaction Prompt -->
       <div id="interact-prompt" class="prompt-pill hidden">
         <span id="interact-key" class="keycap">E</span>
         <span id="interact-text">Read Note</span>
       </div>
 
-      <!-- Grapple Target Reticle (2D projected onto target anchor) -->
-      <div id="grapple-reticle" class="hidden">
-        <div class="reticle-diamond"></div>
-        <div class="reticle-label" id="reticle-label">GRAPPLE</div>
+      <!-- Dive Breath Gauge (only appears while diving underwater or catching breath) -->
+      <div id="breath-meter" class="breath-meter hidden">
+        <span class="breath-label">BREATH</span>
+        <div class="breath-track">
+          <div id="breath-fill" class="breath-fill"></div>
+        </div>
       </div>
 
-      <!-- Autosave Toast -->
+      <!-- Reveal Title Banner (appears softly during the automatic Overlook cinematic) -->
+      <div id="reveal-banner" class="reveal-banner hidden">
+        <div class="reveal-eyebrow">CLOUDBREAK OVERLOOK</div>
+        <div class="reveal-heading">The Mountain Awaits</div>
+      </div>
+
+      <!-- Toast Notification -->
       <div id="save-toast" class="toast hidden">
-        <span class="toast-flame">🔥</span>
+        <span class="toast-flame">✦</span>
         <span id="save-toast-text">Campsite reached — Progress saved</span>
       </div>
 
       <!-- Pointer Lock Hint -->
       <div id="pointer-hint" class="pointer-hint hidden">
-        Click viewport to lock mouse camera · Drag to look · Esc to release
+        Click to lock mouse camera · Drag to look · R return to camp · H controls
       </div>
     </div>
 
-    <!-- Climber's Note Modal -->
+    <!-- Climber's Field Note Modal -->
     <div id="note-modal" class="overlay hidden">
       <div class="note-paper">
         <div class="note-header">
-          <span id="note-camp-tag" class="note-tag">CAMPSITE 1</span>
-          <span id="note-elevation" class="note-elev">14m</span>
+          <span id="note-camp-tag" class="note-tag">BASE CAMP</span>
+          <span id="note-elevation" class="note-elev">Trailhead</span>
         </div>
         <h2 id="note-title" class="note-title">A Weathered Note</h2>
         <div id="note-body" class="note-body"></div>
         <div id="note-signature" class="note-signature">— M.</div>
         <div class="note-footer">
-          <button id="note-close-btn" class="secondary-btn">Continue Climbing <span class="btn-hint">(E / A / Esc)</span></button>
+          <button id="note-close-btn" class="secondary-btn">Continue <span class="btn-hint">(E / A / Esc)</span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Base Camp Trail Map Modal -->
+    <div id="map-modal" class="overlay hidden">
+      <div class="map-board">
+        <div class="map-header">
+          <span class="note-tag">PINEHEAD TRAILHEAD · SECTOR MAP</span>
+          <span class="note-elev">PHASE 1 APPROACH</span>
+        </div>
+        <h2 class="map-title">Grotto Approach &amp; Beyond</h2>
+        <div class="map-svg-wrap">
+          <svg viewBox="0 0 640 340" xmlns="http://www.w3.org/2000/svg" class="trail-map-svg">
+            <defs>
+              <linearGradient id="parchmentGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#f7eedb"/>
+                <stop offset="100%" stop-color="#e8d8b9"/>
+              </linearGradient>
+              <linearGradient id="cloudMist" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#d8cdb6" stop-opacity="0"/>
+                <stop offset="45%" stop-color="#f4efe4" stop-opacity="0.92"/>
+                <stop offset="100%" stop-color="#dce7f0" stop-opacity="0.7"/>
+              </linearGradient>
+            </defs>
+
+            <!-- Parchment base -->
+            <rect x="0" y="0" width="640" height="340" rx="10" fill="url(#parchmentGrad)"/>
+            <!-- Subtle topo contours -->
+            <path d="M25,295 Q110,245 190,275 T360,255" fill="none" stroke="#c8b796" stroke-width="1.3" stroke-dasharray="4 4"/>
+            <path d="M18,220 Q120,185 205,200 T370,175" fill="none" stroke="#c8b796" stroke-width="1.3"/>
+            <path d="M35,140 Q150,115 245,130 T390,95" fill="none" stroke="#c8b796" stroke-width="1.3"/>
+            <path d="M60,72 Q185,55 310,68" fill="none" stroke="#c8b796" stroke-width="1.3" stroke-dasharray="3 5"/>
+
+            <!-- Grotto Brook -->
+            <path d="M135,318 C142,270 112,240 135,195 C154,158 106,125 96,95" fill="none" stroke="#6aaab8" stroke-width="7" stroke-linecap="round" opacity="0.65"/>
+
+            <!-- Shaded Grotto Rim Cliffs -->
+            <path d="M355,30 L378,105 L362,190 L386,275 L370,325" fill="none" stroke="#857561" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 6"/>
+            <text x="342" y="295" fill="#7d6d59" font-size="10" font-weight="700" letter-spacing="1.5" transform="rotate(-84 342 295)">EAST GROTTO CLIFFS</text>
+
+            <!-- Cloud Chasm + Sketched Mountain Silhouette on the Right -->
+            <rect x="380" y="0" width="260" height="340" fill="url(#cloudMist)"/>
+            <!-- Mountain silhouette -->
+            <path d="M440,320 L488,220 L515,192 L548,118 L572,54 L604,132 L636,245 L640,320 Z" fill="#9ba9b5" opacity="0.45"/>
+            <path d="M548,118 L572,54 L596,114 L578,105 L566,118 L558,108 Z" fill="#ffffff" opacity="0.8"/>
+            <!-- Zig-zag natural ascent route sketched onto the mountain -->
+            <path d="M446,272 L498,255 L482,226 L538,205 L506,174 L568,150 L535,120 L580,96 L568,62" fill="none" stroke="#c95b49" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="round" opacity="0.82"/>
+            <circle cx="572" cy="54" r="4" fill="#c95b49"/>
+            <text x="530" y="38" fill="#525d69" font-size="11" font-weight="700" letter-spacing="1.6">THE SUMMIT (?)</text>
+            <text x="456" y="314" fill="#6f7c88" font-size="10" font-style="italic">Cloud Sea · Uncharted Beyond Cleft</text>
+
+            <!-- Phase 1 Trail Path (3 escalating tutorial sections -> Overlook) -->
+            <path d="M126,282 C130,248 166,225 170,196 C172,175 110,175 102,146 C96,122 142,118 166,112 C188,106 160,64 214,62 C248,60 264,74 276,92 C286,110 245,135 280,145 C312,154 328,96 368,86 L418,86" fill="none" stroke="#d4624c" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="7 5"/>
+
+            <!-- Base Camp Marker -->
+            <g transform="translate(126, 282)">
+              <circle r="8" fill="#3a7d6c" stroke="#fff7e8" stroke-width="2.5"/>
+              <text x="14" y="4" fill="#2b231c" font-size="12" font-weight="700">Pinehead Base Camp</text>
+              <text x="14" y="18" fill="#6e5e4f" font-size="10">Buildings · Trailhead</text>
+            </g>
+
+            <!-- Level 1 Label -->
+            <text x="176" y="218" fill="#4f6d44" font-size="10" font-weight="700" letter-spacing="0.8">1. FOREST GROTTO</text>
+            <text x="176" y="230" fill="#6d6456" font-size="9">Brook · Steps · Waterfall</text>
+
+            <!-- Camp 1 Marker -->
+            <g transform="translate(166, 112)">
+              <circle r="6.5" fill="#e07c45" stroke="#fff7e8" stroke-width="2.2"/>
+              <text x="11" y="4" fill="#2b231c" font-size="10.5" font-weight="700">Camp 1 · Mosslight</text>
+            </g>
+
+            <!-- Level 2 Label -->
+            <text x="172" y="44" fill="#7d5c3e" font-size="10" font-weight="700" letter-spacing="0.8">2. HIGH RAVINE</text>
+            <text x="172" y="55" fill="#6d6456" font-size="9">Cedar Arch · Leaps</text>
+
+            <!-- Camp 2 Marker -->
+            <g transform="translate(274, 88)">
+              <circle r="6.5" fill="#e07c45" stroke="#fff7e8" stroke-width="2.2"/>
+              <text x="-8" y="-12" fill="#2b231c" font-size="10.5" font-weight="700">Camp 2 · Cedar Crest</text>
+            </g>
+
+            <!-- Level 3 Label -->
+            <text x="242" y="168" fill="#8c4842" font-size="10" font-weight="700" letter-spacing="0.8">3. HIGH CRAGS</text>
+            <text x="242" y="179" fill="#6d6456" font-size="9">Spires · Beams · Cleft</text>
+
+            <!-- Reveal Camp Marker -->
+            <g transform="translate(418, 86)">
+              <circle r="7.5" fill="#d94f64" stroke="#fff7e8" stroke-width="2.5"/>
+              <text x="-18" y="24" fill="#2b231c" font-size="11" font-weight="700">Camp 3 · Overlook</text>
+              <text x="-18" y="36" fill="#6e5e4f" font-size="9.5">View of the Ascent</text>
+            </g>
+
+            <!-- Compass Rose -->
+            <g transform="translate(52, 54)" opacity="0.72">
+              <circle r="22" fill="none" stroke="#6f5e4d" stroke-width="1.2"/>
+              <polygon points="0,-18 4,-4 0,-7 -4,-4" fill="#c95b49"/>
+              <polygon points="0,18 4,4 0,7 -4,4" fill="#6f5e4d"/>
+              <text x="-4" y="-23" fill="#5c4b3a" font-size="10" font-weight="700">N</text>
+              <text x="25" y="4" fill="#5c4b3a" font-size="9" font-weight="700">E</text>
+            </g>
+          </svg>
+        </div>
+        <p class="map-caption">
+          Follow the coral trail blazes, blossom landmarks, and wooden signposts through the grotto to reach Cloudbreak Overlook.
+        </p>
+        <div class="note-footer">
+          <button id="map-close-btn" class="secondary-btn">Close Map <span class="btn-hint">(E / A / Esc)</span></button>
         </div>
       </div>
     </div>
@@ -109,29 +222,32 @@
         <h2>Controls</h2>
         <div class="help-grid">
           <div class="help-col">
-            <h3>Gamepad</h3>
-            <ul>
-              <li><span>Move</span><strong>Left Stick</strong></li>
-              <li><span>Look Camera</span><strong>Right Stick</strong></li>
-              <li><span>Jump (hold for higher)</span><strong>A / Cross</strong></li>
-              <li><span>Read Note / Pickup</span><strong>X / Square</strong></li>
-              <li><span>Grapple Hook</span><strong>RB / RT / LB / B</strong></li>
-              <li><span>Return to Camp</span><strong>Select / Back</strong></li>
-            </ul>
-          </div>
-          <div class="help-col">
             <h3>Keyboard &amp; Mouse</h3>
             <ul>
               <li><span>Move</span><strong>W A S D</strong></li>
               <li><span>Look Camera</span><strong>Mouse / Arrows</strong></li>
               <li><span>Jump (hold for higher)</span><strong>Space</strong></li>
-              <li><span>Use / Read / Grapple</span><strong>E / F / Click</strong></li>
+              <li><span>Crouch / Slide / Dive</span><strong>C / Ctrl / Shift</strong></li>
+              <li><span>Long Jump</span><strong>Slide / Crouch + Space</strong></li>
+              <li><span>Read / Inspect</span><strong>E / F</strong></li>
               <li><span>Return to Camp</span><strong>R</strong></li>
+            </ul>
+          </div>
+          <div class="help-col">
+            <h3>Gamepad</h3>
+            <ul>
+              <li><span>Move</span><strong>Left Stick</strong></li>
+              <li><span>Look Camera</span><strong>Right Stick</strong></li>
+              <li><span>Jump (hold for higher)</span><strong>A / Cross</strong></li>
+              <li><span>Crouch / Slide / Dive</span><strong>B / LT / LB</strong></li>
+              <li><span>Long Jump</span><strong>Slide / Crouch + A</strong></li>
+              <li><span>Read / Inspect</span><strong>X / Square</strong></li>
+              <li><span>Return to Camp</span><strong>Select / Back</strong></li>
             </ul>
           </div>
         </div>
         <p class="help-tip">
-          Tip: You can look back down at earlier levels at any time. If you fall, you'll gently return to your last campsite.
+          Tip: Ada automatically clambers up ledge edges if you jump slightly short. Hold Crouch while running and tap Jump for an expressive Long Jump across wide gaps!
         </p>
         <button id="help-close-btn" class="secondary-btn">Close</button>
       </div>

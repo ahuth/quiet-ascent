@@ -1,5 +1,7 @@
-// World Environment: Golden-hour sky, deep-green forested canyon enclosing the approach,
-// dense pines, boulders, shrubs, stream, mountain spire & perched alpine birds
+// World Environment for Quiet Ascent (Phase 1):
+// 1. Contained, lush stylized Forest Grotto (vibrant grass caps, faceted slate cliffs, hanging vines, brook, waterfall)
+// 2. Massive East Screening Ridge hiding the mountain until the Sunburst Cleft
+// 3. The Mountain Reveal Vista: Sea of sculpted clouds + colossal Mount Quiet with a natural zig-zagging ascent route!
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
@@ -17,33 +19,89 @@
   class MountainWorld {
     constructor(scene) {
       this.scene = scene;
-      this.rand = mulberry32(20261224);
+      this.rand = mulberry32(20261223);
+
       this.clouds = [];
       this.birds = [];
-      this.summitFlag = null;
+      this.motes = [];
+      this.waterfallStrips = [];
+      this.waterfallMist = [];
+      this.mountainFlags = [];
+      this.mountainCampSmoke = [];
+      this.cameraOccluders = [];
+      this.wallColliders = []; // Solid cliff, tree-trunk & boulder colliders so Ada never passes through world geometry!
 
+      // Atmosphere colors for smooth Grotto -> Reveal transition (plus underwater dive tint!)
+      this.grottoFogColor = new THREE.Color(0x9bc4cc);
+      this.revealFogColor = new THREE.Color(0xb8dcf5);
+      this.underwaterFogColor = new THREE.Color(0x0f5f78);
+      this.currentFogColor = this.grottoFogColor.clone();
+      this.waterLevel = -1.22;
+      this.underwaterPlants = [];
+
+      this._initSharedMaterials();
       this._buildSkyAndLighting();
-      this._buildValleyAndCanyonTerrain();
-      this._buildCentralMountain();
-      this._buildCanyonCliffs();
+      this._buildGrottoFloorAndBrook();
+      this._buildGrottoEnclosingCliffs();
+      this._buildGrottoWaterfall();
+      this._buildGrottoPerimeterFoliage();
+      this._buildFloatingMotes();
+
+      // The Reveal Vista (hidden behind East Screening Ridge until Cloudbreak Overlook!)
+      this._buildCloudSea();
+      this._buildRevealMountain();
       this._buildDistantRanges();
-      this._buildDenseForestAndRocks();
-      this._buildClouds();
+    }
+
+    _initSharedMaterials() {
+      // Richer, bolder stylized palette with strong figure-ground contrast
+      this.matCliffRock = new THREE.MeshStandardMaterial({
+        color: 0x5c6878,
+        roughness: 0.88,
+        flatShading: true,
+      });
+      this.matCliffDark = new THREE.MeshStandardMaterial({
+        color: 0x4c5766,
+        roughness: 0.9,
+        flatShading: true,
+      });
+      this.matGrassCap = new THREE.MeshStandardMaterial({
+        color: 0x3ea832,
+        roughness: 0.84,
+        flatShading: true,
+      });
+      this.matVine = new THREE.MeshStandardMaterial({
+        color: 0x258732,
+        roughness: 0.84,
+        flatShading: true,
+      });
+      this.matBark = new THREE.MeshStandardMaterial({
+        color: 0x5c3922,
+        roughness: 0.92,
+        flatShading: true,
+      });
+      this.matFoliageA = new THREE.MeshStandardMaterial({ color: 0x22782c, roughness: 0.86, flatShading: true });
+      this.matFoliageB = new THREE.MeshStandardMaterial({ color: 0x359634, roughness: 0.84, flatShading: true });
+      this.matFoliageC = new THREE.MeshStandardMaterial({ color: 0x195e27, roughness: 0.9, flatShading: true });
+      this.matPineA = new THREE.MeshStandardMaterial({ color: 0x164a2d, roughness: 0.9, flatShading: true });
+      this.matPineB = new THREE.MeshStandardMaterial({ color: 0x1f5e36, roughness: 0.9, flatShading: true });
+      this.matBlossom = new THREE.MeshStandardMaterial({ color: 0xe84a70, roughness: 0.72, flatShading: true });
+      this.matBlossomSoft = new THREE.MeshStandardMaterial({ color: 0xf77b98, roughness: 0.74, flatShading: true });
     }
 
     _buildSkyAndLighting() {
-      // Lighter fog density so dark forest greens stay rich and deep instead of washing out
-      this.scene.fog = new THREE.FogExp2(0xc4bfb2, 0.0021);
+      this.scene.fog = new THREE.FogExp2(this.grottoFogColor.getHex(), 0.0017);
 
-      const skyGeo = new THREE.SphereGeometry(460, 24, 16);
+      // Vibrant crisp alpine sky dome (properly tone-mapped & sRGB-encoded!)
+      const skyGeo = new THREE.SphereGeometry(560, 28, 18);
       const skyMat = new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
         uniforms: {
-          topColor: { value: new THREE.Color(0x2e5b94) },
-          midColor: { value: new THREE.Color(0x7ca6c7) },
-          horizonColor: { value: new THREE.Color(0xeecaa0) },
-          bottomColor: { value: new THREE.Color(0x9e9586) },
+          topColor: { value: new THREE.Color(0x1653a8) },
+          midColor: { value: new THREE.Color(0x4b9fe0) },
+          horizonColor: { value: new THREE.Color(0xf7d8a6) },
+          bottomColor: { value: new THREE.Color(0x8bb5d6) },
         },
         vertexShader: `
           varying vec3 vWorldPos;
@@ -64,36 +122,40 @@
             vec3 col;
             if (h >= 0.0) {
               float t1 = smoothstep(0.0, 0.24, h);
-              float t2 = smoothstep(0.22, 0.78, h);
+              float t2 = smoothstep(0.20, 0.78, h);
               col = mix(horizonColor, midColor, t1);
               col = mix(col, topColor, t2);
             } else {
-              col = mix(horizonColor, bottomColor, smoothstep(0.0, -0.25, h));
+              col = mix(horizonColor, bottomColor, smoothstep(0.0, -0.28, h));
             }
             gl_FragColor = vec4(col, 1.0);
+            #include <tonemapping_fragment>
+            #include <encodings_fragment>
           }
         `,
       });
       this.scene.add(new THREE.Mesh(skyGeo, skyMat));
 
+      // Warm alpine sun high to the East-Northeast
       const sunMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(15, 16, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfff1cf, fog: false })
+        new THREE.SphereGeometry(18, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfff0ba, fog: false })
       );
-      sunMesh.position.set(170, 155, -190);
+      sunMesh.position.set(270, 200, -170);
       this.scene.add(sunMesh);
 
-      const hemi = new THREE.HemisphereLight(0xc2dbf5, 0x2c3b28, 0.65);
+      // Balanced cool sky + mossy ground bounce so shadows stay crisp & legible (never near-black!)
+      const hemi = new THREE.HemisphereLight(0xb3ddff, 0x2a4f36, 0.78);
       this.scene.add(hemi);
 
-      this.sunLight = new THREE.DirectionalLight(0xffecc9, 1.02);
-      this.sunLight.position.set(65, 95, -55);
+      this.sunLight = new THREE.DirectionalLight(0xffefc7, 1.58);
+      this.sunLight.position.set(55, 88, 30);
       this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.width = 2048;
       this.sunLight.shadow.mapSize.height = 2048;
       this.sunLight.shadow.camera.near = 10;
-      this.sunLight.shadow.camera.far = 300;
-      const d = 75;
+      this.sunLight.shadow.camera.far = 260;
+      const d = 68;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
@@ -102,322 +164,446 @@
       this.scene.add(this.sunLight);
       this.scene.add(this.sunLight.target);
 
-      const rim = new THREE.DirectionalLight(0x88b2d8, 0.26);
-      rim.position.set(-75, 45, 65);
+      // Cool rim fill from the West so shadowed cliff faces show crisp stylized facets
+      const rim = new THREE.DirectionalLight(0x7cb9eb, 0.54);
+      rim.position.set(-70, 52, 45);
       this.scene.add(rim);
     }
 
-    // Terrain height: forested canyon corridor from Base Camp (0, 92) toward the mountain (0, 0),
-    // with rising canyon walls on both sides (|x| > 13) until it opens up near z < 28!
-    getValleyHeight(x, z) {
-      // Base Camp clearing at (0, 92)
-      const baseDist = Math.hypot(x, z - 92);
-      const baseFlatten = THREE.MathUtils.smoothstep(baseDist, 6, 16);
+    // Walkable Grotto floor height (valid inside the Forest Grotto basin x < 24)
+    // Beyond x > 26 is the open Cloud Chasm (returns null so Ada can fall off Cloudbreak Overlook!)
+    getGrottoGroundHeight(x, z) {
+      if (x > 24.5 || x < -34 || z < -58 || z > 84) return null;
 
-      // Canyon walls flanking the approach corridor (z from 30 to 112)
-      let canyonRise = 0;
-      if (z > 24 && z < 118) {
-        const zEnv =
-          THREE.MathUtils.smoothstep(z, 24, 42) *
-          (1 - THREE.MathUtils.smoothstep(z, 98, 118));
-        // Canyon widens slightly as you approach the mountain
-        const corridorHalfW = 12.5 + (1 - THREE.MathUtils.smoothstep(z, 34, 88)) * 5.5;
-        const sideExcess = Math.max(0, Math.abs(x) - corridorHalfW);
-        canyonRise = Math.min(22, Math.pow(sideExcess * 0.42, 1.42) * 3.8) * zEnv;
-      }
+      // Base Camp clean meadow plateau around (0, 58)
+      const baseDist = Math.hypot((x - 0) * 0.9, (z - 58) * 1.0);
+      if (baseDist < 12.2) return 0.0;
 
-      // Forested back ridge behind Base Camp (z > 100) so you feel enclosed in a hidden hollow
-      const backRidge = z > 100 ? Math.min(18, Math.pow((z - 100) * 0.4, 1.45) * 2.5) : 0;
+      // Gentle transition from Base Camp meadow down into the sunken grotto brook basin
+      const campBlend = THREE.MathUtils.smoothstep(baseDist, 12.2, 18.5);
 
-      // Gentle forest hills & stream depression along the canyon floor
-      const streamCenter = Math.sin(z * 0.08) * 3.5;
-      const streamDip =
-        z > 28 && z < 96 && Math.abs(x - streamCenter) < 4.5
-          ? -1.1 * Math.cos(((x - streamCenter) / 4.5) * (Math.PI / 2)) * baseFlatten
-          : 0;
+      // Brook bed winds from Waterfall (-18, 6) -> (0, 31) -> (12, 46), deepened for genuine underwater diving!
+      const brookDist = this._distanceToBrook(x, z);
+      const brookCarve = (1 - THREE.MathUtils.smoothstep(brookDist, 2.0, 9.2)) * -3.3;
 
-      const rolling =
-        (Math.sin(x * 0.045 + 0.5) * Math.cos(z * 0.04 - 0.3) * 2.6 +
-          Math.sin(x * 0.11 - z * 0.09) * 0.9) *
-        baseFlatten;
+      // North Ravine basin drops smoothly to a deep swimmable pool under Level 2 & 3 (z < -4)
+      const ravineDrop = z < -2 ? THREE.MathUtils.smoothstep(-z, 2, 18) * -3.6 : 0;
 
-      // Outer basin rim
-      const dist = Math.hypot(x, z - 20);
-      const rimRise = dist > 105 ? Math.pow((dist - 105) * 0.16, 1.45) : 0;
+      // Outer grotto rim rise near walls
+      const edgeRise =
+        Math.max(0, Math.abs(x) - 16.5) * 0.65 +
+        (z > 68 ? (z - 68) * 0.75 : 0);
 
-      return rolling + canyonRise + backRidge + streamDip + rimRise - 0.12;
+      const gentleUndulation =
+        Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.4;
+
+      const raw = (brookCarve + ravineDrop + edgeRise + gentleUndulation) * campBlend;
+      return raw;
     }
 
-    _buildValleyAndCanyonTerrain() {
-      const size = 340;
-      const segs = 110;
-      const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+    // Returns the water surface Y if (x, z) is over the Grotto waterway, otherwise null
+    getWaterLevel(x, z) {
+      if (x < -25 || x > 21 || z < -54 || z > 49) return null;
+      const groundY = this.getGrottoGroundHeight(x, z);
+      if (groundY === null || groundY >= this.waterLevel - 0.12) return null;
+      return this.waterLevel;
+    }
+
+    _distanceToBrook(x, z) {
+      // Piecewise centerline from Waterfall (-17, 6) -> (-6, 18) -> (0, 31) -> (11, 44) -> (19, 52)
+      const pts = [
+        [-17, 6],
+        [-8, 17],
+        [-1, 29],
+        [3, 39],
+        [14, 48],
+      ];
+      let minD = Infinity;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az] = pts[i];
+        const [bx, bz] = pts[i + 1];
+        const vx = bx - ax;
+        const vz = bz - az;
+        const lenSq = vx * vx + vz * vz;
+        const t = THREE.MathUtils.clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1);
+        const px = ax + vx * t;
+        const pz = az + vz * t;
+        const d = Math.hypot(x - px, z - pz);
+        if (d < minD) minD = d;
+      }
+      return minD;
+    }
+
+    _buildGrottoFloorAndBrook() {
+      // Sculpted Grotto floor mesh covering x in [-34, 24], z in [-58, 84]
+      const w = 58;
+      const d = 142;
+      const geo = new THREE.PlaneGeometry(w, d, 58, 96);
       geo.rotateX(-Math.PI / 2);
-      geo.translate(0, 0, 28); // Center terrain so it covers z = -142 to +198
+      geo.translate(-5, 0, 13);
 
       const pos = geo.attributes.position;
       const colors = [];
 
-      // Deep, rich evergreen & forest-floor palette (zero pale green!)
-      const cDeepForest = new THREE.Color(0x1f3923);
-      const cDarkMoss = new THREE.Color(0x28472a);
-      const cPineNeedle = new THREE.Color(0x344a2a);
-      const cEarthTrail = new THREE.Color(0x5f4d39);
-      const cCanyonRock = new THREE.Color(0x59554f);
-      const cStreamBed = new THREE.Color(0x4b4338);
+      const cLushGrass = new THREE.Color(0x399c2f);
+      const cSunMeadow = new THREE.Color(0x4eb53c);
+      const cShadeMoss = new THREE.Color(0x287831);
+      const cWarmPath = new THREE.Color(0xb88b54);
+      const cBrookSand = new THREE.Color(0x6e644f);
+      const cRavineSlate = new THREE.Color(0x3a4654);
 
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
-        const y = this.getValleyHeight(x, z);
-        pos.setY(i, y);
+        const y = this.getGrottoGroundHeight(x, z);
+        const safeY = y === null ? -4.0 : y;
+        pos.setY(i, safeY);
 
-        const patch = 0.5 + 0.5 * Math.sin(x * 0.09 + 1.1) * Math.cos(z * 0.085 - 0.6);
         const col = new THREE.Color();
+        const patch = 0.5 + 0.5 * Math.sin(x * 0.14 + 0.7) * Math.cos(z * 0.12 - 0.4);
 
-        if (y < -0.55) {
-          col.copy(cStreamBed);
-        } else if (y > 4.2) {
-          // Canyon walls transition from dark mossy pines to craggy canyon rock
-          col.lerpColors(cDeepForest, cCanyonRock, THREE.MathUtils.clamp((y - 4.2) / 9.0, 0, 1));
-        } else if (z > 30 && z < 96 && Math.abs(x) < 3.0) {
-          // Subtle earthy forest trail down the middle of the canyon
-          col.lerpColors(cEarthTrail, cDarkMoss, THREE.MathUtils.smoothstep(Math.abs(x), 0.9, 3.0));
+        // Subtle warm cobblestone/earth dirt trail inside Base Camp leading to the Archway (Ref 6!)
+        const onCampPath =
+          z > 46 &&
+          z < 64 &&
+          Math.abs(x - Math.sin((z - 50) * 0.18) * 1.1) < 2.2;
+
+        if (safeY < -1.35) {
+          col.lerpColors(cBrookSand, cRavineSlate, THREE.MathUtils.clamp((-safeY - 1.35) / 3.0, 0, 1));
+        } else if (onCampPath) {
+          const distFromCenter = Math.abs(x - Math.sin((z - 50) * 0.18) * 1.1);
+          col.lerpColors(cWarmPath, cSunMeadow, THREE.MathUtils.smoothstep(distFromCenter, 0.9, 2.2));
+        } else if (z > 44) {
+          col.lerpColors(cLushGrass, cSunMeadow, patch);
         } else {
-          col.lerpColors(cDeepForest, cDarkMoss, patch);
-          if (patch > 0.62) {
-            col.lerp(cPineNeedle, (patch - 0.62) * 1.1);
-          }
+          col.lerpColors(cShadeMoss, cLushGrass, patch);
         }
+
         colors.push(col.r, col.g, col.b);
       }
 
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.computeVertexNormals();
 
-      const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.95,
-        flatShading: true,
-      });
-      const ground = new THREE.Mesh(geo, mat);
-      ground.receiveShadow = true;
-      this.scene.add(ground);
-
-      // Winding canyon stream running along the floor from the mountain base down past Base Camp
-      const waterMat = new THREE.MeshStandardMaterial({
-        color: 0x2c6478,
-        roughness: 0.22,
-        metalness: 0.14,
-        transparent: true,
-        opacity: 0.88,
-      });
-      for (let z = 30; z < 92; z += 4) {
-        const x1 = Math.sin(z * 0.08) * 3.5;
-        const x2 = Math.sin((z + 4) * 0.08) * 3.5;
-        const mx = (x1 + x2) * 0.5;
-        const mz = z + 2;
-        const len = Math.hypot(x2 - x1, 4) + 0.6;
-        const ang = Math.atan2(x2 - x1, 4);
-        const seg = new THREE.Mesh(new THREE.PlaneGeometry(2.6, len), waterMat);
-        seg.rotation.x = -Math.PI / 2;
-        seg.rotation.z = -ang;
-        seg.position.set(mx, -0.58, mz);
-        this.scene.add(seg);
-      }
-    }
-
-    // Central mountain core at (0, 0) rising majestically at the end of the canyon!
-    getMountainRadius(y) {
-      if (y <= 0) return 24.5;
-      if (y >= 158) return 0.6;
-      const t = y / 158;
-      return 24.5 * Math.pow(1 - t, 0.84) + 0.6;
-    }
-
-    _buildCentralMountain() {
-      const height = 160;
-      const radialSegs = 30;
-      const heightSegs = 42;
-      const geo = new THREE.CylinderGeometry(0.6, 25.0, height, radialSegs, heightSegs, false);
-      geo.translate(0, height / 2 - 2, 0);
-
-      const pos = geo.attributes.position;
-      const colors = [];
-
-      const cMoss = new THREE.Color(0x28472a);
-      const cWarmRock = new THREE.Color(0x696259);
-      const cGranite = new THREE.Color(0x5f6670);
-      const cHighSlate = new THREE.Color(0x4f5763);
-      const cSnow = new THREE.Color(0xedf2f7);
-
-      for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i);
-        const y = pos.getY(i);
-        let z = pos.getZ(i);
-
-        const angle = Math.atan2(z, x);
-        const currentR = Math.hypot(x, z);
-        if (currentR > 0.01) {
-          const baseR = this.getMountainRadius(Math.max(0, y));
-          const ridge =
-            Math.sin(angle * 5 + y * 0.08) * 1.1 +
-            Math.cos(angle * 9 - y * 0.13) * 0.52 +
-            Math.sin(y * 0.2) * 0.42;
-          const targetR = Math.max(0.45, baseR * 0.85 + ridge * (1 - Math.min(1, y / 158)));
-          const scale = targetR / currentR;
-          x *= scale;
-          z *= scale;
-          pos.setXYZ(i, x, y, z);
-        }
-
-        const noise = Math.sin(angle * 7 + y * 0.22) * 3.8;
-        const alt = y + noise;
-        const col = new THREE.Color();
-        if (alt < 12) {
-          col.lerpColors(cMoss, cWarmRock, THREE.MathUtils.clamp((alt - 1) / 11, 0, 1));
-        } else if (alt < 42) {
-          col.lerpColors(cWarmRock, cGranite, THREE.MathUtils.clamp((alt - 12) / 30, 0, 1));
-        } else if (alt < 72) {
-          col.lerpColors(cGranite, cHighSlate, THREE.MathUtils.clamp((alt - 42) / 30, 0, 1));
-        } else if (alt < 90) {
-          col.lerpColors(cHighSlate, cSnow, THREE.MathUtils.clamp((alt - 72) / 18, 0, 1));
-        } else {
-          col.copy(cSnow);
-        }
-        colors.push(col.r, col.g, col.b);
-      }
-
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      geo.computeVertexNormals();
-
-      const mat = new THREE.MeshStandardMaterial({
+      const floorMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.9,
         flatShading: true,
       });
+      const floor = new THREE.Mesh(geo, floorMat);
+      floor.receiveShadow = true;
+      this.scene.add(floor);
 
-      this.mountainMesh = new THREE.Mesh(geo, mat);
-      this.mountainMesh.castShadow = true;
-      this.mountainMesh.receiveShadow = true;
-      this.scene.add(this.mountainMesh);
+      // Unified crystal-turquoise swimmable Grotto Waterway (DoubleSide so you see the sunlit surface from underwater!)
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x1697b5,
+        roughness: 0.14,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.76,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const waterway = new THREE.Mesh(new THREE.PlaneGeometry(50, 102), waterMat);
+      waterway.rotation.x = -Math.PI / 2;
+      waterway.position.set(-2, this.waterLevel, -3);
+      this.scene.add(waterway);
 
-      this._buildUpperMountainTeasers();
-    }
+      // Underwater riverbed charm: smooth sunken pebbles & gently swaying aquatic kelp for Crouch-Diving!
+      const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x4f6873, roughness: 0.85, flatShading: true });
+      const kelpMat = new THREE.MeshStandardMaterial({ color: 0x1e8a6b, roughness: 0.8, side: THREE.DoubleSide });
+      const glowStoneMat = new THREE.MeshStandardMaterial({
+        color: 0x52e0d4,
+        emissive: 0x1b7a78,
+        emissiveIntensity: 0.45,
+        roughness: 0.4,
+        flatShading: true,
+      });
 
-    _buildUpperMountainTeasers() {
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0x707882, roughness: 0.88, flatShading: true });
-      const snowMat = new THREE.MeshStandardMaterial({ color: 0xf2f5f9, roughness: 0.85, flatShading: true });
+      for (let i = 0; i < 36; i++) {
+        const px = -14 + this.rand() * 26;
+        const pz = -42 + this.rand() * 82;
+        const py = this.getGrottoGroundHeight(px, pz);
+        if (py === null || py > this.waterLevel - 0.85) continue;
 
-      for (let i = 0; i < 16; i++) {
-        const y = 56 + i * 5.8;
-        const angle = 1.6 + i * 0.56;
-        const r = this.getMountainRadius(y) * 0.92 + 1.3;
-        const ledge = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.9 - i * 0.05, 1.3 - i * 0.04, 0.75, 7),
-          y > 82 ? snowMat : rockMat
-        );
-        ledge.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
-        ledge.castShadow = true;
-        ledge.receiveShadow = true;
-        this.scene.add(ledge);
-      }
-
-      const beaconPole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.09, 0.09, 5.0, 6),
-        new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.9 })
-      );
-      beaconPole.position.set(0, 160, 0);
-      this.scene.add(beaconPole);
-
-      const flagGeo = new THREE.PlaneGeometry(3.0, 1.5, 4, 1);
-      flagGeo.translate(1.5, 0, 0);
-      this.summitFlag = new THREE.Mesh(
-        flagGeo,
-        new THREE.MeshStandardMaterial({ color: 0xd94b3d, side: THREE.DoubleSide, roughness: 0.6 })
-      );
-      this.summitFlag.position.set(0, 161.8, 0);
-      this.scene.add(this.summitFlag);
-    }
-
-    // Tall rocky canyon cliffs & crags enclosing both sides of the forest approach!
-    _buildCanyonCliffs() {
-      const cliffMat = new THREE.MeshStandardMaterial({ color: 0x5d5952, roughness: 0.92, flatShading: true });
-      const darkRockMat = new THREE.MeshStandardMaterial({ color: 0x4d4a45, roughness: 0.94, flatShading: true });
-
-      for (let z = 34; z <= 104; z += 10) {
-        for (const side of [-1, 1]) {
-          // Dramatic jagged cliff outcrops rising up along the canyon walls
-          const x = side * (19 + this.rand() * 8);
-          const h = 14 + this.rand() * 14;
-          const r = 6 + this.rand() * 4.5;
-          const y = this.getValleyHeight(x, z);
-          const crag = new THREE.Mesh(
-            new THREE.ConeGeometry(r, h, 6 + Math.floor(this.rand() * 2)),
-            this.rand() > 0.45 ? cliffMat : darkRockMat
-          );
-          crag.position.set(x, y + h * 0.34 - 2.0, z + (this.rand() - 0.5) * 4);
-          crag.rotation.y = this.rand() * Math.PI;
-          crag.castShadow = true;
-          crag.receiveShadow = true;
-          this.scene.add(crag);
+        if (i % 4 === 0) {
+          // Subtle glowing turquoise river crystal tucked on the riverbed
+          const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.28 + this.rand() * 0.2, 0), glowStoneMat);
+          crystal.scale.set(0.8, 1.4, 0.8);
+          crystal.position.set(px, py + 0.2, pz);
+          crystal.rotation.set(this.rand() * 0.4, this.rand() * 3, this.rand() * 0.4);
+          this.scene.add(crystal);
+        } else if (i % 2 === 0) {
+          // Swaying underwater aquatic reed/kelp tuft
+          const h = 0.75 + this.rand() * 0.7;
+          const kelp = new THREE.Mesh(new THREE.ConeGeometry(0.11, h, 4), kelpMat);
+          kelp.geometry.translate(0, h / 2, 0);
+          kelp.position.set(px, py, pz);
+          this.scene.add(kelp);
+          this.underwaterPlants.push({ mesh: kelp, phase: this.rand() * Math.PI * 2 });
+        } else {
+          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + this.rand() * 0.4, 0), pebbleMat);
+          rock.scale.set(1.3, 0.55, 1.1);
+          rock.position.set(px, py + 0.14, pz);
+          rock.rotation.y = this.rand() * Math.PI;
+          this.scene.add(rock);
         }
       }
     }
 
-    _buildDistantRanges() {
-      const peakCount = 26;
-      for (let i = 0; i < peakCount; i++) {
-        const angle = (i / peakCount) * Math.PI * 2 + (this.rand() - 0.5) * 0.18;
-        const dist = 175 + this.rand() * 85;
-        const height = 55 + this.rand() * 90;
-        const radius = 30 + this.rand() * 34;
+    // Helper: Sculpted faceted cliff column with thick overhanging green grass cap & hanging vines (Ref 1-4!)
+    _addSculptedCliff(x, baseY, z, topY, radiusX, radiusZ, rotY = 0, addVines = true) {
+      const h = topY - baseY;
+      const group = new THREE.Group();
+      group.position.set(x, baseY, z);
+      group.rotation.y = rotY;
 
-        const geo = new THREE.ConeGeometry(radius, height, 6 + Math.floor(this.rand() * 3));
-        const snowCap = height > 92;
-        const mat = new THREE.MeshStandardMaterial({
-          color: snowCap ? 0x6f8399 : 0x556778,
-          roughness: 0.95,
-          flatShading: true,
-        });
-        const peak = new THREE.Mesh(geo, mat);
-        peak.position.set(Math.cos(angle) * dist, height * 0.42 - 4, Math.sin(angle) * dist + 25);
-        peak.rotation.y = this.rand() * Math.PI;
-        this.scene.add(peak);
+      const mat = this.rand() > 0.45 ? this.matCliffRock : this.matCliffDark;
+      const rock = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.15, h, 7), mat);
+      rock.scale.set(radiusX, 1, radiusZ);
+      rock.position.y = h / 2;
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      group.add(rock);
+      this.cameraOccluders.push(rock);
+
+      // Thick lush overhanging green grass cap on top of cliff
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.94, 1.2, 7), this.matGrassCap);
+      cap.scale.set(radiusX * 1.03, 1, radiusZ * 1.03);
+      cap.position.y = h + 0.35;
+      cap.receiveShadow = true;
+      group.add(cap);
+
+      // Draping stylized cliff vines (Astro Bot Ref 1!)
+      if (addVines && h > 12) {
+        const vineCount = 2 + Math.floor(this.rand() * 2);
+        for (let v = 0; v < vineCount; v++) {
+          const ang = this.rand() * Math.PI * 2;
+          const vLen = 4.5 + this.rand() * 7.5;
+          const vine = new THREE.Mesh(
+            new THREE.BoxGeometry(0.65, vLen, 0.35),
+            this.matVine
+          );
+          vine.position.set(
+            Math.cos(ang) * radiusX * 0.94,
+            h - vLen * 0.46,
+            Math.sin(ang) * radiusZ * 0.94
+          );
+          vine.rotation.y = -ang;
+          group.add(vine);
+        }
+      }
+
+      // Crown high cliff tops with dense pines so the skyline feels rich & organic
+      if (topY > 24) {
+        const treeCount = 1 + Math.floor(this.rand() * 2);
+        for (let t = 0; t < treeCount; t++) {
+          const pine = this.createPineTree(1.25 + this.rand() * 0.85);
+          pine.position.set(
+            (this.rand() - 0.5) * radiusX * 0.9,
+            h + 0.8,
+            (this.rand() - 0.5) * radiusZ * 0.9
+          );
+          group.add(pine);
+        }
+      }
+
+      this.scene.add(group);
+      // Register solid cliff collider so Ada cannot clip into grotto cliff faces
+      this.wallColliders.push({
+        type: 'box',
+        cx: x,
+        cz: z,
+        halfW: radiusX * 0.94,
+        halfD: radiusZ * 0.94,
+        rotY: rotY,
+        minY: baseY,
+        maxY: topY + 1.0,
+      });
+      return group;
+    }
+
+    _buildGrottoEnclosingCliffs() {
+      // 1. MASSIVE EAST SCREENING RIDGE (x = +22..+32, z = -58..+78)
+      // Rises 54–66m tall + pines to COMPLETELY hide Mount Quiet from Base Camp, Level 1, Camp 1 & Level 2!
+      // Carefully leaves a clean sculpted portal ONLY at z = -44, y = 25..31.5 for the Sunburst Cleft!
+      const eastRidgeSpecs = [
+        // South half of East Ridge (rotY = 0 keeps inner West face cleanly at x >= 17, giving Level 3 wide open air!)
+        [27, -4, 72, 52, 9.0, 12, 0],
+        [26, -4, 56, 60, 8.8, 12, 0],
+        [26, -4, 40, 64, 8.8, 12, 0],
+        [26, -4, 24, 68, 8.8, 12, 0],
+        [26, -4, 8, 70, 8.8, 12, 0],
+        [26, -4, -8, 70, 8.8, 12, 0],
+        [26, -4, -22, 68, 8.8, 10, 0],
+        // Framing pillars flanking the elevated Sunburst Cleft (z = -44) — exact non-rotated bounds keep z = -47..-41 100% clear!
+        [25, -4, -33.2, 70, 8.5, 5.4, 0],
+        [25, -4, -54.8, 70, 8.5, 5.6, 0],
+        // Massive solid stone bridge / ridge ABOVE the elevated Sunburst Cleft (y = 40.4 -> 70)
+        [25, 40.4, -44.0, 70, 9.2, 11.0, 0],
+        // Secondary outer East buttress keeping the South-East skyline completely sealed
+        [34, -8, 42, 56, 9.5, 14, 0],
+        [34, -8, 14, 60, 9.5, 14, 0],
+        [34, -8, -13, 60, 9.5, 12, 0],
+      ];
+
+      for (const spec of eastRidgeSpecs) {
+        const [x, by, z, ty, rx, rz, forcedRot] = spec;
+        const rot = forcedRot !== undefined ? forcedRot : this.rand() * Math.PI;
+        const nearCleft = z < -28 && z > -60;
+        this._addSculptedCliff(x, by, z, ty, rx, rz, rot, by < 0 && !nearCleft);
+      }
+
+      // 2. WEST GROTTO CLIFF WALLS (rotY = 0 keeps inner East face cleanly at x <= -16.8!)
+      const westSpecs = [
+        [-26, -4, 72, 34, 9.0, 12],
+        [-26, -4, 55, 38, 9.0, 12],
+        [-26, -4, 38, 42, 9.0, 12],
+        [-26, -4, 21, 44, 9.0, 11],
+        [-26, -4, 6, 40, 8.5, 10], // Waterfall cliff!
+        [-27, -4, -10, 44, 9.0, 12],
+        [-28, -4, -26, 48, 9.0, 12],
+        [-26, -4, -42, 50, 9.0, 12],
+      ];
+      for (const [x, by, z, ty, rx, rz] of westSpecs) {
+        this._addSculptedCliff(x, by, z, ty, rx, rz, 0, true);
+      }
+
+      // 3. NORTH GROTTO RIM WALL (z = -56..-64, enclosing the top of Level 2)
+      const northSpecs = [
+        [-14, -6, -57, 48, 11, 9],
+        [-1, -6, -58, 52, 11, 9],
+        [12, -6, -57, 54, 10, 9],
+      ];
+      for (const [x, by, z, ty, rx, rz] of northSpecs) {
+        this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, true);
+      }
+
+      // 4. SOUTH HOLLOW RIM behind Base Camp (z = 78..86)
+      const southSpecs = [
+        [-14, -4, 80, 28, 11, 9],
+        [0, -4, 83, 26, 12, 9],
+        [14, -4, 80, 30, 11, 9],
+      ];
+      for (const [x, by, z, ty, rx, rz] of southSpecs) {
+        this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, false);
+      }
+
+      // 5. Sheer Cliff Support Skirt directly beneath Cloudbreak Overlook (x = 34..54, z = -44)
+      // Top sits cleanly at y = 32.2 (1.5m BELOW the 33.7m Overlook grass deck) so there is ZERO Z-fighting!
+      const overlookPillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(10.2, 4.8, 46, 9),
+        this.matCliffRock
+      );
+      overlookPillar.scale.set(1.05, 1, 0.85);
+      overlookPillar.position.set(43.5, 9.2, -44.0);
+      overlookPillar.castShadow = true;
+      overlookPillar.receiveShadow = true;
+      this.scene.add(overlookPillar);
+    }
+
+    _buildGrottoWaterfall() {
+      // Sparkling stylized waterfall plunging down the West cliff at (-18.5, -1.2..24, 6)
+      const wfGroup = new THREE.Group();
+      wfGroup.position.set(-18.2, 11.5, 6.0);
+      wfGroup.rotation.y = Math.PI / 2;
+
+      const waterMain = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.4, 26),
+        new THREE.MeshBasicMaterial({
+          color: 0x62d9e8,
+          transparent: true,
+          opacity: 0.84,
+          side: THREE.DoubleSide,
+        })
+      );
+      wfGroup.add(waterMain);
+
+      // Animated white foam ribbons cascading downward
+      const foamMat = new THREE.MeshBasicMaterial({
+        color: 0xf4fdff,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+      });
+      for (let i = 0; i < 8; i++) {
+        const strip = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.45 + this.rand() * 0.55, 3.2 + this.rand() * 2.5),
+          foamMat
+        );
+        strip.position.set((this.rand() - 0.5) * 3.4, (this.rand() - 0.5) * 22, 0.08);
+        wfGroup.add(strip);
+        this.waterfallStrips.push({ mesh: strip, speed: 6.5 + this.rand() * 3.0 });
+      }
+      this.scene.add(wfGroup);
+
+      // Billowing splash mist clouds at the base of the waterfall
+      const mistMat = new THREE.MeshBasicMaterial({
+        color: 0xf5feff,
+        transparent: true,
+        opacity: 0.62,
+      });
+      for (let i = 0; i < 7; i++) {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1 + this.rand() * 0.7, 1), mistMat);
+        const basePos = new THREE.Vector3(-17.4 + (this.rand() - 0.5) * 1.6, -0.5, 6.0 + (this.rand() - 0.5) * 3.6);
+        puff.position.copy(basePos);
+        this.scene.add(puff);
+        this.waterfallMist.push({ mesh: puff, basePos, phase: i * 1.1 });
       }
     }
 
-    _createPineTree(scale = 1, tall = false) {
+    // Stylized Broadleaf Tree (Ref 6 style: rounded layered canopy puffs + warm bark trunk)
+    createBroadleafTree(scale = 1, blossom = false) {
       const group = new THREE.Group();
-      const trunkH = tall ? 2.2 : 1.4;
-      const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.24, trunkH, 6),
-        new THREE.MeshStandardMaterial({ color: 0x452d1d, roughness: 0.94 })
-      );
-      trunk.position.y = trunkH / 2;
+
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 2.8, 7), this.matBark);
+      trunk.position.y = 1.4;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      group.add(trunk);
+
+      const canopyMats = blossom
+        ? [this.matBlossom, this.matBlossomSoft]
+        : [this.matFoliageA, this.matFoliageB, this.matFoliageC];
+
+      const puffs = [
+        [0, 3.55, 0, 1.55, 1.05],
+        [-0.95, 3.05, 0.45, 1.12, 0.82],
+        [0.95, 3.1, -0.35, 1.18, 0.84],
+        [0.15, 3.05, -0.92, 1.05, 0.78],
+        [-0.25, 3.15, 0.92, 1.02, 0.76],
+        [0.1, 4.3, 0.05, 1.02, 0.78],
+      ];
+      for (let i = 0; i < puffs.length; i++) {
+        const [px, py, pz, r, sy] = puffs[i];
+        const m = canopyMats[i % canopyMats.length];
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), m);
+        puff.position.set(px, py, pz);
+        puff.scale.set(1.08, sy, 1.05);
+        puff.castShadow = true;
+        puff.receiveShadow = true;
+        group.add(puff);
+      }
+
+      group.scale.setScalar(scale);
+      return group;
+    }
+
+    // Stylized Multi-Tiered Alpine Pine
+    createPineTree(scale = 1) {
+      const group = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.25, 1.8, 6), this.matBark);
+      trunk.position.y = 0.9;
       trunk.castShadow = true;
       group.add(trunk);
 
-      // Deep, rich evergreen pine colors
-      const palette = [0x1a3824, 0x204228, 0x16301f, 0x274c2c];
-      const mat = new THREE.MeshStandardMaterial({
-        color: palette[Math.floor(this.rand() * palette.length)],
-        roughness: 0.92,
-        flatShading: true,
-      });
-
-      const tiers = tall
-        ? [
-            { y: 2.4, r: 1.15, h: 2.1 },
-            { y: 3.7, r: 0.92, h: 1.85 },
-            { y: 4.9, r: 0.68, h: 1.6 },
-            { y: 5.9, r: 0.42, h: 1.3 },
-          ]
-        : [
-            { y: 1.8, r: 1.32, h: 1.8 },
-            { y: 2.9, r: 1.0, h: 1.6 },
-            { y: 3.85, r: 0.66, h: 1.3 },
-          ];
+      const mat = this.rand() > 0.5 ? this.matPineA : this.matPineB;
+      const tiers = [
+        { y: 2.2, r: 1.38, h: 2.0 },
+        { y: 3.45, r: 1.06, h: 1.8 },
+        { y: 4.55, r: 0.72, h: 1.5 },
+        { y: 5.45, r: 0.4, h: 1.15 },
+      ];
       for (const t of tiers) {
         const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 7), mat);
         cone.position.y = t.y;
@@ -425,159 +611,520 @@
         cone.receiveShadow = true;
         group.add(cone);
       }
-
       group.scale.setScalar(scale);
       return group;
     }
 
-    _createBoulderCluster(scale = 1) {
+    // Oversized stylized wildflower cluster (Ref 6!)
+    createFlowerCluster(colorHex = 0xef6c84, scale = 1) {
       const group = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({ color: 0x615d56, roughness: 0.92, flatShading: true });
-      const mossMat = new THREE.MeshStandardMaterial({ color: 0x2a4a2b, roughness: 0.94, flatShading: true });
+      const matPetal = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.72 });
+      const matCenter = new THREE.MeshStandardMaterial({ color: 0xf7cf52, roughness: 0.65 });
+      const matStem = new THREE.MeshStandardMaterial({ color: 0x3b8c42, roughness: 0.85 });
 
-      const count = 2 + Math.floor(this.rand() * 3);
+      const count = 3;
       for (let i = 0; i < count; i++) {
-        const r = (0.45 + this.rand() * 0.78) * scale;
-        const b = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(r, 0),
-          i === 0 ? mat : this.rand() > 0.45 ? mat : mossMat
-        );
-        b.scale.set(1.15 + this.rand() * 0.4, 0.65 + this.rand() * 0.4, 0.9 + this.rand() * 0.4);
-        b.position.set((this.rand() - 0.5) * 1.45 * scale, r * 0.4, (this.rand() - 0.5) * 1.45 * scale);
-        b.rotation.set(this.rand() * 2, this.rand() * 3, this.rand() * 2);
-        b.castShadow = true;
-        b.receiveShadow = true;
-        group.add(b);
+        const fg = new THREE.Group();
+        const h = 0.35 + i * 0.14;
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, h, 5), matStem);
+        stem.position.y = h / 2;
+        fg.add(stem);
+
+        const head = new THREE.Group();
+        head.position.y = h;
+        head.rotation.x = 0.22;
+        const center = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), matCenter);
+        head.add(center);
+        for (let p = 0; p < 5; p++) {
+          const a = (p / 5) * Math.PI * 2;
+          const petal = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 5), matPetal);
+          petal.scale.set(1.1, 0.35, 0.8);
+          petal.position.set(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12);
+          head.add(petal);
+        }
+        fg.add(head);
+        fg.position.set((i - 1) * 0.28, 0, (i % 2 === 0 ? 0.14 : -0.14));
+        fg.rotation.z = (i - 1) * 0.14;
+        group.add(fg);
       }
+      group.scale.setScalar(scale);
       return group;
     }
 
-    _buildDenseForestAndRocks() {
-      // 1. Dense evergreen pine forest lining the entire canyon corridor & cliff rims!
-      for (let i = 0; i < 230; i++) {
-        let x, z;
-        if (i < 155) {
-          // Dense canyon forest framing the approach (z = 26 to 112)
-          z = 26 + this.rand() * 86;
-          const side = this.rand() > 0.5 ? 1 : -1;
-          x = side * (6.2 + this.rand() * 32);
-        } else {
-          // Outer forest encircling the mountain base
-          const angle = this.rand() * Math.PI * 2;
-          const dist = 29 + this.rand() * 72;
-          x = Math.cos(angle) * dist;
-          z = Math.sin(angle) * dist;
-        }
+    _buildGrottoPerimeterFoliage() {
+      // 1. Lush Broadleaf Trees ringing Base Camp & the Grotto walls (high surrounding density, clean center!)
+      const treeRingSpots = [
+        // Surrounding Base Camp meadow perimeter (cleanly outside radius 11m!)
+        [-13.5, 66, 1.35], [-15.0, 58, 1.25], [-13.8, 50, 1.15],
+        [13.5, 66, 1.3], [14.8, 57, 1.2], [13.2, 49, 1.15],
+        [-8.5, 72, 1.4], [0.5, 74, 1.45], [9.5, 71, 1.35],
+        // Grotto brook flanks (leaving the platform trail crisp & unobstructed!)
+        [-12.5, 42, 1.2], [-14.2, 33, 1.35], [-14.8, 24, 1.25],
+        [12.5, 38, 1.3], [13.8, 28, 1.4], [14.2, 18, 1.25],
+        [13.5, 7, 1.35], [13.8, -4, 1.4],
+        // Ravine floor trees rising beneath Level 2
+        [-17.5, -18, 1.35], [12.5, -18, 1.45], [11.0, -32, 1.3],
+      ];
 
-        // Keep Base Camp clearing & main platform trail corridor clear
-        if (Math.hypot(x, z - 92) < 7.2) continue;
-        if (z > 24 && z < 96 && Math.abs(x) < 5.8) continue;
-
-        const y = this.getValleyHeight(x, z);
-        if (y < -0.5) continue;
-
-        const tree = this._createPineTree(0.85 + this.rand() * 1.15, this.rand() > 0.4);
-        tree.position.set(x, y - 0.18, z);
+      for (const [tx, tz, sc] of treeRingSpots) {
+        const y = this.getGrottoGroundHeight(tx, tz);
+        if (y === null || y < -3.2) continue;
+        const tree = this.createBroadleafTree(sc, false);
+        tree.position.set(tx, y - 0.15, tz);
         tree.rotation.y = this.rand() * Math.PI * 2;
         this.scene.add(tree);
+        // Solid trunk collider
+        this.wallColliders.push({
+          type: 'cylinder',
+          cx: tx,
+          cz: tz,
+          radius: 0.42 * sc,
+          minY: y - 1.0,
+          maxY: y + 4.5 * sc,
+        });
       }
 
-      // 2. Dense mossy boulder clusters & rock formations along the canyon floor & walls
-      for (let i = 0; i < 72; i++) {
-        let x, z;
-        if (i < 48) {
-          z = 28 + this.rand() * 74;
-          const side = this.rand() > 0.5 ? 1 : -1;
-          x = side * (5.4 + this.rand() * 16);
-        } else {
-          const angle = this.rand() * Math.PI * 2;
-          const dist = 28 + this.rand() * 58;
-          x = Math.cos(angle) * dist;
-          z = Math.sin(angle) * dist;
-        }
-        if (Math.hypot(x, z - 92) < 6.4) continue;
+      // 2. Perimeter Boulders & Ferns framing the brook & cliffs
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x545e6b, roughness: 0.9, flatShading: true });
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0x24782e, roughness: 0.88, flatShading: true });
 
-        const y = this.getValleyHeight(x, z);
-        if (y < -0.6) continue;
-
-        const cluster = this._createBoulderCluster(0.75 + this.rand() * 1.45);
-        cluster.position.set(x, y - 0.1, z);
-        this.scene.add(cluster);
-
-        if (i < 6) {
-          this.spawnBird(new THREE.Vector3(x, y + 1.05, z));
-        }
-      }
-
-      // 3. Dense dark forest undergrowth: ferns, shrubs & fallen mossy logs
-      const shrubPalette = [0x1d3b22, 0x264a28, 0x2f532c];
-      for (let i = 0; i < 85; i++) {
-        const z = 30 + this.rand() * 70;
+      for (let i = 0; i < 42; i++) {
+        const z = -42 + this.rand() * 110;
         const side = this.rand() > 0.5 ? 1 : -1;
-        const x = side * (4.8 + this.rand() * 15);
-        if (Math.hypot(x, z - 92) < 5.8) continue;
-        const y = this.getValleyHeight(x, z);
-        if (y < -0.5) continue;
+        const x = side * (11.5 + this.rand() * 7.0);
+        if (Math.hypot(x, z - 58) < 10.5) continue; // Keep Base Camp clean
+        const y = this.getGrottoGroundHeight(x, z);
+        if (y === null || y < -2.4) continue;
 
-        const bush = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.48 + this.rand() * 0.42, 0),
-          new THREE.MeshStandardMaterial({
-            color: shrubPalette[Math.floor(this.rand() * shrubPalette.length)],
-            roughness: 0.94,
-            flatShading: true,
-          })
-        );
-        bush.scale.set(1.25, 0.72, 1.15);
-        bush.position.set(x, y + 0.2, z);
-        bush.castShadow = true;
-        this.scene.add(bush);
+        const r = 0.65 + this.rand() * 1.1;
+        const isBush = i % 3 === 0;
+        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), isBush ? bushMat : rockMat);
+        b.scale.set(1.2, 0.72, 1.05);
+        b.position.set(x, y + r * 0.32, z);
+        b.rotation.set(this.rand(), this.rand() * 3, this.rand());
+        b.castShadow = true;
+        b.receiveShadow = true;
+        this.scene.add(b);
+        if (!isBush) {
+          this.wallColliders.push({
+            type: 'cylinder',
+            cx: x,
+            cz: z,
+            radius: r * 1.05,
+            minY: y - 0.5,
+            maxY: y + r * 1.1,
+          });
+        }
       }
 
-      // Fallen mossy logs along the forest floor
-      const logMat = new THREE.MeshStandardMaterial({ color: 0x4c3423, roughness: 0.95 });
-      for (let i = 0; i < 12; i++) {
-        const z = 34 + i * 5.2;
-        const side = i % 2 === 0 ? -1 : 1;
-        const x = side * (6.8 + this.rand() * 5.5);
-        const y = this.getValleyHeight(x, z);
-        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 3.2, 6), logMat);
-        log.rotation.z = Math.PI / 2;
-        log.rotation.y = this.rand() * Math.PI;
-        log.position.set(x, y + 0.18, z);
-        log.castShadow = true;
-        this.scene.add(log);
-      }
-
-      // Wildflower accents tucked into the dark moss
-      const flowerColors = [0xf2c85b, 0xfff3de, 0xd47d9e, 0x82b0e0];
-      const stemGeo = new THREE.SphereGeometry(0.13, 5, 5);
-      for (let i = 0; i < 75; i++) {
-        const z = 38 + this.rand() * 60;
-        const x = (this.rand() - 0.5) * 20;
-        const y = this.getValleyHeight(x, z);
-        if (y < -0.4 || y > 3.5) continue;
-        const f = new THREE.Mesh(
-          stemGeo,
-          new THREE.MeshStandardMaterial({
-            color: flowerColors[Math.floor(this.rand() * flowerColors.length)],
-            roughness: 0.8,
-          })
-        );
-        f.position.set(x, y + 0.1, z);
-        this.scene.add(f);
+      // Cattails / reeds along the brook banks (Ref 5!)
+      const reedMat = new THREE.MeshStandardMaterial({ color: 0x458c3e, roughness: 0.85 });
+      const tipMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.9 });
+      const reedCoords = [
+        [-6.5, 36], [5.8, 34], [-7.2, 26], [7.8, 25], [-10.8, 17], [-13.5, 11],
+      ];
+      for (const [rx, rz] of reedCoords) {
+        const ry = this.getGrottoGroundHeight(rx, rz);
+        if (ry === null) continue;
+        for (let k = 0; k < 4; k++) {
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.4, 5), reedMat);
+          stem.position.set(rx + (this.rand() - 0.5) * 0.9, ry + 0.6, rz + (this.rand() - 0.5) * 0.9);
+          stem.rotation.z = (this.rand() - 0.5) * 0.25;
+          const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.34, 6), tipMat);
+          tip.position.y = 0.52;
+          stem.add(tip);
+          this.scene.add(stem);
+        }
       }
     }
 
-    // Wildlife: Perched alpine songbird that chirps and flies away when Ada approaches
+    _buildFloatingMotes() {
+      // Soft golden sunlit pollen motes drifting lazily through the Grotto air
+      const geo = new THREE.OctahedronGeometry(0.08, 0);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfff3c4,
+        transparent: true,
+        opacity: 0.72,
+      });
+      for (let i = 0; i < 45; i++) {
+        const m = new THREE.Mesh(geo, mat);
+        const origin = new THREE.Vector3(
+          (this.rand() - 0.5) * 32,
+          1.5 + this.rand() * 24,
+          -42 + this.rand() * 105
+        );
+        m.position.copy(origin);
+        this.scene.add(m);
+        this.motes.push({ mesh: m, origin, phase: this.rand() * Math.PI * 2, speed: 0.4 + this.rand() * 0.6 });
+      }
+    }
+
+    // =========================================================================
+    // THE REVEAL VISTA (East of x = +32) — Cloud Sea + Colossal Mount Quiet!
+    // =========================================================================
+
+    _buildCloudSea() {
+      const cloudMatBright = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.95,
+        flatShading: true,
+      });
+      const cloudMatSoft = new THREE.MeshStandardMaterial({
+        color: 0xe6f1fa,
+        roughness: 0.95,
+        flatShading: true,
+      });
+
+      // Lower billowing sea of stylized clouds filling the chasm below Cloudbreak Overlook (Refs 1-4!)
+      for (let i = 0; i < 48; i++) {
+        const group = new THREE.Group();
+        const puffs = 3 + Math.floor(this.rand() * 3);
+        const mat = i % 2 === 0 ? cloudMatBright : cloudMatSoft;
+        for (let p = 0; p < puffs; p++) {
+          const r = 6.5 + this.rand() * 9.5;
+          const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), mat);
+          puff.position.set(
+            (p - puffs / 2) * 8.5,
+            (this.rand() - 0.5) * 3.2,
+            (this.rand() - 0.5) * 7.0
+          );
+          puff.scale.set(1.45, 0.52, 1.15);
+          group.add(puff);
+        }
+        const cx = 48 + this.rand() * 260;
+        const cz = -190 + this.rand() * 280;
+        const cy = -14 + this.rand() * 18;
+        group.position.set(cx, cy, cz);
+        this.scene.add(group);
+        this.clouds.push({
+          mesh: group,
+          baseZ: cz,
+          speed: 0.6 + this.rand() * 1.1,
+          phase: this.rand() * Math.PI * 2,
+          isHigh: false,
+        });
+      }
+
+      // High sculpted alpine clouds drifting past the Mountain's shoulders (Refs 2-4!)
+      for (let i = 0; i < 16; i++) {
+        const group = new THREE.Group();
+        const puffs = 3 + Math.floor(this.rand() * 2);
+        for (let p = 0; p < puffs; p++) {
+          const r = 5.5 + this.rand() * 6.5;
+          const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), cloudMatBright);
+          puff.position.set((p - puffs / 2) * 7.2, (this.rand() - 0.5) * 2.2, (this.rand() - 0.5) * 4.5);
+          puff.scale.set(1.5, 0.54, 1.0);
+          group.add(puff);
+        }
+        const cx = 95 + this.rand() * 220;
+        const cz = -170 + this.rand() * 230;
+        const cy = 85 + this.rand() * 105;
+        group.position.set(cx, cy, cz);
+        this.scene.add(group);
+        this.clouds.push({
+          mesh: group,
+          baseZ: cz,
+          speed: 1.0 + this.rand() * 1.2,
+          phase: this.rand() * Math.PI * 2,
+          isHigh: true,
+        });
+      }
+    }
+
+    // Colossal Mount Quiet at (x = 205, z = -46) rising to y = 212m,
+    // featuring a clearly readable, NATURAL ZIG-ZAGGING ascent route (NOT a simple spiral!)
+    _buildRevealMountain() {
+      const mx = 205;
+      const mz = -46;
+      const mGroup = new THREE.Group();
+      mGroup.position.set(mx, -22, mz);
+
+      // 1. Main Mountain Massif (sculpted angular alpine peak with dramatic vertical biome bands)
+      const height = 232;
+      const baseR = 92;
+      const geo = new THREE.CylinderGeometry(1.4, baseR, height, 34, 42, false);
+      geo.translate(0, height / 2, 0);
+
+      const pos = geo.attributes.position;
+      const colors = [];
+
+      const cFootGreen = new THREE.Color(0x318c34);
+      const cPineBelt = new THREE.Color(0x1b4d2e);
+      const cWarmGranite = new THREE.Color(0x635f59);
+      const cSlateWall = new THREE.Color(0x3e4d5e);
+      const cGlacierBlue = new THREE.Color(0x8cb8db);
+      const cSummitSnow = new THREE.Color(0xf5faff);
+
+      const getMountainR = (yLocal, ang) => {
+        const t = THREE.MathUtils.clamp(yLocal / height, 0, 1);
+        // Slightly concave graceful alpine silhouette (wide foothills, dramatic sweeping spire!)
+        const profile = Math.pow(1 - t, 1.08);
+        const ridge =
+          Math.sin(ang * 4 + 0.6) * 10.5 * (1 - t * 0.7) +
+          Math.cos(ang * 7 - yLocal * 0.03) * 5.2 * (1 - t * 0.6) +
+          Math.sin(ang * 11 + yLocal * 0.05) * 2.4 * (1 - t * 0.5);
+        return Math.max(1.2, baseR * profile + ridge);
+      };
+
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        const y = pos.getY(i);
+        let z = pos.getZ(i);
+        const r = Math.hypot(x, z);
+        const ang = Math.atan2(z, x);
+
+        if (r > 0.01) {
+          const targetR = getMountainR(y, ang);
+          const s = targetR / r;
+          x *= s;
+          z *= s;
+          pos.setXYZ(i, x, y, z);
+        }
+
+        const worldY = y - 22;
+        const snowLineNoise = Math.sin(ang * 5 + y * 0.08) * 11 + Math.cos(ang * 3) * 7;
+        const alt = worldY + snowLineNoise;
+
+        const col = new THREE.Color();
+        if (alt < 26) {
+          col.lerpColors(cFootGreen, cPineBelt, THREE.MathUtils.clamp((alt - 4) / 22, 0, 1));
+        } else if (alt < 74) {
+          col.lerpColors(cPineBelt, cWarmGranite, THREE.MathUtils.clamp((alt - 26) / 48, 0, 1));
+        } else if (alt < 118) {
+          col.lerpColors(cWarmGranite, cSlateWall, THREE.MathUtils.clamp((alt - 74) / 44, 0, 1));
+        } else if (alt < 142) {
+          col.lerpColors(cSlateWall, cGlacierBlue, THREE.MathUtils.clamp((alt - 118) / 24, 0, 1));
+        } else {
+          col.lerpColors(cGlacierBlue, cSummitSnow, THREE.MathUtils.clamp((alt - 142) / 22, 0, 1));
+        }
+        colors.push(col.r, col.g, col.b);
+      }
+
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const mountainMesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true })
+      );
+      mountainMesh.receiveShadow = true;
+      mGroup.add(mountainMesh);
+
+      // 2. Flanking Sub-Peaks / Buttresses for rich, natural alpine silhouette
+      const subPeaks = [
+        { x: -18, y: -18, z: -64, r: 44, h: 135, snow: true },
+        { x: 14, y: -18, z: 68, r: 48, h: 148, snow: true },
+        { x: -46, y: -16, z: 42, r: 34, h: 86, snow: false },
+        { x: -52, y: -16, z: -36, r: 30, h: 74, snow: false },
+      ];
+      for (const sp of subPeaks) {
+        const spGeo = new THREE.ConeGeometry(sp.r, sp.h, 8);
+        const spMat = new THREE.MeshStandardMaterial({
+          color: sp.snow ? 0x6b7a8c : 0x566c56,
+          roughness: 0.9,
+          flatShading: true,
+        });
+        const mesh = new THREE.Mesh(spGeo, spMat);
+        mesh.position.set(sp.x, sp.y + sp.h * 0.45, sp.z);
+        mesh.rotation.y = this.rand() * Math.PI;
+        mGroup.add(mesh);
+
+        if (sp.snow) {
+          const cap = new THREE.Mesh(
+            new THREE.ConeGeometry(sp.r * 0.42, sp.h * 0.42, 8),
+            new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.85, flatShading: true })
+          );
+          cap.position.set(sp.x, sp.y + sp.h * 0.74, sp.z);
+          cap.rotation.y = mesh.rotation.y;
+          mGroup.add(cap);
+        }
+      }
+
+      // 3. Sea-Stack Foothill Spires rising straight out of the Cloud Sea toward Mount Quiet's base
+      const approachIslands = [
+        { x: 68, y: 29.5, z: -42, r: 4.5, h: 52 },
+        { x: 84, y: 27.5, z: -34, r: 5.5, h: 54 },
+        { x: 102, y: 28.5, z: -39, r: 7.2, h: 58 },
+        { x: 120, y: 31.0, z: -48, r: 9.5, h: 62 },
+      ];
+      for (const isl of approachIslands) {
+        const ig = new THREE.Group();
+        ig.position.set(isl.x, isl.y, isl.z);
+        const rock = new THREE.Mesh(new THREE.CylinderGeometry(isl.r, isl.r * 0.42, isl.h, 7), this.matCliffRock);
+        rock.position.y = -isl.h / 2;
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(isl.r * 1.05, isl.r * 0.98, 0.9, 7), this.matGrassCap);
+        cap.position.y = -0.35;
+        ig.add(rock, cap);
+        // Tiny pink blossom landmark on each approach island so the eye follows Phase 2's entry!
+        const marker = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), this.matBlossom);
+        marker.position.set(0, 1.0, 0);
+        ig.add(marker);
+        this.scene.add(ig);
+      }
+
+      // 4. THE VISIBLE NATURAL ZIG-ZAGGING ASCENT ROUTE etched across the West face of Mount Quiet!
+      // Carefully follows the mountain's surface at each (y, angle) switching organically back and forth!
+      // Angles near Math.PI face directly West toward Cloudbreak Overlook!
+      const routeWaypoints = [
+        // Phase 2 Foothills -> First Cliff Switchback (moving North-Up)
+        { y: 28, ang: Math.PI - 0.12, camp: false },
+        { y: 38, ang: Math.PI + 0.28, camp: true, label: 'Camp A' },
+        // Switchback South-Up across sunlit granite terraces
+        { y: 52, ang: Math.PI + 0.04, camp: false },
+        { y: 64, ang: Math.PI - 0.34, camp: false },
+        { y: 76, ang: Math.PI - 0.46, camp: true, label: 'Camp B' },
+        // Dramatic wooden bridge traverse back North-Up!
+        { y: 92, ang: Math.PI - 0.06, camp: false, bridge: true },
+        { y: 106, ang: Math.PI + 0.38, camp: false },
+        { y: 120, ang: Math.PI + 0.44, camp: true, label: 'Camp C' },
+        // Phase 3 Upper Alpine Snow Switchbacks (hardest near summit!)
+        { y: 138, ang: Math.PI + 0.08, camp: false },
+        { y: 154, ang: Math.PI - 0.32, camp: false },
+        { y: 168, ang: Math.PI - 0.16, camp: true, label: 'High Camp' },
+        { y: 186, ang: Math.PI + 0.22, camp: false },
+        { y: 202, ang: Math.PI - 0.04, camp: false },
+        { y: 211, ang: Math.PI, camp: false, summit: true },
+      ];
+
+      const matPathLedge = new THREE.MeshStandardMaterial({ color: 0xe6d6b8, roughness: 0.85, flatShading: true });
+      const matBridgeWood = new THREE.MeshStandardMaterial({ color: 0xa66a3c, roughness: 0.85 });
+      const matBeaconFire = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+      const matFlagCoral = new THREE.MeshBasicMaterial({ color: 0xf25c6e, side: THREE.DoubleSide });
+      const matTrailLine = new THREE.MeshBasicMaterial({ color: 0xf28766, transparent: true, opacity: 0.82 });
+
+      const worldPts = routeWaypoints.map((wp) => {
+        const yLocal = wp.y + 22;
+        const r = wp.summit ? 0 : getMountainR(yLocal, wp.ang) + 2.6;
+        return {
+          ...wp,
+          localPos: new THREE.Vector3(Math.cos(wp.ang) * r, yLocal, Math.sin(wp.ang) * r),
+        };
+      });
+
+      // Build crisp stepping ledges, wooden bridges & subtle warm path connectors along the zig-zag route
+      for (let i = 0; i < worldPts.length - 1; i++) {
+        const a = worldPts[i].localPos;
+        const b = worldPts[i + 1].localPos;
+        const steps = 4;
+        for (let s = 0; s < steps; s++) {
+          const t = s / steps;
+          const p = a.clone().lerp(b, t);
+          // Re-project onto mountain hull so path hugs the craggy surface cleanly
+          const ang = Math.atan2(p.z, p.x);
+          const surfR = getMountainR(p.y, ang) + 2.2;
+          if (p.y < height - 10) {
+            p.x = Math.cos(ang) * surfR;
+            p.z = Math.sin(ang) * surfR;
+          }
+
+          const ledge = new THREE.Mesh(
+            new THREE.CylinderGeometry(2.6, 1.8, 1.3, 6),
+            worldPts[i].bridge ? matBridgeWood : matPathLedge
+          );
+          ledge.position.copy(p);
+          mGroup.add(ledge);
+        }
+
+        // Crisp slender warm trail segment connecting waypoints so the zig-zag route reads clearly from afar!
+        const dir = b.clone().sub(a);
+        const len = dir.length();
+        const mid = a.clone().add(b).multiplyScalar(0.5);
+        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, len, 5), matTrailLine);
+        seg.position.copy(mid);
+        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        mGroup.add(seg);
+      }
+
+      // Build glowing distant Campsite Beacons + fluttering banners + rising smoke wisps on the mountain!
+      for (const wp of worldPts) {
+        if (wp.camp) {
+          const shelf = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 3.2, 2.2, 7), matPathLedge);
+          shelf.position.copy(wp.localPos);
+          mGroup.add(shelf);
+
+          // Tiny glowing campfire beacon visible across the chasm
+          const fire = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), matBeaconFire);
+          fire.position.copy(wp.localPos).add(new THREE.Vector3(0, 1.9, 0));
+          mGroup.add(fire);
+
+          // Tall alpine expedition pennant flag
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 7.5, 5), this.matBark);
+          pole.position.copy(wp.localPos).add(new THREE.Vector3(-1.4, 4.5, 0));
+          mGroup.add(pole);
+
+          const flagGeo = new THREE.PlaneGeometry(4.4, 2.1);
+          flagGeo.translate(2.2, 0, 0);
+          const flag = new THREE.Mesh(flagGeo, matFlagCoral);
+          flag.position.copy(wp.localPos).add(new THREE.Vector3(-1.4, 7.2, 0));
+          mGroup.add(flag);
+          this.mountainFlags.push({ mesh: flag, phase: wp.y * 0.1 });
+
+          // Soft rising white smoke puffs
+          for (let s = 0; s < 3; s++) {
+            const puff = new THREE.Mesh(
+              new THREE.DodecahedronGeometry(1.1, 0),
+              new THREE.MeshBasicMaterial({ color: 0xfff8ed, transparent: true, opacity: 0.45 })
+            );
+            mGroup.add(puff);
+            this.mountainCampSmoke.push({
+              mesh: puff,
+              origin: wp.localPos.clone().add(new THREE.Vector3(0, 2.8, 0)),
+              offset: s / 3,
+            });
+          }
+        }
+
+        if (wp.summit) {
+          // Grand Summit Flag fluttering at the very peak of Mount Quiet!
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 13.0, 6), this.matBark);
+          pole.position.set(0, height + 4.5, 0);
+          mGroup.add(pole);
+
+          const flagGeo = new THREE.PlaneGeometry(8.5, 3.8);
+          flagGeo.translate(4.25, 0, 0);
+          const flag = new THREE.Mesh(flagGeo, matFlagCoral);
+          flag.position.set(0, height + 9.2, 0);
+          mGroup.add(flag);
+          this.mountainFlags.push({ mesh: flag, phase: 0 });
+        }
+      }
+
+      this.scene.add(mGroup);
+      this.mountainGroup = mGroup;
+      this.mountainSummitWorldPos = new THREE.Vector3(mx, 185, mz);
+    }
+
+    _buildDistantRanges() {
+      // Layered misty blue alpine peaks far along the Eastern & Northern horizon
+      const ranges = [
+        [295, -185, 62, 165],
+        [330, -110, 74, 195],
+        [340, 25, 70, 175],
+        [295, 115, 65, 155],
+        [210, 175, 58, 135],
+        [165, -210, 56, 145],
+      ];
+      for (const [rx, rz, rad, h] of ranges) {
+        const peak = new THREE.Mesh(
+          new THREE.ConeGeometry(rad, h, 7),
+          new THREE.MeshStandardMaterial({ color: 0x87a4bf, roughness: 0.95, flatShading: true })
+        );
+        peak.position.set(rx, h * 0.4 - 22, rz);
+        peak.rotation.y = this.rand() * Math.PI;
+        this.scene.add(peak);
+      }
+    }
+
+    // Wildlife: Perched stylized alpine songbird
     spawnBird(perchPos) {
       const group = new THREE.Group();
       group.position.copy(perchPos);
 
-      const bodyColors = [0x4c7ea8, 0xc86448, 0xd8a846, 0x5c8578];
+      const bodyColors = [0x4c8ec4, 0xe86c7a, 0xeba942, 0x4ca696];
       const bodyCol = bodyColors[this.birds.length % bodyColors.length];
-      const matBody = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.75 });
-      const matBelly = new THREE.MeshStandardMaterial({ color: 0xf4ece0, roughness: 0.8 });
-      const matBeak = new THREE.MeshStandardMaterial({ color: 0xe8a838, roughness: 0.5 });
+      const matBody = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.72 });
+      const matBelly = new THREE.MeshStandardMaterial({ color: 0xfaf4e8, roughness: 0.8 });
+      const matBeak = new THREE.MeshStandardMaterial({ color: 0xf0ad3c, roughness: 0.5 });
 
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 7), matBody);
       body.scale.set(0.88, 0.85, 1.3);
@@ -615,55 +1162,72 @@
         state: 'perched',
         vel: new THREE.Vector3(),
         flyTimer: 0,
-        chirpTimer: 1.5 + this.rand() * 5.0,
+        chirpTimer: 1.8 + this.rand() * 5.0,
         hopPhase: this.rand() * Math.PI * 2,
       });
     }
 
-    _buildClouds() {
-      const cloudMat = new THREE.MeshStandardMaterial({
-        color: 0xfffaf2,
-        roughness: 0.95,
-        transparent: true,
-        opacity: 0.86,
-        flatShading: true,
-      });
-
-      for (let i = 0; i < 18; i++) {
-        const group = new THREE.Group();
-        const puffs = 3 + Math.floor(this.rand() * 3);
-        for (let p = 0; p < puffs; p++) {
-          const r = 3.4 + this.rand() * 3.8;
-          const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), cloudMat);
-          mesh.position.set((p - puffs / 2) * 3.8, (this.rand() - 0.5) * 1.6, (this.rand() - 0.5) * 2.5);
-          mesh.scale.set(1.25, 0.58, 0.9);
-          group.add(mesh);
-        }
-        const orbitAngle = this.rand() * Math.PI * 2;
-        const orbitRadius = 56 + this.rand() * 82;
-        const y = 58 + this.rand() * 78;
-        group.position.set(Math.cos(orbitAngle) * orbitRadius, y, Math.sin(orbitAngle) * orbitRadius);
-        this.scene.add(group);
-        this.clouds.push({
-          mesh: group,
-          angle: orbitAngle,
-          radius: orbitRadius,
-          speed: 0.008 + this.rand() * 0.012,
-        });
+    update(dt, time, playerPos, sound, cameraUnderwater = false) {
+      // Smooth atmosphere transition: Underwater dive tint OR cozy Grotto mist -> crisp Alpine Reveal visibility!
+      const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 22, 37) : 0;
+      if (cameraUnderwater) {
+        this.currentFogColor.lerp(this.underwaterFogColor, Math.min(1, dt * 10));
+        this.scene.fog.color.copy(this.currentFogColor);
+        this.scene.fog.density += (0.045 - this.scene.fog.density) * Math.min(1, dt * 10);
+      } else {
+        const targetCol = this.grottoFogColor.clone().lerp(this.revealFogColor, revealBlend);
+        this.currentFogColor.lerp(targetCol, Math.min(1, dt * 8));
+        this.scene.fog.color.copy(this.currentFogColor);
+        const targetDensity = THREE.MathUtils.lerp(0.0017, 0.00095, revealBlend);
+        this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
       }
-    }
 
-    update(dt, time, playerPos, sound) {
+      // Gentle sway on underwater aquatic plants
+      for (const kp of this.underwaterPlants) {
+        kp.mesh.rotation.z = Math.sin(time * 1.9 + kp.phase) * 0.22;
+        kp.mesh.rotation.x = Math.cos(time * 1.4 + kp.phase) * 0.14;
+      }
+
+      // Gentle cloud drift
       for (const c of this.clouds) {
-        c.angle += c.speed * dt;
-        c.mesh.position.x = Math.cos(c.angle) * c.radius;
-        c.mesh.position.z = Math.sin(c.angle) * c.radius;
+        c.mesh.position.z = c.baseZ + Math.sin(time * 0.05 * c.speed + c.phase) * 14;
       }
 
-      if (this.summitFlag) {
-        this.summitFlag.rotation.y = Math.sin(time * 2.6) * 0.25;
+      // Fluttering mountain flags
+      for (const f of this.mountainFlags) {
+        f.mesh.rotation.y = Math.sin(time * 3.1 + f.phase) * 0.26;
       }
 
+      // Distant campsite smoke wisps rising gently
+      for (const s of this.mountainCampSmoke) {
+        const t = (time * 0.14 + s.offset) % 1;
+        s.mesh.position.set(
+          s.origin.x + Math.sin(time + s.offset * 5) * 0.8,
+          s.origin.y + t * 14,
+          s.origin.z + t * 3.0
+        );
+        s.mesh.scale.setScalar(0.8 + t * 1.6);
+        s.mesh.material.opacity = (1 - t) * 0.42;
+      }
+
+      // Waterfall cascade & mist animation
+      for (const st of this.waterfallStrips) {
+        st.mesh.position.y -= st.speed * dt;
+        if (st.mesh.position.y < -12) st.mesh.position.y = 12;
+      }
+      for (const m of this.waterfallMist) {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + m.phase);
+        m.mesh.position.y = m.basePos.y + pulse * 0.65;
+        m.mesh.scale.setScalar(0.85 + pulse * 0.38);
+      }
+
+      // Drifting sunlit motes
+      for (const m of this.motes) {
+        m.mesh.position.y = m.origin.y + Math.sin(time * m.speed + m.phase) * 0.7;
+        m.mesh.position.x = m.origin.x + Math.cos(time * m.speed * 0.7 + m.phase) * 0.5;
+      }
+
+      // Songbirds
       for (const b of this.birds) {
         if (b.state === 'perched') {
           const bob = Math.max(0, Math.sin(time * 3.2 + b.hopPhase)) * 0.04;
@@ -675,19 +1239,18 @@
             const dist = b.group.position.distanceTo(playerPos);
             b.chirpTimer -= dt;
             if (b.chirpTimer <= 0 && dist < 24) {
-              if (sound) sound.playBirdChirp(Math.max(0.02, 0.075 * (1 - dist / 26)));
+              if (sound) sound.playBirdChirp(Math.max(0.02, 0.068 * (1 - dist / 26)));
               b.chirpTimer = 4.5 + Math.random() * 6.5;
-              b.group.rotation.y += (Math.random() - 0.5) * 1.2;
+              b.group.rotation.y += (Math.random() - 0.5) * 1.1;
             }
-
-            if (dist < 4.3) {
+            if (dist < 4.0) {
               b.state = 'flying';
               b.flyTimer = 0;
               const away = b.group.position.clone().sub(playerPos);
               away.y = 0;
               if (away.lengthSq() < 0.01) away.set(1, 0, 0);
               away.normalize();
-              b.vel.set(away.x * 7.5 + (Math.random() - 0.5) * 2.5, 4.6, away.z * 7.5 + (Math.random() - 0.5) * 2.5);
+              b.vel.set(away.x * 7.2 + (Math.random() - 0.5) * 2.2, 4.8, away.z * 7.2 + (Math.random() - 0.5) * 2.2);
               b.group.rotation.y = Math.atan2(b.vel.x, b.vel.z);
               if (sound) sound.playBirdFlutter();
             }
@@ -699,21 +1262,19 @@
           const vz = b.vel.x * Math.sin(bankAngle) + b.vel.z * Math.cos(bankAngle);
           b.vel.x = vx;
           b.vel.z = vz;
-          b.vel.y = Math.min(6.2, b.vel.y + 0.6 * dt);
-
+          b.vel.y = Math.min(6.4, b.vel.y + 0.6 * dt);
           b.group.position.addScaledVector(b.vel, dt);
           b.group.rotation.y = Math.atan2(b.vel.x, b.vel.z);
-
           const flap = Math.sin(b.flyTimer * 26) * 0.9;
           b.wingL.rotation.z = flap;
           b.wingR.rotation.z = -flap;
 
-          if (b.flyTimer > 5.5) {
+          if (b.flyTimer > 5.0) {
             b.state = 'gone';
             b.group.visible = false;
           }
         } else if (b.state === 'gone' && playerPos) {
-          if (playerPos.distanceTo(b.perchPos) > 26) {
+          if (playerPos.distanceTo(b.perchPos) > 24) {
             b.state = 'perched';
             b.group.position.copy(b.perchPos);
             b.group.visible = true;
@@ -722,8 +1283,9 @@
         }
       }
 
+      // Keep shadow frustum centered neatly around Ada
       if (playerPos && this.sunLight) {
-        this.sunLight.position.set(playerPos.x + 55, playerPos.y + 75, playerPos.z - 45);
+        this.sunLight.position.set(playerPos.x + 48, playerPos.y + 78, playerPos.z + 24);
         this.sunLight.target.position.copy(playerPos);
         this.sunLight.target.updateMatrixWorld();
       }

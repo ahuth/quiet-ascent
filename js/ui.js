@@ -1,4 +1,4 @@
-// Minimal HUD, Climber's Note Modal, Grapple Reticle & Toasts
+// Minimal HUD, Field Notes, Interactive Trail Map & Reveal Overlays
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
@@ -8,11 +8,11 @@
       this.startBtn = document.getElementById('start-btn');
       this.hud = document.getElementById('hud');
       this.fadeOverlay = document.getElementById('fade-overlay');
+      this.cinemaTop = document.getElementById('cinema-top');
+      this.cinemaBottom = document.getElementById('cinema-bottom');
 
       this.campNameEl = document.getElementById('hud-camp-name');
-      this.altitudeEl = document.getElementById('hud-altitude');
-      this.altitudeFill = document.getElementById('altitude-fill');
-      this.equipmentRow = document.getElementById('hud-equipment');
+      this.progressSteps = Array.from(document.querySelectorAll('.progress-step'));
 
       this.gamepadBadge = document.getElementById('gamepad-badge');
       this.btnMute = document.getElementById('btn-mute');
@@ -22,8 +22,10 @@
       this.interactKey = document.getElementById('interact-key');
       this.interactText = document.getElementById('interact-text');
 
-      this.grappleReticle = document.getElementById('grapple-reticle');
-      this.reticleLabel = document.getElementById('reticle-label');
+      this.breathMeter = document.getElementById('breath-meter');
+      this.breathFill = document.getElementById('breath-fill');
+
+      this.revealBanner = document.getElementById('reveal-banner');
 
       this.saveToast = document.getElementById('save-toast');
       this.saveToastText = document.getElementById('save-toast-text');
@@ -37,12 +39,21 @@
       this.noteSignature = document.getElementById('note-signature');
       this.noteCloseBtn = document.getElementById('note-close-btn');
 
+      this.mapModal = document.getElementById('map-modal');
+      this.mapCloseBtn = document.getElementById('map-close-btn');
+
       this.helpModal = document.getElementById('help-modal');
       this.helpCloseBtn = document.getElementById('help-close-btn');
 
       this.toastTimer = null;
+      this.revealTimer = null;
       this.noteOpen = false;
+      this.mapOpen = false;
       this.helpOpen = false;
+    }
+
+    isModalOpen() {
+      return this.noteOpen || this.mapOpen || this.helpOpen;
     }
 
     hideTitleShowHud() {
@@ -65,14 +76,12 @@
       this.btnMute.textContent = muted ? '🔇' : '🔊';
     }
 
-    updateHud(altitudeMeters, campName, hasGrapple) {
-      const alt = Math.max(0, Math.round(altitudeMeters));
-      this.altitudeEl.textContent = `${alt} m`;
-      const pct = Math.min(100, Math.max(0, (altitudeMeters / 44) * 100));
-      this.altitudeFill.style.width = `${pct.toFixed(1)}%`;
+    updateHud(campName, activeCampId, highestCampId) {
       this.campNameEl.textContent = campName;
-      if (hasGrapple) {
-        this.equipmentRow.classList.remove('hidden');
+      for (const el of this.progressSteps) {
+        const id = parseInt(el.dataset.camp, 10);
+        el.classList.toggle('active', id === activeCampId);
+        el.classList.toggle('reached', id <= highestCampId);
       }
     }
 
@@ -86,24 +95,32 @@
       this.interactPrompt.classList.add('hidden');
     }
 
-    updateGrappleReticle(screenPos, inputMode) {
-      if (!screenPos) {
-        this.grappleReticle.classList.add('hidden');
-        return;
+    updateBreath(norm, visible) {
+      this.breathMeter.classList.toggle('hidden', !visible);
+      if (visible) {
+        const pct = Math.max(0, Math.min(100, norm * 100));
+        this.breathFill.style.width = `${pct.toFixed(1)}%`;
+        this.breathFill.classList.toggle('low', norm < 0.28);
       }
-      this.grappleReticle.classList.remove('hidden');
-      this.grappleReticle.style.left = `${screenPos.x}px`;
-      this.grappleReticle.style.top = `${screenPos.y}px`;
-      this.reticleLabel.textContent = inputMode === 'gamepad' ? 'RB · GRAPPLE' : 'E / CLICK · GRAPPLE';
     }
 
-    showToast(message, durationMs = 3400) {
+    showToast(message, durationMs = 3600) {
       this.saveToastText.textContent = message;
       this.saveToast.classList.remove('hidden');
       if (this.toastTimer) clearTimeout(this.toastTimer);
       this.toastTimer = setTimeout(() => {
         this.saveToast.classList.add('hidden');
       }, durationMs);
+    }
+
+    showRevealBanner(show) {
+      this.revealBanner.classList.toggle('hidden', !show);
+    }
+
+    setLetterbox(active) {
+      this.cinemaTop.classList.toggle('active', active);
+      this.cinemaBottom.classList.toggle('active', active);
+      this.hud.classList.toggle('cinematic', active);
     }
 
     openNote(noteData) {
@@ -115,9 +132,7 @@
       this.noteModal.classList.remove('hidden');
       this.noteModal.classList.add('visible');
       this.noteOpen = true;
-      if (document.pointerLockElement && document.exitPointerLock) {
-        document.exitPointerLock();
-      }
+      this._releasePointerLock();
     }
 
     closeNote() {
@@ -126,13 +141,24 @@
       this.noteOpen = false;
     }
 
+    openMap() {
+      this.mapModal.classList.remove('hidden');
+      this.mapModal.classList.add('visible');
+      this.mapOpen = true;
+      this._releasePointerLock();
+    }
+
+    closeMap() {
+      this.mapModal.classList.remove('visible');
+      this.mapModal.classList.add('hidden');
+      this.mapOpen = false;
+    }
+
     openHelp() {
       this.helpModal.classList.remove('hidden');
       this.helpModal.classList.add('visible');
       this.helpOpen = true;
-      if (document.pointerLockElement && document.exitPointerLock) {
-        document.exitPointerLock();
-      }
+      this._releasePointerLock();
     }
 
     closeHelp() {
@@ -141,12 +167,14 @@
       this.helpOpen = false;
     }
 
-    setFade(active) {
-      if (active) {
-        this.fadeOverlay.classList.add('active');
-      } else {
-        this.fadeOverlay.classList.remove('active');
+    _releasePointerLock() {
+      if (document.pointerLockElement && document.exitPointerLock) {
+        document.exitPointerLock();
       }
+    }
+
+    setFade(active) {
+      this.fadeOverlay.classList.toggle('active', active);
     }
   }
 

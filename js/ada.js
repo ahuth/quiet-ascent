@@ -1,236 +1,339 @@
-// Player Character: Ada — child-like mountaineer with dark curly hair, backpack, scarf & walking stick
+// Player Character: Ada — child-like climber with flowing dark wavy hair, explorer backpack & bedroll
+// Animations: Idle, Run, Crouch, Jump, Long Jump (with stylized white wind trail), and Ledge Clamber
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
   class AdaCharacter {
     constructor(scene) {
+      this.scene = scene;
       this.group = new THREE.Group();
       this.bodyPivot = new THREE.Group();
       this.group.add(this.bodyPivot);
 
       this.animTime = 0;
       this.squash = 1;
-      this.targetSquash = 1;
-      this.hasGrappleVisual = false;
+      this.crouchBlend = 0;
+      this.diveTilt = 0;
+
+      // Stylized white wind ribbon trail for Long Jumps
+      this.trailPoints = [];
+      this.maxTrailPoints = 18;
 
       this._buildModel();
       this._buildDropShadow(scene);
+      this._buildJumpTrail(scene);
       scene.add(this.group);
     }
 
-    _buildModel() {
-      const matSkin = new THREE.MeshStandardMaterial({ color: 0xf1c7a5, roughness: 0.72 });
-      const matHair = new THREE.MeshStandardMaterial({ color: 0x241711, roughness: 0.92 });
-      const matJacket = new THREE.MeshStandardMaterial({ color: 0x3b7d79, roughness: 0.78 });
-      const matScarf = new THREE.MeshStandardMaterial({ color: 0xe8994a, roughness: 0.8 });
-      const matPants = new THREE.MeshStandardMaterial({ color: 0x2e3540, roughness: 0.85 });
-      const matBoots = new THREE.MeshStandardMaterial({ color: 0x5c3a24, roughness: 0.82 });
-      const matPack = new THREE.MeshStandardMaterial({ color: 0xb8593c, roughness: 0.82 });
-      const matRoll = new THREE.MeshStandardMaterial({ color: 0xe6dac4, roughness: 0.85 });
-      const matWood = new THREE.MeshStandardMaterial({ color: 0x6f4a2d, roughness: 0.85 });
-      const matBrass = new THREE.MeshStandardMaterial({
-        color: 0xe2b659,
-        roughness: 0.32,
-        metalness: 0.7,
-      });
-      const matEye = new THREE.MeshStandardMaterial({ color: 0x1a1412, roughness: 0.2 });
-      const matCheek = new THREE.MeshStandardMaterial({ color: 0xe49484, roughness: 0.9 });
+    // Build a smooth tapered S-wave hair ribbon/strand along a 3D curve (no spheres!)
+    _createWavyStrandGeometry(points, baseRadiusX, baseRadiusZ, tubularSegs = 16, radialSegs = 7) {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const frames = curve.computeFrenetFrames(tubularSegs, false);
+      const positions = [];
+      const indices = [];
 
-      // Legs (child-like nimble proportions, total height ~1.28)
+      for (let i = 0; i <= tubularSegs; i++) {
+        const t = i / tubularSegs;
+        const p = curve.getPointAt(t);
+        const N = frames.normals[i];
+        const B = frames.binormals[i];
+
+        // Smooth organic taper: full near root/mid, gently narrowing to a soft wavy point at tip
+        const widthProfile = Math.sin(Math.pow(t, 0.55) * Math.PI * 0.88 + 0.16);
+        const tipTaper = 1 - Math.pow(t, 2.2) * 0.82;
+        const rx = Math.max(0.006, baseRadiusX * widthProfile * tipTaper);
+        const rz = Math.max(0.005, baseRadiusZ * widthProfile * tipTaper);
+
+        for (let j = 0; j <= radialSegs; j++) {
+          const theta = (j / radialSegs) * Math.PI * 2;
+          const cos = Math.cos(theta) * rx;
+          const sin = Math.sin(theta) * rz;
+          positions.push(
+            p.x + cos * N.x + sin * B.x,
+            p.y + cos * N.y + sin * B.y,
+            p.z + cos * N.z + sin * B.z
+          );
+        }
+      }
+
+      const ringStride = radialSegs + 1;
+      for (let i = 0; i < tubularSegs; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+          const a = i * ringStride + j;
+          const b = (i + 1) * ringStride + j;
+          const c = (i + 1) * ringStride + (j + 1);
+          const d = i * ringStride + (j + 1);
+          indices.push(a, b, d);
+          indices.push(b, c, d);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    _buildModel() {
+      const matSkin = new THREE.MeshStandardMaterial({ color: 0xf2bfa0, roughness: 0.72 });
+      const matHair = new THREE.MeshStandardMaterial({ color: 0x1e130f, roughness: 0.68 });
+      const matTunic = new THREE.MeshStandardMaterial({ color: 0xf2f4f0, roughness: 0.76 });
+      const matVest = new THREE.MeshStandardMaterial({ color: 0x226e6c, roughness: 0.78 });
+      const matScarf = new THREE.MeshStandardMaterial({ color: 0xe6495c, roughness: 0.72 });
+      const matPants = new THREE.MeshStandardMaterial({ color: 0x252b3d, roughness: 0.85 });
+      const matBoots = new THREE.MeshStandardMaterial({ color: 0x61381e, roughness: 0.8 });
+      const matPack = new THREE.MeshStandardMaterial({ color: 0xd1b37d, roughness: 0.82 });
+      const matPackStrap = new THREE.MeshStandardMaterial({ color: 0x6e4223, roughness: 0.85 });
+      const matBedroll = new THREE.MeshStandardMaterial({ color: 0xc9492c, roughness: 0.82 });
+      const matBrass = new THREE.MeshStandardMaterial({ color: 0xf2ba44, roughness: 0.28, metalness: 0.75 });
+      const matEye = new THREE.MeshStandardMaterial({ color: 0x16100e, roughness: 0.2 });
+      const matCheek = new THREE.MeshStandardMaterial({ color: 0xe68478, roughness: 0.88 });
+
+      // Legs (nimble child-like proportions, standing height ~1.30m)
       this.leftLeg = new THREE.Group();
-      this.leftLeg.position.set(-0.11, 0.36, 0);
-      const lThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.28, 8), matPants);
-      lThigh.position.y = -0.14;
-      lThigh.castShadow = true;
-      const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.17), matBoots);
-      lBoot.position.set(0, -0.31, 0.03);
+      this.leftLeg.position.set(-0.105, 0.37, 0);
+      const lLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.28, 8), matPants);
+      lLeg.position.y = -0.14;
+      lLeg.castShadow = true;
+      const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.1, 0.165), matBoots);
+      lBoot.position.set(0, -0.32, 0.03);
       lBoot.castShadow = true;
-      this.leftLeg.add(lThigh, lBoot);
+      this.leftLeg.add(lLeg, lBoot);
 
       this.rightLeg = new THREE.Group();
-      this.rightLeg.position.set(0.11, 0.36, 0);
-      const rThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.28, 8), matPants);
-      rThigh.position.y = -0.14;
-      rThigh.castShadow = true;
-      const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.17), matBoots);
-      rBoot.position.set(0, -0.31, 0.03);
+      this.rightLeg.position.set(0.105, 0.37, 0);
+      const rLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.28, 8), matPants);
+      rLeg.position.y = -0.14;
+      rLeg.castShadow = true;
+      const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.1, 0.165), matBoots);
+      rBoot.position.set(0, -0.32, 0.03);
       rBoot.castShadow = true;
-      this.rightLeg.add(rThigh, rBoot);
+      this.rightLeg.add(rLeg, rBoot);
 
       this.bodyPivot.add(this.leftLeg, this.rightLeg);
 
-      // Torso (cozy alpine jacket, slightly A-line)
+      // Torso: crisp light alpine tunic with rich teal climber's vest & coral scarf
       this.torso = new THREE.Group();
-      this.torso.position.y = 0.56;
-      const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, 0.42, 10), matJacket);
-      coat.castShadow = true;
-      coat.receiveShadow = true;
-      this.torso.add(coat);
+      this.torso.position.y = 0.57;
 
-      // Scarf collar + fluttering tail
-      const scarfRing = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.048, 8, 14), matScarf);
-      scarfRing.rotation.x = Math.PI / 2;
-      scarfRing.position.y = 0.2;
-      scarfRing.castShadow = true;
-      this.torso.add(scarfRing);
+      const tunic = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.22, 0.42, 10), matTunic);
+      tunic.castShadow = true;
+      tunic.receiveShadow = true;
+      this.torso.add(tunic);
+
+      const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.185, 0.26, 10), matVest);
+      vest.position.y = 0.05;
+      vest.castShadow = true;
+      this.torso.add(vest);
+
+      // Coral scarf collar + lively streaming tail
+      const scarfCollar = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.044, 8, 14), matScarf);
+      scarfCollar.rotation.x = Math.PI / 2;
+      scarfCollar.position.y = 0.205;
+      scarfCollar.castShadow = true;
+      this.torso.add(scarfCollar);
 
       this.scarfTail = new THREE.Group();
-      this.scarfTail.position.set(0.07, 0.18, -0.13);
-      const tailMesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24, 0.035), matScarf);
-      tailMesh.position.set(0, -0.11, -0.02);
-      tailMesh.rotation.x = 0.25;
+      this.scarfTail.position.set(0.08, 0.18, -0.13);
+      const tailMesh = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.26, 0.03), matScarf);
+      tailMesh.position.set(0, -0.12, -0.02);
+      tailMesh.rotation.x = 0.22;
       tailMesh.castShadow = true;
       this.scarfTail.add(tailMesh);
       this.torso.add(this.scarfTail);
 
-      // Hiking Backpack
+      // Explorer Backpack + Rolled Terracotta Bedroll + Brass Buckle (seated cleanly below Ada's curly-wavy hair!)
       const packGroup = new THREE.Group();
-      packGroup.position.set(0, 0.02, -0.2);
-      const packMain = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.16), matPack);
-      packMain.castShadow = true;
-      packGroup.add(packMain);
+      packGroup.position.set(0, -0.015, -0.22);
 
-      const packPocket = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.05), matPack);
-      packPocket.position.set(0, -0.06, -0.09);
-      packGroup.add(packPocket);
+      const packBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.17), matPack);
+      packBody.castShadow = true;
+      packGroup.add(packBody);
 
-      // Rolled sleeping pad on top of pack
-      const sleepRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 10), matRoll);
-      sleepRoll.rotation.z = Math.PI / 2;
-      sleepRoll.position.set(0, 0.18, 0);
-      sleepRoll.castShadow = true;
-      packGroup.add(sleepRoll);
+      const packFlap = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.085, 0.18), matPack);
+      packFlap.position.set(0, 0.105, -0.01);
+      packGroup.add(packFlap);
 
-      // Tiny brass charm/lantern on pack
-      const charm = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.065, 8), matBrass);
-      charm.position.set(-0.11, -0.13, -0.06);
-      packGroup.add(charm);
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.055, 0.03), matBrass);
+      buckle.position.set(0, 0.035, -0.095);
+      packGroup.add(buckle);
 
-      // Grapple hook gear (hidden until unlocked at Campsite 2)
-      this.grappleGear = new THREE.Group();
-      this.grappleGear.position.set(0.14, 0.06, -0.06);
-      const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.018, 6, 12), matRoll);
-      ropeCoil.rotation.y = Math.PI / 2;
-      const hookStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 6), matBrass);
-      hookStem.position.y = -0.07;
-      const hookClaw = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.01, 6, 10, Math.PI), matBrass);
-      hookClaw.position.y = -0.12;
-      hookClaw.rotation.z = Math.PI;
-      this.grappleGear.add(ropeCoil, hookStem, hookClaw);
-      this.grappleGear.visible = false;
-      packGroup.add(this.grappleGear);
+      const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.34, 10), matBedroll);
+      bedroll.rotation.z = Math.PI / 2;
+      bedroll.position.set(0, 0.195, 0.005);
+      bedroll.castShadow = true;
+      packGroup.add(bedroll);
+
+      for (const sx of [-0.1, 0.1]) {
+        const strap = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.013, 6, 12), matPackStrap);
+        strap.rotation.y = Math.PI / 2;
+        strap.position.set(sx, 0.195, 0.005);
+        packGroup.add(strap);
+      }
 
       this.torso.add(packGroup);
 
       // Arms
       this.leftArm = new THREE.Group();
       this.leftArm.position.set(-0.2, 0.15, 0);
-      const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.044, 0.27, 8), matJacket);
+      const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.26, 8), matTunic);
       lSleeve.position.y = -0.13;
       lSleeve.castShadow = true;
-      const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), matSkin);
+      const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), matSkin);
       lHand.position.y = -0.27;
       this.leftArm.add(lSleeve, lHand);
       this.torso.add(this.leftArm);
 
       this.rightArm = new THREE.Group();
       this.rightArm.position.set(0.2, 0.15, 0);
-      const rSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.044, 0.27, 8), matJacket);
+      const rSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.26, 8), matTunic);
       rSleeve.position.y = -0.13;
       rSleeve.castShadow = true;
-      const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), matSkin);
+      const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), matSkin);
       rHand.position.y = -0.27;
       this.rightArm.add(rSleeve, rHand);
-
-      // Walking stick in right hand!
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.014, 0.92, 7), matWood);
-      stick.position.set(0.03, -0.22, 0.14);
-      stick.rotation.x = 0.28;
-      stick.castShadow = true;
-      const stickWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 7), matScarf);
-      stickWrap.position.set(0.03, -0.24, 0.13);
-      stickWrap.rotation.x = 0.28;
-      this.rightArm.add(stick, stickWrap);
-
       this.torso.add(this.rightArm);
 
-      // Head (slightly larger child-like ratio, warm expressive look)
+      // Head
       this.headGroup = new THREE.Group();
       this.headGroup.position.y = 0.39;
 
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), matSkin);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.205, 16, 14), matSkin);
       head.castShadow = true;
       this.headGroup.add(head);
 
-      // Eyes & rosy cheeks (facing +Z local forward)
-      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), matEye);
-      lEye.position.set(-0.072, 0.02, 0.19);
-      const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), matEye);
-      rEye.position.set(0.072, 0.02, 0.19);
-      const lCheek = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), matCheek);
+      // Eyes & rosy cheeks (facing +Z local)
+      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), matEye);
+      lEye.position.set(-0.07, 0.015, 0.188);
+      const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), matEye);
+      rEye.position.set(0.07, 0.015, 0.188);
+      const lCheek = new THREE.Mesh(new THREE.SphereGeometry(0.027, 6, 6), matCheek);
       lCheek.scale.set(1.2, 0.7, 0.5);
-      lCheek.position.set(-0.11, -0.035, 0.175);
-      const rCheek = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), matCheek);
+      lCheek.position.set(-0.108, -0.036, 0.172);
+      const rCheek = new THREE.Mesh(new THREE.SphereGeometry(0.027, 6, 6), matCheek);
       rCheek.scale.set(1.2, 0.7, 0.5);
-      rCheek.position.set(0.11, -0.035, 0.175);
+      rCheek.position.set(0.108, -0.036, 0.172);
       this.headGroup.add(lEye, rEye, lCheek, rCheek);
 
-      // Dark, very wavy hair — soft flowing waves framing Ada's head and neck
+      // =====================================================================
+      // SCULPTED CURLY-WAVY DARK HAIR (Deep 3D spiral-wave ringlets, zero pack clipping!)
+      // =====================================================================
       this.hairGroup = new THREE.Group();
-      const matHairWave = new THREE.MeshStandardMaterial({ color: 0x261812, roughness: 0.88 });
 
-      // Smooth crown cap so the top of her head feels sleek and natural
-      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.222, 16, 12), matHairWave);
-      crown.position.set(0, 0.045, -0.025);
-      crown.scale.set(1.02, 0.96, 1.05);
+      // Sleek sculpted crown cap hugging the upper/back skull seamlessly
+      const crownGeo = new THREE.SphereGeometry(0.218, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62);
+      const crown = new THREE.Mesh(crownGeo, matHair);
+      crown.position.set(0, 0.028, -0.016);
+      crown.rotation.x = -0.2;
+      crown.scale.set(1.04, 1.02, 1.05);
       crown.castShadow = true;
       this.hairGroup.add(crown);
 
-      // Soft parted bangs sweeping gently across her forehead
-      const bangL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), matHairWave);
-      bangL.position.set(-0.08, 0.14, 0.12);
-      bangL.scale.set(1.25, 0.55, 0.78);
-      bangL.rotation.z = 0.28;
-      const bangR = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), matHairWave);
-      bangR.position.set(0.09, 0.145, 0.115);
-      bangR.scale.set(1.15, 0.52, 0.75);
-      bangR.rotation.z = -0.32;
-      this.hairGroup.add(bangL, bangR);
+      // Sweeping wavy-curly parted bangs framing her forehead
+      const bangLeftGeo = this._createWavyStrandGeometry(
+        [
+          new THREE.Vector3(0.02, 0.195, 0.06),
+          new THREE.Vector3(-0.05, 0.18, 0.165),
+          new THREE.Vector3(-0.135, 0.11, 0.185),
+          new THREE.Vector3(-0.175, 0.04, 0.145),
+          new THREE.Vector3(-0.215, -0.025, 0.12),
+        ],
+        0.044,
+        0.032,
+        18,
+        7
+      );
+      const bangLeft = new THREE.Mesh(bangLeftGeo, matHair);
+      bangLeft.castShadow = true;
+      this.hairGroup.add(bangLeft);
 
-      // Flowing wavy locks cascading down the sides and back (tapered sinuous strands)
-      const waveLockSpecs = [
-        // Side locks framing face
-        { x: -0.19, y: -0.01, z: 0.03, rx: 0.12, rz: 0.22, s: 1.0, len: 0.34 },
-        { x: 0.19, y: -0.01, z: 0.03, rx: 0.12, rz: -0.22, s: 1.0, len: 0.34 },
-        { x: -0.20, y: -0.03, z: -0.07, rx: 0.22, rz: 0.16, s: 1.05, len: 0.38 },
-        { x: 0.20, y: -0.03, z: -0.07, rx: 0.22, rz: -0.16, s: 1.05, len: 0.38 },
-        // Full wavy cascade down the back
-        { x: -0.13, y: -0.03, z: -0.17, rx: 0.30, rz: 0.08, s: 1.12, len: 0.42 },
-        { x: 0.13, y: -0.03, z: -0.17, rx: 0.30, rz: -0.08, s: 1.12, len: 0.42 },
-        { x: -0.05, y: -0.04, z: -0.20, rx: 0.34, rz: 0.03, s: 1.16, len: 0.44 },
-        { x: 0.05, y: -0.04, z: -0.20, rx: 0.34, rz: -0.03, s: 1.16, len: 0.44 },
+      const bangRightGeo = this._createWavyStrandGeometry(
+        [
+          new THREE.Vector3(0.01, 0.195, 0.06),
+          new THREE.Vector3(0.09, 0.18, 0.155),
+          new THREE.Vector3(0.165, 0.105, 0.17),
+          new THREE.Vector3(0.195, 0.035, 0.13),
+          new THREE.Vector3(0.225, -0.03, 0.095),
+        ],
+        0.042,
+        0.03,
+        18,
+        7
+      );
+      const bangRight = new THREE.Mesh(bangRightGeo, matHair);
+      bangRight.castShadow = true;
+      this.hairGroup.add(bangRight);
+
+      // Two-tiered bouncy curly-wavy locks:
+      // - Front/side locks hang slightly longer around her cheeks & scarf (clear of backpack)
+      // - Back locks form a lively, full curly-wavy bob ending cleanly ABOVE the bedroll (y >= 0.29 in torso space!)
+      this.wavyStrands = [];
+      const strandConfigs = [
+        // Lower tier — side face-framers (in front of pack, longer spiraled waves!)
+        { angle: -1.16, rootY: 0.12, len: 0.30, curlAmp: 0.046, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.065, spin: 1 },
+        { angle: 1.16, rootY: 0.12, len: 0.30, curlAmp: 0.046, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.065, spin: -1 },
+        { angle: -1.56, rootY: 0.12, len: 0.28, curlAmp: 0.052, turns: 2.2, rx: 0.058, rz: 0.04, flare: 0.075, spin: -1 },
+        { angle: 1.56, rootY: 0.12, len: 0.28, curlAmp: 0.052, turns: 2.2, rx: 0.058, rz: 0.04, flare: 0.075, spin: 1 },
+        // Lower tier — back curly-wavy bob (trimmed cleanly above bedroll!)
+        { angle: -1.98, rootY: 0.12, len: 0.23, curlAmp: 0.054, turns: 2.1, rx: 0.062, rz: 0.042, flare: 0.085, spin: 1 },
+        { angle: 1.98, rootY: 0.12, len: 0.23, curlAmp: 0.054, turns: 2.1, rx: 0.062, rz: 0.042, flare: 0.085, spin: -1 },
+        { angle: -2.40, rootY: 0.13, len: 0.22, curlAmp: 0.056, turns: 2.2, rx: 0.064, rz: 0.044, flare: 0.09, spin: -1 },
+        { angle: 2.40, rootY: 0.13, len: 0.22, curlAmp: 0.056, turns: 2.2, rx: 0.064, rz: 0.044, flare: 0.09, spin: 1 },
+        { angle: -2.78, rootY: 0.13, len: 0.21, curlAmp: 0.056, turns: 2.2, rx: 0.066, rz: 0.045, flare: 0.095, spin: 1 },
+        { angle: 2.78, rootY: 0.13, len: 0.21, curlAmp: 0.056, turns: 2.2, rx: 0.066, rz: 0.045, flare: 0.095, spin: -1 },
+        { angle: Math.PI, rootY: 0.13, len: 0.21, curlAmp: 0.058, turns: 2.25, rx: 0.068, rz: 0.046, flare: 0.095, spin: 1 },
+
+        // Upper layered volume tier — shorter bouncy ringlets cascading over the crown & back!
+        { angle: -1.42, rootY: 0.18, len: 0.21, curlAmp: 0.048, turns: 2.0, rx: 0.05, rz: 0.036, flare: 0.095, spin: 1 },
+        { angle: 1.42, rootY: 0.18, len: 0.21, curlAmp: 0.048, turns: 2.0, rx: 0.05, rz: 0.036, flare: 0.095, spin: -1 },
+        { angle: -2.18, rootY: 0.19, len: 0.20, curlAmp: 0.052, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.11, spin: -1 },
+        { angle: 2.18, rootY: 0.19, len: 0.20, curlAmp: 0.052, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.11, spin: 1 },
+        { angle: -2.68, rootY: 0.20, len: 0.19, curlAmp: 0.054, turns: 2.1, rx: 0.056, rz: 0.04, flare: 0.115, spin: 1 },
+        { angle: 2.68, rootY: 0.20, len: 0.19, curlAmp: 0.054, turns: 2.1, rx: 0.056, rz: 0.04, flare: 0.115, spin: -1 },
       ];
 
-      this.hairLocks = [];
-      for (let i = 0; i < waveLockSpecs.length; i++) {
-        const w = waveLockSpecs[i];
-        const lockGroup = new THREE.Group();
-        lockGroup.position.set(w.x, w.y + 0.06, w.z);
-        lockGroup.rotation.set(w.rx, 0, w.rz);
+      for (let i = 0; i < strandConfigs.length; i++) {
+        const cfg = strandConfigs[i];
+        const pivot = new THREE.Group();
+        const rootR = cfg.rootY > 0.15 ? 0.135 : 0.165;
+        const rootX = Math.sin(cfg.angle) * rootR;
+        const rootZ = Math.cos(cfg.angle) * rootR - 0.015;
+        pivot.position.set(rootX, cfg.rootY, rootZ);
 
-        // Build each lock from 3 gently offset S-curve wave segments
-        for (let seg = 0; seg < 3; seg++) {
-          const t = seg / 2;
-          const segMesh = new THREE.Mesh(new THREE.SphereGeometry(0.065 * w.s * (1 - t * 0.18), 10, 8), matHairWave);
-          const waveOffset = Math.sin(seg * 2.1 + i * 0.9) * 0.028;
-          segMesh.position.set(waveOffset, -seg * (w.len * 0.36), -Math.cos(seg * 1.8) * 0.018);
-          segMesh.scale.set(0.88, 1.55, 0.82);
-          segMesh.castShadow = true;
-          lockGroup.add(segMesh);
+        const outX = Math.sin(cfg.angle);
+        const outZ = Math.cos(cfg.angle);
+        const tanX = Math.cos(cfg.angle);
+        const tanZ = -Math.sin(cfg.angle);
+
+        const pts = [];
+        const segs = 12;
+        for (let s = 0; s <= segs; s++) {
+          const t = s / segs;
+          const env = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.9 + 0.15);
+          const theta = t * Math.PI * 2 * cfg.turns;
+
+          // True 3D spiral-wave helix + lively curled-out tip!
+          const radialBase = 0.05 * Math.sin(t * Math.PI * 0.65) + t * cfg.flare;
+          const spiralOut = Math.cos(theta) * cfg.curlAmp * 0.72 * env;
+          const spiralTan = Math.sin(theta) * cfg.curlAmp * cfg.spin * env;
+
+          // Slight upward ringlet curl at the very tip (keeps hair extra bouncy & away from the pack!)
+          const tipLift = t > 0.78 ? Math.pow((t - 0.78) / 0.22, 2) * 0.022 : 0;
+
+          const px = outX * (radialBase + spiralOut) + tanX * spiralTan;
+          const py = -t * cfg.len + tipLift;
+          const pz = outZ * (radialBase + spiralOut) + tanZ * spiralTan;
+          pts.push(new THREE.Vector3(px, py, pz));
         }
 
-        this.hairGroup.add(lockGroup);
-        this.hairLocks.push({ group: lockGroup, baseRx: w.rx, phase: i * 0.8 });
+        const strandGeo = this._createWavyStrandGeometry(pts, cfg.rx, cfg.rz, 22, 7);
+        const strandMesh = new THREE.Mesh(strandGeo, matHair);
+        strandMesh.castShadow = true;
+        pivot.add(strandMesh);
+
+        this.hairGroup.add(pivot);
+        this.wavyStrands.push({ pivot, angle: cfg.angle, phase: i * 0.65 });
       }
 
       this.headGroup.add(this.hairGroup);
@@ -239,99 +342,206 @@
     }
 
     _buildDropShadow(scene) {
-      // Soft dark shadow disc projected directly below Ada for crisp 3D platforming depth perception
-      const geo = new THREE.CircleGeometry(0.42, 20);
+      const geo = new THREE.CircleGeometry(0.44, 24);
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0x0b1016,
+        color: 0x091018,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.48,
         depthWrite: false,
       });
       this.dropShadow = new THREE.Mesh(geo, mat);
-      this.dropShadow.position.y = 0.03;
+      this.dropShadow.position.y = 0.04;
       scene.add(this.dropShadow);
     }
 
-    setHasGrapple(has) {
-      this.hasGrappleVisual = has;
-      if (this.grappleGear) {
-        this.grappleGear.visible = has;
-      }
+    _buildJumpTrail(scene) {
+      const positions = new Float32Array(this.maxTrailPoints * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.84,
+      });
+      this.trailLine = new THREE.Line(geo, mat);
+      this.trailLine.visible = false;
+      this.trailLine.frustumCulled = false;
+      scene.add(this.trailLine);
     }
 
     triggerSquash(amount) {
       this.squash = amount;
     }
 
-    getHandWorldPosition(outVec) {
-      this.group.updateMatrixWorld(true);
-      outVec.set(0.2, 0.72, 0.15);
-      return this.group.localToWorld(outVec);
+    updateTrail(dt, active, worldPos) {
+      if (active) {
+        this.trailPoints.unshift(new THREE.Vector3(worldPos.x, worldPos.y + 0.42, worldPos.z));
+        if (this.trailPoints.length > this.maxTrailPoints) {
+          this.trailPoints.pop();
+        }
+      } else if (this.trailPoints.length > 0) {
+        this.trailPoints.pop();
+      }
+
+      if (this.trailPoints.length >= 2) {
+        this.trailLine.visible = true;
+        const posAttr = this.trailLine.geometry.attributes.position;
+        for (let i = 0; i < this.maxTrailPoints; i++) {
+          const p = this.trailPoints[Math.min(i, this.trailPoints.length - 1)];
+          posAttr.setXYZ(i, p.x, p.y, p.z);
+        }
+        posAttr.needsUpdate = true;
+        this.trailLine.material.opacity = Math.min(0.84, (this.trailPoints.length / this.maxTrailPoints) * 0.9);
+      } else {
+        this.trailLine.visible = false;
+      }
     }
 
-    updateAnimation(dt, horizSpeed, vy, grounded, isGrappling) {
-      // Smooth squash & stretch back to 1
+    updateAnimation(dt, state) {
+      const { horizSpeed, vy, grounded, crouching, sliding, longJumping, clambering, swimming, diving } = state;
+
       this.squash += (1 - this.squash) * Math.min(1, dt * 14);
-      const invSqrt = 1 / Math.sqrt(Math.max(0.5, this.squash));
-      this.bodyPivot.scale.set(invSqrt, this.squash, invSqrt);
+      const invSqrt = 1 / Math.sqrt(Math.max(0.55, this.squash));
 
-      const speedNorm = Math.min(1, horizSpeed / 6.5);
+      const targetCrouch = crouching && grounded && !clambering && !swimming && !sliding ? 1 : 0;
+      this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 16);
 
-      if (isGrappling) {
-        // Exhilarating grapple swing pose!
-        this.animTime += dt * 6;
-        this.leftLeg.rotation.x = 0.45;
-        this.rightLeg.rotation.x = -0.25;
-        this.leftArm.rotation.x = -2.1;
-        this.rightArm.rotation.x = -2.4;
-        this.torso.rotation.x = 0.22;
-        this.torso.position.y = 0.56;
-        this.scarfTail.rotation.x = 0.9 + Math.sin(this.animTime * 2) * 0.2;
-      } else if (!grounded) {
-        // Airborne jump / fall pose
-        this.animTime += dt * 4;
-        const tuck = vy > 0 ? 0.55 : -0.25;
-        this.leftLeg.rotation.x = tuck;
-        this.rightLeg.rotation.x = -tuck * 0.7;
-        this.leftArm.rotation.x = vy > 0 ? -1.1 : -0.6;
-        this.rightArm.rotation.x = vy > 0 ? -0.9 : -0.4;
+      // Smooth forward horizontal tilt when underwater diving/swimming, or lean back during a Slide!
+      const targetDiveTilt = diving ? 1.12 : swimming && horizSpeed > 0.8 ? 0.34 : sliding ? -0.44 : 0;
+      this.diveTilt += (targetDiveTilt - this.diveTilt) * Math.min(1, dt * 11);
+      this.bodyPivot.rotation.x = this.diveTilt;
+
+      const crouchScaleY = sliding ? 0.78 : 1 - this.crouchBlend * 0.34;
+      const crouchScaleXZ = sliding ? 1.08 : 1 + this.crouchBlend * 0.14;
+      this.bodyPivot.scale.set(invSqrt * crouchScaleXZ, this.squash * crouchScaleY, invSqrt * crouchScaleXZ);
+
+      const speedNorm = Math.min(1, horizSpeed / 7.2);
+
+      if (sliding && grounded) {
+        // Athletic low forward slide! Lead foot out, trailing knee tucked, arms wide for balance
+        this.animTime += dt * 7;
+        this.torso.position.y = 0.34;
+        this.torso.rotation.x = -0.18;
+        this.leftLeg.rotation.x = -1.28;
+        this.rightLeg.rotation.x = 0.78;
+        this.leftArm.rotation.x = 0.35;
+        this.rightArm.rotation.x = -0.55;
+        this.leftArm.rotation.z = 0.48;
+        this.rightArm.rotation.z = -0.48;
+        this.scarfTail.rotation.x = 1.15 + Math.sin(this.animTime * 2) * 0.14;
+      } else if (diving) {
+        // Streamlined underwater breaststroke & flutter kick!
+        this.animTime += dt * (6.5 + speedNorm * 4.5);
+        const kick = Math.sin(this.animTime * 1.5) * 0.65;
+        const stroke = Math.sin(this.animTime) * 0.85;
+        this.leftLeg.rotation.x = kick;
+        this.rightLeg.rotation.x = -kick;
+        this.leftArm.rotation.x = -1.7 + stroke * 0.55;
+        this.rightArm.rotation.x = -1.7 + stroke * 0.55;
+        this.leftArm.rotation.z = 0.55 + Math.cos(this.animTime) * 0.55;
+        this.rightArm.rotation.z = -0.55 - Math.cos(this.animTime) * 0.55;
+        this.torso.position.y = 0.55;
         this.torso.rotation.x = 0.12;
-        this.torso.position.y = 0.56;
-        this.scarfTail.rotation.x = 0.75 + Math.sin(this.animTime * 2.5) * 0.15;
-        this.hairGroup.position.y = THREE.MathUtils.clamp(-vy * 0.004, -0.025, 0.035);
+        this.scarfTail.rotation.x = 1.1 + Math.sin(this.animTime) * 0.2;
+      } else if (swimming) {
+        // Cheerful buoyant surface swimming / treading water!
+        this.animTime += dt * (4.5 + speedNorm * 6.5);
+        const kick = Math.sin(this.animTime * 1.35) * (0.38 + speedNorm * 0.35);
+        const paddle = Math.sin(this.animTime) * (0.45 + speedNorm * 0.45);
+        this.leftLeg.rotation.x = kick;
+        this.rightLeg.rotation.x = -kick;
+        this.leftArm.rotation.x = -0.65 + paddle;
+        this.rightArm.rotation.x = -0.65 - paddle;
+        this.leftArm.rotation.z = 0.28 + Math.cos(this.animTime) * 0.22;
+        this.rightArm.rotation.z = -0.28 - Math.cos(this.animTime) * 0.22;
+        this.torso.position.y = 0.56 + Math.sin(this.animTime * 0.9) * 0.025;
+        this.torso.rotation.x = 0.14 * speedNorm;
+        this.scarfTail.rotation.x = 0.55 + Math.sin(this.animTime) * 0.16;
+      } else if (clambering) {
+        this.animTime += dt * 10;
+        this.leftArm.rotation.z *= 0.8;
+        this.rightArm.rotation.z *= 0.8;
+        this.torso.position.y = 0.54;
+        this.torso.rotation.x = 0.36;
+        this.leftArm.rotation.x = -2.1;
+        this.rightArm.rotation.x = -2.0;
+        this.leftLeg.rotation.x = 0.65;
+        this.rightLeg.rotation.x = -0.25;
+        this.scarfTail.rotation.x = 0.8;
+      } else if (longJumping && !grounded) {
+        this.animTime += dt * 7;
+        this.leftArm.rotation.z *= 0.8;
+        this.rightArm.rotation.z *= 0.8;
+        this.torso.position.y = 0.52;
+        this.torso.rotation.x = 0.62;
+        this.leftArm.rotation.x = -1.65;
+        this.rightArm.rotation.x = -1.45;
+        this.leftLeg.rotation.x = 0.95;
+        this.rightLeg.rotation.x = -0.65;
+        this.scarfTail.rotation.x = 1.25 + Math.sin(this.animTime * 2.5) * 0.18;
+      } else if (!grounded) {
+        this.animTime += dt * 4.5;
+        this.leftArm.rotation.z *= 0.8;
+        this.rightArm.rotation.z *= 0.8;
+        const tuck = vy > 0 ? 0.58 : -0.22;
+        this.leftLeg.rotation.x = tuck;
+        this.rightLeg.rotation.x = -tuck * 0.68;
+        this.leftArm.rotation.x = vy > 0 ? -1.15 : -0.62;
+        this.rightArm.rotation.x = vy > 0 ? -0.95 : -0.45;
+        this.torso.rotation.x = 0.12;
+        this.torso.position.y = 0.57;
+        this.scarfTail.rotation.x = 0.8 + Math.sin(this.animTime * 2.2) * 0.14;
+      } else if (this.crouchBlend > 0.35) {
+        this.animTime += dt * (4 + speedNorm * 8);
+        this.leftArm.rotation.z *= 0.8;
+        this.rightArm.rotation.z *= 0.8;
+        const waddle = Math.sin(this.animTime) * 0.45 * speedNorm;
+        this.torso.position.y = 0.44 + Math.abs(Math.cos(this.animTime)) * 0.02 * speedNorm;
+        this.torso.rotation.x = 0.32;
+        this.leftLeg.rotation.x = waddle + 0.35;
+        this.rightLeg.rotation.x = -waddle + 0.35;
+        this.leftArm.rotation.x = -waddle * 0.6 - 0.25;
+        this.rightArm.rotation.x = waddle * 0.6 - 0.25;
+        this.scarfTail.rotation.x = 0.42 + speedNorm * 0.3;
       } else if (speedNorm > 0.06) {
-        // Running / walking cycle
-        this.animTime += dt * (7.5 + speedNorm * 6.5);
-        const swing = Math.sin(this.animTime) * 0.72 * speedNorm;
+        this.animTime += dt * (8 + speedNorm * 6.8);
+        this.leftArm.rotation.z *= 0.8;
+        this.rightArm.rotation.z *= 0.8;
+        const swing = Math.sin(this.animTime) * 0.74 * speedNorm;
         this.leftLeg.rotation.x = swing;
         this.rightLeg.rotation.x = -swing;
-        this.leftArm.rotation.x = -swing * 0.85;
-        this.rightArm.rotation.x = swing * 0.65 - 0.15;
-        this.torso.position.y = 0.56 + Math.abs(Math.cos(this.animTime)) * 0.045 * speedNorm;
-        this.torso.rotation.x = 0.14 * speedNorm;
-        this.scarfTail.rotation.x = 0.35 + speedNorm * 0.55 + Math.sin(this.animTime * 1.5) * 0.14;
-        this.hairGroup.position.y = Math.abs(Math.sin(this.animTime)) * 0.022 * speedNorm;
+        this.leftArm.rotation.x = -swing * 0.88;
+        this.rightArm.rotation.x = swing * 0.88;
+        this.torso.position.y = 0.57 + Math.abs(Math.cos(this.animTime)) * 0.048 * speedNorm;
+        this.torso.rotation.x = 0.16 * speedNorm;
+        this.scarfTail.rotation.x = 0.38 + speedNorm * 0.58 + Math.sin(this.animTime * 1.5) * 0.14;
       } else {
-        // Cozy idle breathing
         this.animTime += dt * 2.2;
+        this.leftArm.rotation.z *= 0.8;
+        this.rightArm.rotation.z *= 0.8;
         this.leftLeg.rotation.x *= 0.82;
         this.rightLeg.rotation.x *= 0.82;
         this.leftArm.rotation.x *= 0.82;
-        this.rightArm.rotation.x += (-0.12 - this.rightArm.rotation.x) * Math.min(1, dt * 8);
-        this.torso.position.y = 0.56 + Math.sin(this.animTime) * 0.012;
+        this.rightArm.rotation.x *= 0.82;
+        this.torso.position.y = 0.57 + Math.sin(this.animTime) * 0.012;
         this.torso.rotation.x *= 0.85;
-        this.scarfTail.rotation.x = 0.18 + Math.sin(this.animTime * 1.3) * 0.08;
-        this.hairGroup.position.y = Math.sin(this.animTime) * 0.006;
+        this.scarfTail.rotation.x = 0.2 + Math.sin(this.animTime * 1.3) * 0.08;
       }
 
-      // Subtle flowing sway on Ada's wavy hair locks
-      if (this.hairLocks) {
-        const swayAmp = grounded ? 0.06 + speedNorm * 0.16 : 0.24;
-        const lift = !grounded ? THREE.MathUtils.clamp(-vy * 0.02, -0.12, 0.28) : speedNorm * 0.14;
-        for (const lock of this.hairLocks) {
-          lock.group.rotation.x =
-            lock.baseRx + lift + Math.sin(this.animTime * 1.4 + lock.phase) * swayAmp;
+      // Smooth bouncy wind sway on Ada's curly-wavy locks (always lifting UP/OUT, never dipping into backpack!)
+      if (this.wavyStrands) {
+        const swayAmp = grounded ? 0.025 + speedNorm * 0.075 : 0.11;
+        const streamBack =
+          longJumping || sliding
+            ? 0.34
+            : !grounded
+            ? THREE.MathUtils.clamp(-vy * 0.022, 0.02, 0.28)
+            : speedNorm * 0.16;
+        for (const s of this.wavyStrands) {
+          const flutter = Math.sin(this.animTime * 1.8 + s.phase) * swayAmp;
+          s.pivot.rotation.x = Math.max(0, streamBack + flutter);
+          s.pivot.rotation.z = Math.cos(this.animTime * 1.3 + s.phase) * swayAmp * 0.45;
         }
       }
     }
@@ -342,15 +552,15 @@
         return;
       }
       const dist = Math.max(0, playerY - y);
-      if (dist > 22) {
+      if (dist > 26) {
         this.dropShadow.visible = false;
         return;
       }
       this.dropShadow.visible = true;
       this.dropShadow.position.set(x, y + 0.035, z);
-      const scale = Math.max(0.45, 1 - dist * 0.045);
+      const scale = Math.max(0.42, 1 - dist * 0.042);
       this.dropShadow.scale.set(scale, 1, scale);
-      this.dropShadow.material.opacity = Math.max(0.1, 0.45 - dist * 0.022);
+      this.dropShadow.material.opacity = Math.max(0.14, 0.5 - dist * 0.022);
     }
   }
 
