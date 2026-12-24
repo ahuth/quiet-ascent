@@ -193,6 +193,36 @@
       const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), matSkin);
       rHand.position.y = -0.27;
       this.rightArm.add(rSleeve, rHand);
+
+      // Handcrafted alpine wooden walking stick held in Ada's right hand!
+      this.walkingStick = new THREE.Group();
+      this.walkingStick.position.set(0.03, -0.26, 0.03);
+      const matStickWood = new THREE.MeshStandardMaterial({ color: 0x6b4326, roughness: 0.86 });
+
+      const staffShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.015, 1.02, 7), matStickWood);
+      staffShaft.position.y = -0.02;
+      staffShaft.castShadow = true;
+      this.walkingStick.add(staffShaft);
+
+      // Coral cloth grip wrap right where Ada holds the staff
+      const gripWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.15, 8), matScarf);
+      gripWrap.position.y = 0.02;
+      this.walkingStick.add(gripWrap);
+
+      // Small rounded wooden knob + tiny brass ring near the top of the staff
+      const staffKnob = new THREE.Mesh(new THREE.SphereGeometry(0.026, 7, 6), matStickWood);
+      staffKnob.position.y = 0.49;
+      const topRing = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.006, 6, 10), matBrass);
+      topRing.rotation.x = Math.PI / 2;
+      topRing.position.y = 0.42;
+      // Brass ferrule tip at the bottom
+      const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.013, 0.08, 7), matBrass);
+      ferrule.position.y = -0.5;
+      this.walkingStick.add(staffKnob, topRing, ferrule);
+
+      this.walkingStick.rotation.x = 0.24;
+      this.rightArm.add(this.walkingStick);
+
       this.torso.add(this.rightArm);
 
       // Head
@@ -527,6 +557,25 @@
         this.torso.position.y = 0.57 + Math.sin(this.animTime) * 0.012;
         this.torso.rotation.x *= 0.85;
         this.scarfTail.rotation.x = 0.2 + Math.sin(this.animTime * 1.3) * 0.08;
+      }
+
+      // Natural walking-stick angle across states (planted in idle/run, tucked sleekly during slides/swims/jumps!)
+      if (this.walkingStick) {
+        let targetStickRx = 0.24;
+        if (swimming || diving || sliding || longJumping || clambering) {
+          targetStickRx = 0.95; // Tucked cleanly back along her forearm
+        } else if (!grounded) {
+          targetStickRx = 0.55;
+        } else if (this.crouchBlend > 0.35) {
+          targetStickRx = 0.72;
+        } else if (speedNorm > 0.06) {
+          targetStickRx = 0.28 + speedNorm * 0.18;
+        } else {
+          // Planted comfortably near her right boot while standing idle
+          this.rightArm.rotation.x += (-0.14 - this.rightArm.rotation.x) * Math.min(1, dt * 8);
+          targetStickRx = 0.16;
+        }
+        this.walkingStick.rotation.x += (targetStickRx - this.walkingStick.rotation.x) * Math.min(1, dt * 12);
       }
 
       // Smooth bouncy wind sway on Ada's curly-wavy locks (always lifting UP/OUT, never dipping into backpack!)

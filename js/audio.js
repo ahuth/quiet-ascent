@@ -28,6 +28,8 @@
       this.master.connect(this.ctx.destination);
 
       this._startAmbience();
+      this.stepNoiseBuf = this._createNoiseBuffer(0.14);
+      this.stepCount = 0;
       this.initialized = true;
     }
 
@@ -116,18 +118,63 @@
     playStep(surface = 'stone') {
       if (!this.initialized || this.muted) return;
       const now = this.ctx.currentTime;
+      this.stepCount = (this.stepCount || 0) + 1;
+
+      // 1. Punchy, clearly audible heel thud tuned per surface
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      const baseFreq = surface === 'wood' ? 148 : surface === 'stone' ? 195 : 108;
+      const baseFreq = surface === 'wood' ? 165 : surface === 'stone' ? 215 : 122;
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(baseFreq * (0.92 + Math.random() * 0.16), now);
-      osc.frequency.exponentialRampToValueAtTime(52, now + 0.05);
-      gain.gain.setValueAtTime(0.055, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.065);
+      gain.gain.setValueAtTime(0.17, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
       osc.connect(gain);
       gain.connect(this.master);
       osc.start(now);
-      osc.stop(now + 0.06);
+      osc.stop(now + 0.078);
+
+      // 2. Crisp textured surface grit/rustle burst (grass crunch, wood knock, stone grit)
+      if (this.stepNoiseBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.stepNoiseBuf;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(
+          surface === 'stone' ? 1950 : surface === 'wood' ? 1150 : 1450,
+          now
+        );
+        filter.Q.value = surface === 'wood' ? 2.4 : 1.3;
+
+        const nGain = this.ctx.createGain();
+        const nVol = surface === 'grass' ? 0.14 : surface === 'stone' ? 0.13 : 0.11;
+        nGain.gain.setValueAtTime(nVol, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+        src.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.master);
+        src.start(now);
+        src.stop(now + 0.085);
+      }
+
+      // 3. Subtle wooden walking-stick tap on every other stride!
+      if (this.stepCount % 2 === 0) {
+        const tapOsc = this.ctx.createOscillator();
+        const tapGain = this.ctx.createGain();
+        const t = now + 0.018;
+        tapOsc.type = 'sine';
+        const tapF = surface === 'stone' ? 760 : surface === 'wood' ? 540 : 410;
+        tapOsc.frequency.setValueAtTime(tapF * (0.95 + Math.random() * 0.1), t);
+        tapOsc.frequency.exponentialRampToValueAtTime(tapF * 0.45, t + 0.035);
+        tapGain.gain.setValueAtTime(0.055, t);
+        tapGain.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+        tapOsc.connect(tapGain);
+        tapGain.connect(this.master);
+        tapOsc.start(t);
+        tapOsc.stop(t + 0.045);
+      }
     }
 
     // Crisp rushing scuff when initiating a running Slide
