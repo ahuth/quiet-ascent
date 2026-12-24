@@ -25,11 +25,11 @@
     }
 
     _initMaterials() {
-      this.matMossTop = new THREE.MeshStandardMaterial({ color: 0x4f7540, roughness: 0.9, flatShading: true });
-      this.matRock = new THREE.MeshStandardMaterial({ color: 0x787066, roughness: 0.88, flatShading: true });
-      this.matCaveRock = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.94, flatShading: true });
-      this.matGranite = new THREE.MeshStandardMaterial({ color: 0x737b85, roughness: 0.85, flatShading: true });
-      this.matAlpineStone = new THREE.MeshStandardMaterial({ color: 0x8d97a4, roughness: 0.82, flatShading: true });
+      this.matMossTop = new THREE.MeshStandardMaterial({ color: 0x2c4d2c, roughness: 0.92, flatShading: true });
+      this.matRock = new THREE.MeshStandardMaterial({ color: 0x6b655d, roughness: 0.9, flatShading: true });
+      this.matCaveRock = new THREE.MeshStandardMaterial({ color: 0x4f4b46, roughness: 0.94, flatShading: true });
+      this.matGranite = new THREE.MeshStandardMaterial({ color: 0x676f78, roughness: 0.86, flatShading: true });
+      this.matAlpineStone = new THREE.MeshStandardMaterial({ color: 0x828c99, roughness: 0.84, flatShading: true });
       this.matWood = new THREE.MeshStandardMaterial({ color: 0x8d603b, roughness: 0.85 });
       this.matDarkWood = new THREE.MeshStandardMaterial({ color: 0x593a22, roughness: 0.88 });
       this.matIron = new THREE.MeshStandardMaterial({ color: 0x3e454f, roughness: 0.55, metalness: 0.5 });
@@ -524,7 +524,7 @@
         signature: note.signature,
         position: noteWorldPos,
         mesh: noteMesh,
-        promptText: "Read Arlo's Note",
+        promptText: 'Read note',
         radius: 2.8,
         collected: false,
       });
@@ -634,204 +634,158 @@
 
     _buildLevel() {
       // ============================================================
-      // BASE CAMP (Elevation 0m) — Set out in the scenic foothills,
-      // looking across the meadow toward the mountain ahead!
+      // BASE CAMP (0m) — Tucked deep inside the forested canyon hollow,
+      // looking straight down the wooded gorge toward the mountain ahead!
       // ============================================================
-      const basePos = new THREE.Vector3(-22, 0.15, 44);
+      const basePos = new THREE.Vector3(0, 0.15, 92);
       this._addCampsite({
         id: 0,
-        name: 'Base Camp',
+        name: 'Base Camp · Pine Hollow',
         elevationLabel: '0m',
         pos: basePos,
         radius: 5.2,
         style: 'base',
         tentMat: this.matTentTeal,
-        facingAngle: 0.72,
+        facingAngle: 0,
         note: {
           title: 'Trailhead Note',
           body:
-            'If you found this little clearing in the foothills, the old trail is still holding together.\n\n' +
-            'I packed light and started toward the mountain at dawn. Follow the mossy stepping stones out of camp, cross the ridge switchbacks, and head right through the lantern cave.\n\n' +
-            'I\'ll leave notes at each camp as I go. Take your time — the birds are friendly if you walk slow.',
+            'If you found this little camp tucked in the pines, the old canyon trail is still passable.\n\n' +
+            'The mountain is still a good trek ahead through this wooded gorge. Follow the mossy stones across the brook and pass through the lantern tunnel cut into the canyon wall.\n\n' +
+            'I\'ll leave notes at each camp as I head toward the peak.',
           signature: '— Arlo',
         },
       });
 
       // ============================================================
-      // SECTION 1: BASE CAMP (0m) -> CAMPSITE 1 (18m) — ~2x LONGER!
-      // Part A: Straight Foothill Approach -> Part B: Switchback Bluff -> Part C: Mountain Cave
+      // SECTION 1: BASE CAMP (z=92, 0m) -> CAMPSITE 1 (z=48, 7m)
+      // Moving TOWARD the mountain through the enclosed forest canyon!
       // ============================================================
-      // Part A: Straight/gently curving meadow stepping stones from foothills to mountain base
-      const approach = [
-        { p: new THREE.Vector3(-16.5, 0.55, 39.5), r: 2.6, style: 'moss' },
-        { p: new THREE.Vector3(-12.2, 1.15, 35.8), r: 2.5, style: 'moss' },
-        { p: new THREE.Vector3(-7.6, 2.0, 32.5), r: 2.4, style: 'moss' },
-        { p: new THREE.Vector3(-2.6, 3.0, 29.8), r: 2.4, style: 'moss' },
-        { p: new THREE.Vector3(2.8, 4.1, 28.4), r: 2.3, style: 'moss' },
+      const s1Approach = [
+        { p: new THREE.Vector3(0.4, 0.45, 85.8), r: 2.6, style: 'moss' },
+        { p: new THREE.Vector3(-2.6, 0.85, 81.2), r: 2.5, style: 'moss' },
+        { p: new THREE.Vector3(1.2, 1.35, 76.8), r: 2.4, style: 'moss' },
       ];
-      for (const s of approach) {
-        this._addRoundPlatform(s.p, s.r, 2.4, s.style, 'stone');
+      for (const s of s1Approach) {
+        this._addRoundPlatform(s.p, s.r, 2.2, s.style, 'stone');
       }
-      this.world.spawnBird(new THREE.Vector3(-7.6, 2.02, 32.5));
+      this.world.spawnBird(new THREE.Vector3(-2.6, 0.87, 81.2));
 
-      // Wooden footbridge crossing over the alpine brook toward the first bluff!
-      this._addBridgeBetween(new THREE.Vector3(4.6, 4.4, 28.1), new THREE.Vector3(10.8, 5.1, 27.0), 2.1);
+      // Wooden footbridge crossing over the canyon brook
+      this._addBridgeBetween(new THREE.Vector3(1.5, 1.5, 74.8), new THREE.Vector3(3.4, 2.0, 69.0), 2.1);
 
-      // Part B: Switchback Bluff! Goes east-southeast, then switches back up-west onto a higher terrace
-      const s1SwitchOut = [
-        { p: new THREE.Vector3(12.6, 5.4, 26.5), r: 2.4, style: 'moss' },
-        { p: new THREE.Vector3(17.8, 6.7, 25.2), r: 2.2, style: 'granite' },
-        { p: new THREE.Vector3(22.4, 8.1, 22.8), r: 2.5, style: 'moss' }, // Switchback turn landing!
-      ];
-      for (const s of s1SwitchOut) {
-        this._addRoundPlatform(s.p, s.r, 3.0, s.style, 'stone');
-      }
-      this._addCairn(new THREE.Vector3(23.2, 8.1, 23.6), true);
+      // Gentle canyon switchback along the mossy rock wall before the cave
+      this._addRoundPlatform(new THREE.Vector3(3.8, 2.2, 67.2), 2.5, 2.6, 'moss', 'stone');
+      this._addRoundPlatform(new THREE.Vector3(7.4, 3.1, 63.4), 2.3, 2.8, 'granite', 'stone');
+      this._addCairn(new THREE.Vector3(8.2, 3.1, 64.0), true);
+      this._addRoundPlatform(new THREE.Vector3(3.6, 4.0, 60.2), 2.3, 2.8, 'moss', 'stone');
 
-      // Switchback turn: climbs back northwest along a higher shelf above the previous steps!
-      const s1SwitchBack = [
-        { p: new THREE.Vector3(19.6, 9.5, 18.2), r: 2.1, style: 'granite' },
-        { p: new THREE.Vector3(22.8, 10.9, 13.8), r: 2.0, style: 'granite' },
-        { p: new THREE.Vector3(24.6, 12.2, 8.8), r: 2.4, style: 'moss' }, // Cave mouth approach!
-      ];
-      for (const s of s1SwitchBack) {
-        this._addRoundPlatform(s.p, s.r, 3.0, s.style, 'stone');
-      }
+      // Spacious Lantern-Lit Canyon Cave cutting straight toward the mountain!
+      const caveStart = new THREE.Vector3(0.4, 4.6, 58.6);
+      const caveMid1 = new THREE.Vector3(0.0, 5.2, 54.0);
+      const caveMid2 = new THREE.Vector3(-0.2, 5.9, 49.4);
+      const caveExit = new THREE.Vector3(0.0, 6.4, 44.8);
 
-      // Part C: Natural Lantern-Lit Mountain Cave! (Straight rocky passage curving gently into the hillside)
-      const caveStart = new THREE.Vector3(25.2, 12.8, 5.6);
-      const caveMid1 = new THREE.Vector3(25.6, 14.0, 0.2);
-      const caveMid2 = new THREE.Vector3(25.2, 15.3, -5.0);
-      const caveExit = new THREE.Vector3(24.0, 16.6, -10.2);
-
-      this._addRoundPlatform(caveStart, 2.6, 2.8, 'cave', 'stone');
-      this._addRoundPlatform(caveMid1, 2.3, 2.8, 'cave', 'stone');
-      this._addRoundPlatform(caveMid2, 2.2, 2.8, 'cave', 'stone');
-      this._addRoundPlatform(caveExit, 2.6, 2.8, 'moss', 'stone');
-      this._addCaveTunnel(caveStart, caveExit, 7.4, 4.6);
+      this._addRoundPlatform(caveStart, 2.7, 3.0, 'cave', 'stone');
+      this._addRoundPlatform(caveMid1, 2.4, 3.0, 'cave', 'stone');
+      this._addRoundPlatform(caveMid2, 2.4, 3.0, 'cave', 'stone');
+      this._addRoundPlatform(caveExit, 2.7, 3.0, 'moss', 'stone');
+      this._addCaveTunnel(caveStart, caveExit, 7.6, 4.8);
 
       // ============================================================
-      // CAMPSITE 1 (Elevation 18m) — "Pine Ledge Camp"
+      // CAMPSITE 1 (z=38, 7m) — "Canyon Clearing"
+      // Still framed by the forest canyon, with the mountain towering closer ahead!
       // ============================================================
-      const camp1Pos = new THREE.Vector3(21.2, 18.0, -15.6);
+      const camp1Pos = new THREE.Vector3(0.0, 7.0, 38.4);
       this._addCampsite({
         id: 1,
-        name: 'Campsite 1 · Pine Ledge',
-        elevationLabel: '18m',
+        name: 'Campsite 1 · Canyon Clearing',
+        elevationLabel: '7m',
         pos: camp1Pos,
         radius: 4.8,
         style: 'moss',
         tentMat: this.matTentWarm,
-        facingAngle: 2.4,
+        facingAngle: 0.25,
         note: {
-          title: 'Out of the Cave',
+          title: 'Through the Gorge',
           body:
-            'Didn\'t that cave feel cozy with the old trail lanterns still glowing?\n\n' +
-            'From here the trail climbs the windward cliffside. The old builders rigged moving timber lifts along iron guide rails — some slide sideways across gorges, others carry you straight up the rock face.\n\n' +
-            'Watch the switchback halfway up. Take a breather on the granite shelves whenever you like.',
+            'Look straight ahead — the canyon finally starts opening toward the foot of the mountain.\n\n' +
+            'The trail builders strung moving timber lifts across the deep gorge ahead. Ride the gliders across the ravine, take the cliffside lift, and pass under the stone gate.\n\n' +
+            'Once we reach the base of the peak, the real climb begins.',
           signature: '— Arlo',
         },
       });
 
       // ============================================================
-      // SECTION 2: CAMPSITE 1 (18m) -> CAMPSITE 2 (42m) — ~2x LONGER!
-      // Gentle moving platform intro -> Straight ridge -> Vertical lift ->
-      // Switchback cliffside walkway -> Double gliders -> Rock Arch Overhang -> Ascent to Camp 2
+      // SECTION 2: CAMPSITE 1 (z=38, 7m) -> CAMPSITE 2 (z=26, 18m)
+      // Crossing the forested ravine toward the mountain's foot!
       // ============================================================
-      // Safe entry terrace
-      this._addRoundPlatform(new THREE.Vector3(16.6, 18.6, -19.8), 2.6, 2.8, 'granite', 'stone');
+      // Entry ledge leaving Campsite 1
+      this._addRoundPlatform(new THREE.Vector3(4.8, 7.5, 34.4), 2.5, 2.8, 'granite', 'stone');
 
-      // Moving Platform #1: Gentle horizontal glider
+      // Moving Platform #1: Horizontal timber glider heading toward the mountain
       this._addMovingPlatform(
-        new THREE.Vector3(13.2, 19.1, -21.8),
-        new THREE.Vector3(6.6, 19.6, -24.4),
+        new THREE.Vector3(6.8, 8.0, 31.2),
+        new THREE.Vector3(11.6, 8.6, 26.8),
         3.2,
         3.0,
-        0.72,
+        0.74,
         0
       );
 
-      // Broad landing terrace with cairn & bird
-      this._addRoundPlatform(new THREE.Vector3(2.2, 20.3, -25.6), 2.7, 3.0, 'granite', 'stone');
-      this._addCairn(new THREE.Vector3(2.2, 20.3, -24.3), true);
+      // Forested boulder terrace with perched bird
+      this._addRoundPlatform(new THREE.Vector3(14.8, 9.2, 24.4), 2.7, 3.0, 'moss', 'stone');
+      this._addCairn(new THREE.Vector3(15.8, 9.2, 25.0), true);
 
-      // Straight stepping stones leading to first Vertical Elevator Lift
-      this._addRoundPlatform(new THREE.Vector3(-3.0, 21.4, -25.4), 2.2, 2.8, 'granite', 'stone');
-      this._addRoundPlatform(new THREE.Vector3(-8.0, 22.5, -24.4), 2.2, 2.8, 'granite', 'stone');
+      // Switchback heading west across the ravine toward the mountain gate
+      this._addBridgeBetween(new THREE.Vector3(12.6, 9.5, 24.4), new THREE.Vector3(6.8, 10.2, 26.2), 2.1);
+      this._addRoundPlatform(new THREE.Vector3(4.6, 10.4, 26.6), 2.4, 2.8, 'granite', 'stone');
 
-      // Moving Platform #2: Vertical Elevator Lift (y = 22.8 -> 28.4)
+      // Moving Platform #2: Vertical Lift up the canyon bluff (y = 10.7 -> 15.2)
       this._addMovingPlatform(
-        new THREE.Vector3(-12.2, 22.8, -22.6),
-        new THREE.Vector3(-12.2, 28.4, -22.6),
+        new THREE.Vector3(0.4, 10.7, 27.6),
+        new THREE.Vector3(0.4, 15.2, 27.6),
         3.2,
         3.2,
-        0.82,
-        0.4
+        0.84,
+        0.5
       );
 
-      // Switchback Landing at top of vertical lift — reverses direction back east along a higher cliff!
-      this._addRoundPlatform(new THREE.Vector3(-12.6, 29.0, -19.2), 2.7, 2.8, 'granite', 'stone');
-      this._addBridgeBetween(new THREE.Vector3(-10.4, 29.4, -19.8), new THREE.Vector3(-2.8, 30.2, -21.8), 2.1);
-      this._addRoundPlatform(new THREE.Vector3(-0.6, 30.5, -22.2), 2.5, 2.8, 'granite', 'stone');
+      // Upper canyon terrace framed by a natural Stone Arch looking right at the mountain!
+      const gateArchPos = new THREE.Vector3(-4.0, 15.7, 27.2);
+      this._addRoundPlatform(gateArchPos, 2.8, 3.0, 'granite', 'stone');
+      this._addRockArch(gateArchPos, 0.25, 6.8, 6.8);
 
-      // Moving Platform #3: High switchback glider carrying you back westward above the lower lift!
+      // Moving Platform #3: Glider across the final ravine gap to the foot of the mountain
       this._addMovingPlatform(
-        new THREE.Vector3(-3.4, 31.1, -24.4),
-        new THREE.Vector3(-10.8, 31.8, -23.2),
-        2.9,
-        2.9,
-        0.92,
-        1.1
-      );
-
-      // Rocky perch framed by a natural Stone Arch!
-      const s2ArchPos = new THREE.Vector3(-14.6, 32.5, -19.4);
-      this._addRoundPlatform(s2ArchPos, 2.6, 3.0, 'granite', 'stone');
-      this._addRockArch(s2ArchPos, 0.85, 6.2, 6.2);
-
-      // Moving Platform #4: Horizontal glider sweeping around the northwest cliff
-      this._addMovingPlatform(
-        new THREE.Vector3(-17.8, 33.1, -16.4),
-        new THREE.Vector3(-21.4, 34.0, -10.2),
-        2.9,
-        2.9,
-        0.96,
-        2.0
-      );
-
-      // Mid-upper stone spire
-      this._addRoundPlatform(new THREE.Vector3(-23.0, 34.9, -6.2), 2.3, 3.0, 'granite', 'stone');
-      this._addRoundPlatform(new THREE.Vector3(-23.6, 36.2, -1.2), 2.2, 3.0, 'granite', 'stone');
-
-      // Moving Platform #5: Final diagonal ascending lift up to Campsite 2!
-      this._addMovingPlatform(
-        new THREE.Vector3(-23.4, 36.8, 3.0),
-        new THREE.Vector3(-21.2, 41.0, 8.8),
-        3.1,
-        3.1,
+        new THREE.Vector3(-8.4, 16.2, 26.4),
+        new THREE.Vector3(-15.0, 17.2, 24.0),
+        3.0,
+        3.0,
         0.88,
-        0.8
+        1.2
       );
 
       // ============================================================
-      // CAMPSITE 2 (Elevation 42m) — "Timberline Camp" (Arlo's Note + Grapple Hook!)
+      // CAMPSITE 2 (18m) — "Mountain Gate" (Arlo's Note + Brass Grapple Hook!)
+      // The canyon opens completely onto the sunlit mountain face!
       // ============================================================
-      const camp2Pos = new THREE.Vector3(-18.2, 42.0, 14.2);
+      const camp2Pos = new THREE.Vector3(-20.4, 18.0, 21.6);
       this._addCampsite({
         id: 2,
-        name: 'Campsite 2 · Timberline',
-        elevationLabel: '42m',
+        name: 'Campsite 2 · Mountain Gate',
+        elevationLabel: '18m',
         pos: camp2Pos,
-        radius: 4.9,
+        radius: 5.0,
         style: 'granite',
         tentMat: this.matTentCream,
-        facingAngle: 0.4,
+        facingAngle: 0.75,
         note: {
-          title: 'The Collapsed Bridges',
+          title: 'The Ascent Begins',
           body:
-            'Look back down — you can see the foothill clearing where you started and the whole valley pond sparkling below!\n\n' +
-            'The wooden bridges across the Skyward Chasm ahead fell apart years ago, leaving only the brass rigging rings bolted into the cliffs and arches. I left my spare Brass Grapple Hook on the crate for you.\n\n' +
-            'Look at any brass ring until it lights up, then press E (or RB on a controller) to swing right across!',
+            'We made it out of the forest canyon — look up at the mountain rising straight above us now!\n\n' +
+            'From here the trail finally climbs the open cliffs. The old bridges over the chasms are long gone, so I left my extra Brass Grapple Hook on the crate for you.\n\n' +
+            'Look at any brass ring until it lights up, then press E (or RB on a controller) to swing across!',
           signature: '— Arlo',
         },
         equipment: {
@@ -842,52 +796,42 @@
       });
 
       // ============================================================
-      // SECTION 3: CAMPSITE 2 (42m) -> CAMPSITE 3 (72m) — ~2x LONGER!
-      // Intro Grapple -> Great Stone Arch Grapple -> Chained Ridge Swings ->
-      // Moving Platform + Grapple Combo -> Vertical Lift -> Double-Swing Finale!
+      // SECTION 3: CAMPSITE 2 (18m) -> CAMPSITE 3 (44m)
+      // NOW the world opens up and you climb UP the mountain face!
       // ============================================================
-      // Safe grapple launch terrace
-      this._addRoundPlatform(new THREE.Vector3(-13.2, 42.5, 17.8), 2.8, 3.0, 'granite', 'stone');
+      // Launch ledge on the open mountainside
+      this._addRoundPlatform(new THREE.Vector3(-24.8, 18.8, 16.4), 2.8, 3.0, 'granite', 'stone');
 
-      // Grapple #1 (gentle wide intro swing)
-      this._addGrappleAnchor(new THREE.Vector3(-6.8, 48.2, 20.6));
+      // Grapple #1: First exhilarating swing along the sunny western cliff!
+      this._addGrappleAnchor(new THREE.Vector3(-27.2, 24.6, 9.6));
+      this._addRoundPlatform(new THREE.Vector3(-27.4, 21.0, 2.6), 3.4, 3.2, 'granite', 'stone');
+      this._addCairn(new THREE.Vector3(-26.0, 21.0, 2.6), true);
 
-      // Wide forgiving landing terrace
-      this._addRoundPlatform(new THREE.Vector3(-0.4, 44.4, 21.8), 3.4, 3.2, 'alpine', 'stone');
-      this._addCairn(new THREE.Vector3(-0.4, 44.4, 20.2), true);
+      // Grapple #2: Swing straight through a dramatic Great Stone Arch!
+      const arch3Pos = new THREE.Vector3(-26.2, 23.6, -4.4);
+      this._addRockArch(arch3Pos, 0.15, 7.6, 8.2);
+      this._addGrappleAnchor(new THREE.Vector3(-26.2, 27.6, -4.4));
+      this._addRoundPlatform(new THREE.Vector3(-23.2, 24.2, -11.0), 3.0, 3.2, 'granite', 'stone');
 
-      // Grapple #2: Swing straight through a dramatic Natural Stone Arch!
-      const arch3Pos = new THREE.Vector3(6.2, 46.8, 20.8);
-      this._addRockArch(arch3Pos, 1.35, 7.6, 8.2);
-      this._addGrappleAnchor(new THREE.Vector3(6.2, 50.8, 20.8));
-
-      // High stone pinnacle past the arch
-      this._addRoundPlatform(new THREE.Vector3(12.2, 47.4, 18.2), 2.9, 3.2, 'alpine', 'stone');
-
-      // Grapple #3: Sweep upward around the sunny eastern face
-      this._addGrappleAnchor(new THREE.Vector3(16.8, 53.6, 13.4));
-      this._addRoundPlatform(new THREE.Vector3(19.6, 50.4, 7.4), 3.1, 3.2, 'alpine', 'stone');
-
-      // Switchback breathers + COMBO #1: Moving Platform #6 -> Mid-air Grapple #4!
-      this._addRoundPlatform(new THREE.Vector3(20.6, 51.6, 2.2), 2.4, 3.0, 'alpine', 'stone');
+      // Moving Platform #4: Ascending cliffside glider carrying you into range of Grapple #3
       this._addMovingPlatform(
-        new THREE.Vector3(20.4, 52.3, -2.0),
-        new THREE.Vector3(18.2, 53.4, -8.8),
+        new THREE.Vector3(-19.8, 25.0, -14.8),
+        new THREE.Vector3(-13.8, 26.6, -19.8),
         3.2,
         3.2,
-        0.85,
-        0.2
+        0.84,
+        0.3
       );
 
-      // Grapple #4 hovering beyond Moving Platform #6's reach
-      this._addGrappleAnchor(new THREE.Vector3(14.0, 59.6, -13.6));
-      this._addRoundPlatform(new THREE.Vector3(8.6, 56.4, -17.0), 3.2, 3.2, 'alpine', 'stone');
-      this.world.spawnBird(new THREE.Vector3(9.4, 56.42, -16.4));
+      // Grapple #3: Mid-ride combo swing onto a high granite balcony
+      this._addGrappleAnchor(new THREE.Vector3(-7.4, 32.8, -23.0));
+      this._addRoundPlatform(new THREE.Vector3(-0.6, 29.8, -23.8), 3.2, 3.2, 'alpine', 'stone');
+      this.world.spawnBird(new THREE.Vector3(0.4, 29.82, -23.2));
 
-      // Moving Platform #7: High-altitude Vertical Elevator Lift (y = 56.8 -> 62.4)
+      // Moving Platform #5: High-altitude Vertical Elevator Lift (y = 30.2 -> 35.8)
       this._addMovingPlatform(
-        new THREE.Vector3(3.8, 56.8, -18.0),
-        new THREE.Vector3(3.8, 62.4, -18.0),
+        new THREE.Vector3(4.2, 30.2, -23.2),
+        new THREE.Vector3(4.2, 35.8, -23.2),
         3.1,
         3.1,
         0.9,
@@ -895,45 +839,46 @@
       );
 
       // High alpine ridge shelf
-      this._addRoundPlatform(new THREE.Vector3(-0.8, 63.0, -18.6), 2.8, 3.0, 'alpine', 'stone');
+      this._addRoundPlatform(new THREE.Vector3(9.0, 36.4, -21.8), 2.8, 3.0, 'alpine', 'stone');
 
-      // COMBO #2: Moving Platform #8 -> Grapple #5 -> Mid-chasm Spire -> Grapple #6 to Cloudline!
+      // Moving Platform #6 -> Grapple #4 -> Final alpine terrace!
       this._addMovingPlatform(
-        new THREE.Vector3(-5.2, 63.6, -16.8),
-        new THREE.Vector3(-11.6, 64.6, -13.0),
-        3.0,
-        3.0,
-        0.88,
-        1.8
+        new THREE.Vector3(13.2, 37.0, -19.4),
+        new THREE.Vector3(18.6, 38.2, -14.2),
+        3.1,
+        3.1,
+        0.86,
+        1.7
       );
 
-      // Grapple #5
-      this._addGrappleAnchor(new THREE.Vector3(-15.8, 70.6, -7.2));
-      this._addRoundPlatform(new THREE.Vector3(-18.2, 67.6, -0.6), 2.9, 3.2, 'alpine', 'stone');
+      // Grapple #4: Soaring swing around the eastern cliff onto the sunlit front shoulder
+      this._addGrappleAnchor(new THREE.Vector3(21.6, 44.2, -7.8));
+      this._addRoundPlatform(new THREE.Vector3(22.2, 41.0, -0.8), 3.0, 3.2, 'alpine', 'stone');
 
-      // Grapple #6: Soaring final swing onto the sunny front face above Base Camp!
-      this._addGrappleAnchor(new THREE.Vector3(-16.6, 74.2, 6.2));
-      this._addRoundPlatform(new THREE.Vector3(-13.2, 70.8, 12.2), 2.6, 3.0, 'alpine', 'stone');
+      // Grapple #5: Final dramatic swing onto the overlook facing back down the entire canyon!
+      this._addGrappleAnchor(new THREE.Vector3(20.4, 46.8, 6.2));
+      this._addRoundPlatform(new THREE.Vector3(16.4, 43.2, 12.2), 2.7, 3.0, 'alpine', 'stone');
 
       // ============================================================
-      // CAMPSITE 3 (Elevation 72m) — "Cloudline Overlook" (Demo Finale!)
-      // High above the front face — look straight down to see Base Camp & the foothills!
+      // CAMPSITE 3 (Elevation 44m) — "First Ascent Overlook" (Demo Finale!)
+      // Look down to trace the whole wooded canyon back to Base Camp,
+      // and look up to see the massive snowy mountain soaring into the clouds!
       // ============================================================
-      const camp3Pos = new THREE.Vector3(-7.4, 72.0, 17.8);
+      const camp3Pos = new THREE.Vector3(12.6, 44.0, 19.6);
       this._addCampsite({
         id: 3,
-        name: 'Campsite 3 · Cloudline Overlook',
-        elevationLabel: '72m',
+        name: 'Campsite 3 · First Ascent Overlook',
+        elevationLabel: '44m',
         pos: camp3Pos,
         radius: 5.5,
         style: 'alpine',
         tentMat: this.matTentWarm,
-        facingAngle: 2.7,
+        facingAngle: 2.9,
         note: {
-          title: 'Above the Clouds',
+          title: 'The World Opens Up',
           body:
-            'You made it all the way across the Skyward Chasm! Sit by the fire and catch your breath.\n\n' +
-            'Walk to the edge and look down — you can trace your whole journey from the foothill meadow and the lantern cave all the way up here. And if you look straight up, the snowy summit is still waiting above the clouds.\n\n' +
+            'Catch your breath by the fire and look out over the ridge.\n\n' +
+            'Down below you can see the whole wooded canyon we hiked through from Pine Hollow, and straight up above us the real summit climbs into the snow and clouds.\n\n' +
             'That\'s as far as this demo goes for now — thanks for climbing with Ada!',
           signature: '— Arlo (End of Demo)',
         },

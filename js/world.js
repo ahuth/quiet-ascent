@@ -1,5 +1,5 @@
-// World Environment: Golden-hour sky dome, rich valley terrain, rolling foothills,
-// central mountain spire, rock formations, trees, stream & perched alpine birds
+// World Environment: Golden-hour sky, deep-green forested canyon enclosing the approach,
+// dense pines, boulders, shrubs, stream, mountain spire & perched alpine birds
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
@@ -17,32 +17,33 @@
   class MountainWorld {
     constructor(scene) {
       this.scene = scene;
-      this.rand = mulberry32(20261223);
+      this.rand = mulberry32(20261224);
       this.clouds = [];
       this.birds = [];
       this.summitFlag = null;
 
       this._buildSkyAndLighting();
-      this._buildValleyTerrain();
+      this._buildValleyAndCanyonTerrain();
       this._buildCentralMountain();
-      this._buildNeighboringHills();
+      this._buildCanyonCliffs();
       this._buildDistantRanges();
-      this._buildTreesRocksAndDetails();
+      this._buildDenseForestAndRocks();
       this._buildClouds();
     }
 
     _buildSkyAndLighting() {
-      this.scene.fog = new THREE.FogExp2(0xd8ccb8, 0.0032);
+      // Lighter fog density so dark forest greens stay rich and deep instead of washing out
+      this.scene.fog = new THREE.FogExp2(0xc4bfb2, 0.0021);
 
-      const skyGeo = new THREE.SphereGeometry(420, 24, 16);
+      const skyGeo = new THREE.SphereGeometry(460, 24, 16);
       const skyMat = new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
         uniforms: {
-          topColor: { value: new THREE.Color(0x3665a1) },
-          midColor: { value: new THREE.Color(0x88b0cd) },
-          horizonColor: { value: new THREE.Color(0xf2d1a6) },
-          bottomColor: { value: new THREE.Color(0xc2b29c) },
+          topColor: { value: new THREE.Color(0x2e5b94) },
+          midColor: { value: new THREE.Color(0x7ca6c7) },
+          horizonColor: { value: new THREE.Color(0xeecaa0) },
+          bottomColor: { value: new THREE.Color(0x9e9586) },
         },
         vertexShader: `
           varying vec3 vWorldPos;
@@ -77,22 +78,22 @@
 
       const sunMesh = new THREE.Mesh(
         new THREE.SphereGeometry(15, 16, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfff3d4, fog: false })
+        new THREE.MeshBasicMaterial({ color: 0xfff1cf, fog: false })
       );
       sunMesh.position.set(170, 155, -190);
       this.scene.add(sunMesh);
 
-      const hemi = new THREE.HemisphereLight(0xd2e6ff, 0x566048, 0.74);
+      const hemi = new THREE.HemisphereLight(0xc2dbf5, 0x2c3b28, 0.65);
       this.scene.add(hemi);
 
-      this.sunLight = new THREE.DirectionalLight(0xfff0d4, 1.08);
+      this.sunLight = new THREE.DirectionalLight(0xffecc9, 1.02);
       this.sunLight.position.set(65, 95, -55);
       this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.width = 2048;
       this.sunLight.shadow.mapSize.height = 2048;
       this.sunLight.shadow.camera.near = 10;
-      this.sunLight.shadow.camera.far = 280;
-      const d = 72;
+      this.sunLight.shadow.camera.far = 300;
+      const d = 75;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
@@ -101,62 +102,69 @@
       this.scene.add(this.sunLight);
       this.scene.add(this.sunLight.target);
 
-      const rim = new THREE.DirectionalLight(0x9bc2e6, 0.3);
+      const rim = new THREE.DirectionalLight(0x88b2d8, 0.26);
       rim.position.set(-75, 45, 65);
       this.scene.add(rim);
     }
 
-    // Sculpted alpine valley floor with flat trailhead clearing, rolling hills & stream/pond basin
+    // Terrain height: forested canyon corridor from Base Camp (0, 92) toward the mountain (0, 0),
+    // with rising canyon walls on both sides (|x| > 13) until it opens up near z < 28!
     getValleyHeight(x, z) {
-      const dist = Math.hypot(x, z);
+      // Base Camp clearing at (0, 92)
+      const baseDist = Math.hypot(x, z - 92);
+      const baseFlatten = THREE.MathUtils.smoothstep(baseDist, 6, 16);
 
-      // Keep Base Camp meadow clearing (around x=-22, z=44) and the approach trail gently level
-      const baseDist = Math.hypot(x + 22, z - 44);
-      const baseFlatten = THREE.MathUtils.smoothstep(baseDist, 8, 22);
+      // Canyon walls flanking the approach corridor (z from 30 to 112)
+      let canyonRise = 0;
+      if (z > 24 && z < 118) {
+        const zEnv =
+          THREE.MathUtils.smoothstep(z, 24, 42) *
+          (1 - THREE.MathUtils.smoothstep(z, 98, 118));
+        // Canyon widens slightly as you approach the mountain
+        const corridorHalfW = 12.5 + (1 - THREE.MathUtils.smoothstep(z, 34, 88)) * 5.5;
+        const sideExcess = Math.max(0, Math.abs(x) - corridorHalfW);
+        canyonRise = Math.min(22, Math.pow(sideExcess * 0.42, 1.42) * 3.8) * zEnv;
+      }
 
-      const approachDist = Math.hypot(x + 12, z - 36);
-      const approachFlatten = THREE.MathUtils.smoothstep(approachDist, 6, 18);
-      const trailFlatten = Math.min(baseFlatten, approachFlatten);
+      // Forested back ridge behind Base Camp (z > 100) so you feel enclosed in a hidden hollow
+      const backRidge = z > 100 ? Math.min(18, Math.pow((z - 100) * 0.4, 1.45) * 2.5) : 0;
 
-      // Rolling alpine foothills & ridges
-      const hills =
-        Math.sin(x * 0.04 + 0.4) * Math.cos(z * 0.038 - 0.3) * 3.8 +
-        Math.sin(x * 0.095 - z * 0.075) * 1.35 +
-        Math.cos(x * 0.17 + z * 0.14) * 0.45;
+      // Gentle forest hills & stream depression along the canyon floor
+      const streamCenter = Math.sin(z * 0.08) * 3.5;
+      const streamDip =
+        z > 28 && z < 96 && Math.abs(x - streamCenter) < 4.5
+          ? -1.1 * Math.cos(((x - streamCenter) / 4.5) * (Math.PI / 2)) * baseFlatten
+          : 0;
 
-      // Alpine pond basin to the east-south of the trailhead
-      const pondDist = Math.hypot(x - 18, z - 46);
-      const pondDip = pondDist < 19 ? -2.6 * Math.cos((pondDist / 19) * (Math.PI / 2)) : 0;
+      const rolling =
+        (Math.sin(x * 0.045 + 0.5) * Math.cos(z * 0.04 - 0.3) * 2.6 +
+          Math.sin(x * 0.11 - z * 0.09) * 0.9) *
+        baseFlatten;
 
-      // Neighboring western knoll & eastern rise
-      const westHillDist = Math.hypot(x + 56, z - 34);
-      const westHill = westHillDist < 34 ? 9.5 * Math.pow(Math.cos((westHillDist / 34) * (Math.PI / 2)), 1.6) : 0;
+      // Outer basin rim
+      const dist = Math.hypot(x, z - 20);
+      const rimRise = dist > 105 ? Math.pow((dist - 105) * 0.16, 1.45) : 0;
 
-      const eastHillDist = Math.hypot(x - 52, z - 24);
-      const eastHill = eastHillDist < 30 ? 7.8 * Math.pow(Math.cos((eastHillDist / 30) * (Math.PI / 2)), 1.6) : 0;
-
-      // Outer basin rim climbs naturally into surrounding mountains
-      const rimRise = dist > 78 ? Math.pow((dist - 78) * 0.17, 1.48) : 0;
-
-      return (hills + pondDip) * trailFlatten + westHill + eastHill + rimRise - 0.12;
+      return rolling + canyonRise + backRidge + streamDip + rimRise - 0.12;
     }
 
-    _buildValleyTerrain() {
-      const size = 320;
-      const segs = 96;
+    _buildValleyAndCanyonTerrain() {
+      const size = 340;
+      const segs = 110;
       const geo = new THREE.PlaneGeometry(size, size, segs, segs);
       geo.rotateX(-Math.PI / 2);
+      geo.translate(0, 0, 28); // Center terrain so it covers z = -142 to +198
 
       const pos = geo.attributes.position;
       const colors = [];
 
-      // Richer, deeper painterly alpine palette (avoiding pale green)
-      const cPineFloor = new THREE.Color(0x3a5637);
-      const cMeadow = new THREE.Color(0x4c6e3f);
-      const cWarmGrass = new THREE.Color(0x637a43);
-      const cDirtTrail = new THREE.Color(0x8a7456);
-      const cRockSlope = new THREE.Color(0x6e6a63);
-      const cShore = new THREE.Color(0x938268);
+      // Deep, rich evergreen & forest-floor palette (zero pale green!)
+      const cDeepForest = new THREE.Color(0x1f3923);
+      const cDarkMoss = new THREE.Color(0x28472a);
+      const cPineNeedle = new THREE.Color(0x344a2a);
+      const cEarthTrail = new THREE.Color(0x5f4d39);
+      const cCanyonRock = new THREE.Color(0x59554f);
+      const cStreamBed = new THREE.Color(0x4b4338);
 
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
@@ -164,25 +172,21 @@
         const y = this.getValleyHeight(x, z);
         pos.setY(i, y);
 
-        // Distance to dirt approach path from Base Camp (-22, 44) to foothill rocks (-10, 32)
-        const px = x + 22;
-        const pz = z - 44;
-        const tProj = THREE.MathUtils.clamp((px * 12 + pz * -12) / 288, 0, 1);
-        const nearTrail = Math.hypot(px - 12 * tProj, pz + 12 * tProj);
-
+        const patch = 0.5 + 0.5 * Math.sin(x * 0.09 + 1.1) * Math.cos(z * 0.085 - 0.6);
         const col = new THREE.Color();
-        const patch = 0.5 + 0.5 * Math.sin(x * 0.08 + 1.2) * Math.cos(z * 0.09 - 0.5);
 
         if (y < -0.55) {
-          col.copy(cShore);
-        } else if (nearTrail < 3.4) {
-          col.lerpColors(cDirtTrail, cWarmGrass, THREE.MathUtils.smoothstep(nearTrail, 1.4, 3.4));
-        } else if (y > 6.5) {
-          col.lerpColors(cPineFloor, cRockSlope, THREE.MathUtils.clamp((y - 6.5) / 7.5, 0, 1));
+          col.copy(cStreamBed);
+        } else if (y > 4.2) {
+          // Canyon walls transition from dark mossy pines to craggy canyon rock
+          col.lerpColors(cDeepForest, cCanyonRock, THREE.MathUtils.clamp((y - 4.2) / 9.0, 0, 1));
+        } else if (z > 30 && z < 96 && Math.abs(x) < 3.0) {
+          // Subtle earthy forest trail down the middle of the canyon
+          col.lerpColors(cEarthTrail, cDarkMoss, THREE.MathUtils.smoothstep(Math.abs(x), 0.9, 3.0));
         } else {
-          col.lerpColors(cPineFloor, cMeadow, patch);
-          if (patch > 0.65) {
-            col.lerp(cWarmGrass, (patch - 0.65) * 1.4);
+          col.lerpColors(cDeepForest, cDarkMoss, patch);
+          if (patch > 0.62) {
+            col.lerp(cPineNeedle, (patch - 0.62) * 1.1);
           }
         }
         colors.push(col.r, col.g, col.b);
@@ -193,76 +197,59 @@
 
       const mat = new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.94,
+        roughness: 0.95,
         flatShading: true,
       });
       const ground = new THREE.Mesh(geo, mat);
       ground.receiveShadow = true;
       this.scene.add(ground);
 
-      // Turquoise alpine pond
-      const pondGeo = new THREE.CircleGeometry(17.5, 32);
-      pondGeo.rotateX(-Math.PI / 2);
-      const pondMat = new THREE.MeshStandardMaterial({
-        color: 0x3b7b8f,
-        roughness: 0.2,
-        metalness: 0.16,
-        transparent: true,
-        opacity: 0.9,
-      });
-      const pond = new THREE.Mesh(pondGeo, pondMat);
-      pond.position.set(18, -0.82, 46);
-      pond.receiveShadow = true;
-      this.scene.add(pond);
-
-      // Winding alpine brook feeding the pond from the mountainside
-      const streamMat = new THREE.MeshStandardMaterial({
-        color: 0x4b8ea3,
+      // Winding canyon stream running along the floor from the mountain base down past Base Camp
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x2c6478,
         roughness: 0.22,
+        metalness: 0.14,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
       });
-      const streamPoints = [
-        [2, 26], [5, 30], [9, 34], [12, 38], [15, 42],
-      ];
-      for (let i = 0; i < streamPoints.length - 1; i++) {
-        const [x1, z1] = streamPoints[i];
-        const [x2, z2] = streamPoints[i + 1];
+      for (let z = 30; z < 92; z += 4) {
+        const x1 = Math.sin(z * 0.08) * 3.5;
+        const x2 = Math.sin((z + 4) * 0.08) * 3.5;
         const mx = (x1 + x2) * 0.5;
-        const mz = (z1 + z2) * 0.5;
-        const len = Math.hypot(x2 - x1, z2 - z1) + 0.6;
-        const ang = Math.atan2(x2 - x1, z2 - z1);
-        const seg = new THREE.Mesh(new THREE.PlaneGeometry(2.2, len), streamMat);
+        const mz = z + 2;
+        const len = Math.hypot(x2 - x1, 4) + 0.6;
+        const ang = Math.atan2(x2 - x1, 4);
+        const seg = new THREE.Mesh(new THREE.PlaneGeometry(2.6, len), waterMat);
         seg.rotation.x = -Math.PI / 2;
         seg.rotation.z = -ang;
-        seg.position.set(mx, this.getValleyHeight(mx, mz) + 0.06, mz);
+        seg.position.set(mx, -0.58, mz);
         this.scene.add(seg);
       }
     }
 
-    // Central mountain core radius at elevation y (taller now to support 72m+ Campsite 3 & summit!)
+    // Central mountain core at (0, 0) rising majestically at the end of the canyon!
     getMountainRadius(y) {
-      if (y <= 0) return 24.0;
+      if (y <= 0) return 24.5;
       if (y >= 158) return 0.6;
       const t = y / 158;
-      return 24.0 * Math.pow(1 - t, 0.84) + 0.6;
+      return 24.5 * Math.pow(1 - t, 0.84) + 0.6;
     }
 
     _buildCentralMountain() {
       const height = 160;
       const radialSegs = 30;
       const heightSegs = 42;
-      const geo = new THREE.CylinderGeometry(0.6, 24.5, height, radialSegs, heightSegs, false);
+      const geo = new THREE.CylinderGeometry(0.6, 25.0, height, radialSegs, heightSegs, false);
       geo.translate(0, height / 2 - 2, 0);
 
       const pos = geo.attributes.position;
       const colors = [];
 
-      const cMoss = new THREE.Color(0x47663d);
-      const cWarmRock = new THREE.Color(0x786f64);
-      const cGranite = new THREE.Color(0x6b717a);
-      const cHighSlate = new THREE.Color(0x58606c);
-      const cSnow = new THREE.Color(0xf2f5f8);
+      const cMoss = new THREE.Color(0x28472a);
+      const cWarmRock = new THREE.Color(0x696259);
+      const cGranite = new THREE.Color(0x5f6670);
+      const cHighSlate = new THREE.Color(0x4f5763);
+      const cSnow = new THREE.Color(0xedf2f7);
 
       for (let i = 0; i < pos.count; i++) {
         let x = pos.getX(i);
@@ -289,12 +276,12 @@
         const col = new THREE.Color();
         if (alt < 12) {
           col.lerpColors(cMoss, cWarmRock, THREE.MathUtils.clamp((alt - 1) / 11, 0, 1));
-        } else if (alt < 46) {
-          col.lerpColors(cWarmRock, cGranite, THREE.MathUtils.clamp((alt - 12) / 34, 0, 1));
-        } else if (alt < 84) {
-          col.lerpColors(cGranite, cHighSlate, THREE.MathUtils.clamp((alt - 46) / 38, 0, 1));
-        } else if (alt < 102) {
-          col.lerpColors(cHighSlate, cSnow, THREE.MathUtils.clamp((alt - 84) / 18, 0, 1));
+        } else if (alt < 42) {
+          col.lerpColors(cWarmRock, cGranite, THREE.MathUtils.clamp((alt - 12) / 30, 0, 1));
+        } else if (alt < 72) {
+          col.lerpColors(cGranite, cHighSlate, THREE.MathUtils.clamp((alt - 42) / 30, 0, 1));
+        } else if (alt < 90) {
+          col.lerpColors(cHighSlate, cSnow, THREE.MathUtils.clamp((alt - 72) / 18, 0, 1));
         } else {
           col.copy(cSnow);
         }
@@ -319,16 +306,16 @@
     }
 
     _buildUpperMountainTeasers() {
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0x7b828c, roughness: 0.88, flatShading: true });
-      const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.85, flatShading: true });
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x707882, roughness: 0.88, flatShading: true });
+      const snowMat = new THREE.MeshStandardMaterial({ color: 0xf2f5f9, roughness: 0.85, flatShading: true });
 
-      for (let i = 0; i < 14; i++) {
-        const y = 82 + i * 5.0;
-        const angle = 2.0 + i * 0.58;
+      for (let i = 0; i < 16; i++) {
+        const y = 56 + i * 5.8;
+        const angle = 1.6 + i * 0.56;
         const r = this.getMountainRadius(y) * 0.92 + 1.3;
         const ledge = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.9 - i * 0.06, 1.3 - i * 0.05, 0.75, 7),
-          y > 95 ? snowMat : rockMat
+          new THREE.CylinderGeometry(1.9 - i * 0.05, 1.3 - i * 0.04, 0.75, 7),
+          y > 82 ? snowMat : rockMat
         );
         ledge.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
         ledge.castShadow = true;
@@ -338,7 +325,7 @@
 
       const beaconPole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.09, 0.09, 5.0, 6),
-        new THREE.MeshStandardMaterial({ color: 0x553b26, roughness: 0.9 })
+        new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.9 })
       );
       beaconPole.position.set(0, 160, 0);
       this.scene.add(beaconPole);
@@ -353,23 +340,28 @@
       this.scene.add(this.summitFlag);
     }
 
-    _buildNeighboringHills() {
-      // Sculpted rocky crags & secondary foothills framing the valley
-      const cragMat = new THREE.MeshStandardMaterial({ color: 0x6c6861, roughness: 0.9, flatShading: true });
-      const crags = [
-        { x: -46, z: 12, r: 12, h: 18 },
-        { x: 48, z: -18, r: 14, h: 24 },
-        { x: -38, z: -48, r: 16, h: 28 },
-        { x: 34, z: 62, r: 11, h: 13 },
-      ];
-      for (const c of crags) {
-        const y = this.getValleyHeight(c.x, c.z);
-        const mesh = new THREE.Mesh(new THREE.ConeGeometry(c.r, c.h, 7), cragMat);
-        mesh.position.set(c.x, y + c.h * 0.42 - 1.5, c.z);
-        mesh.rotation.y = this.rand() * Math.PI;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.scene.add(mesh);
+    // Tall rocky canyon cliffs & crags enclosing both sides of the forest approach!
+    _buildCanyonCliffs() {
+      const cliffMat = new THREE.MeshStandardMaterial({ color: 0x5d5952, roughness: 0.92, flatShading: true });
+      const darkRockMat = new THREE.MeshStandardMaterial({ color: 0x4d4a45, roughness: 0.94, flatShading: true });
+
+      for (let z = 34; z <= 104; z += 10) {
+        for (const side of [-1, 1]) {
+          // Dramatic jagged cliff outcrops rising up along the canyon walls
+          const x = side * (19 + this.rand() * 8);
+          const h = 14 + this.rand() * 14;
+          const r = 6 + this.rand() * 4.5;
+          const y = this.getValleyHeight(x, z);
+          const crag = new THREE.Mesh(
+            new THREE.ConeGeometry(r, h, 6 + Math.floor(this.rand() * 2)),
+            this.rand() > 0.45 ? cliffMat : darkRockMat
+          );
+          crag.position.set(x, y + h * 0.34 - 2.0, z + (this.rand() - 0.5) * 4);
+          crag.rotation.y = this.rand() * Math.PI;
+          crag.castShadow = true;
+          crag.receiveShadow = true;
+          this.scene.add(crag);
+        }
       }
     }
 
@@ -377,19 +369,19 @@
       const peakCount = 26;
       for (let i = 0; i < peakCount; i++) {
         const angle = (i / peakCount) * Math.PI * 2 + (this.rand() - 0.5) * 0.18;
-        const dist = 160 + this.rand() * 85;
-        const height = 50 + this.rand() * 88;
-        const radius = 28 + this.rand() * 32;
+        const dist = 175 + this.rand() * 85;
+        const height = 55 + this.rand() * 90;
+        const radius = 30 + this.rand() * 34;
 
         const geo = new THREE.ConeGeometry(radius, height, 6 + Math.floor(this.rand() * 3));
-        const snowCap = height > 88;
+        const snowCap = height > 92;
         const mat = new THREE.MeshStandardMaterial({
-          color: snowCap ? 0x7b8ea3 : 0x627484,
+          color: snowCap ? 0x6f8399 : 0x556778,
           roughness: 0.95,
           flatShading: true,
         });
         const peak = new THREE.Mesh(geo, mat);
-        peak.position.set(Math.cos(angle) * dist, height * 0.42 - 4, Math.sin(angle) * dist);
+        peak.position.set(Math.cos(angle) * dist, height * 0.42 - 4, Math.sin(angle) * dist + 25);
         peak.rotation.y = this.rand() * Math.PI;
         this.scene.add(peak);
       }
@@ -397,33 +389,34 @@
 
     _createPineTree(scale = 1, tall = false) {
       const group = new THREE.Group();
-      const trunkH = tall ? 2.0 : 1.3;
+      const trunkH = tall ? 2.2 : 1.4;
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.13, 0.22, trunkH, 6),
-        new THREE.MeshStandardMaterial({ color: 0x523724, roughness: 0.92 })
+        new THREE.CylinderGeometry(0.14, 0.24, trunkH, 6),
+        new THREE.MeshStandardMaterial({ color: 0x452d1d, roughness: 0.94 })
       );
       trunk.position.y = trunkH / 2;
       trunk.castShadow = true;
       group.add(trunk);
 
-      const palette = [0x294b36, 0x32583d, 0x244231, 0x3b613f];
+      // Deep, rich evergreen pine colors
+      const palette = [0x1a3824, 0x204228, 0x16301f, 0x274c2c];
       const mat = new THREE.MeshStandardMaterial({
         color: palette[Math.floor(this.rand() * palette.length)],
-        roughness: 0.9,
+        roughness: 0.92,
         flatShading: true,
       });
 
       const tiers = tall
         ? [
-            { y: 2.2, r: 1.05, h: 1.9 },
-            { y: 3.4, r: 0.85, h: 1.7 },
-            { y: 4.5, r: 0.62, h: 1.5 },
-            { y: 5.4, r: 0.4, h: 1.2 },
+            { y: 2.4, r: 1.15, h: 2.1 },
+            { y: 3.7, r: 0.92, h: 1.85 },
+            { y: 4.9, r: 0.68, h: 1.6 },
+            { y: 5.9, r: 0.42, h: 1.3 },
           ]
         : [
-            { y: 1.7, r: 1.25, h: 1.7 },
-            { y: 2.75, r: 0.95, h: 1.5 },
-            { y: 3.65, r: 0.62, h: 1.25 },
+            { y: 1.8, r: 1.32, h: 1.8 },
+            { y: 2.9, r: 1.0, h: 1.6 },
+            { y: 3.85, r: 0.66, h: 1.3 },
           ];
       for (const t of tiers) {
         const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 7), mat);
@@ -439,15 +432,18 @@
 
     _createBoulderCluster(scale = 1) {
       const group = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({ color: 0x736e66, roughness: 0.9, flatShading: true });
-      const mossMat = new THREE.MeshStandardMaterial({ color: 0x4c6e3f, roughness: 0.92, flatShading: true });
+      const mat = new THREE.MeshStandardMaterial({ color: 0x615d56, roughness: 0.92, flatShading: true });
+      const mossMat = new THREE.MeshStandardMaterial({ color: 0x2a4a2b, roughness: 0.94, flatShading: true });
 
       const count = 2 + Math.floor(this.rand() * 3);
       for (let i = 0; i < count; i++) {
-        const r = (0.45 + this.rand() * 0.75) * scale;
-        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), i === 0 ? mat : this.rand() > 0.4 ? mat : mossMat);
-        b.scale.set(1.1 + this.rand() * 0.4, 0.65 + this.rand() * 0.4, 0.9 + this.rand() * 0.4);
-        b.position.set((this.rand() - 0.5) * 1.4 * scale, r * 0.4, (this.rand() - 0.5) * 1.4 * scale);
+        const r = (0.45 + this.rand() * 0.78) * scale;
+        const b = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(r, 0),
+          i === 0 ? mat : this.rand() > 0.45 ? mat : mossMat
+        );
+        b.scale.set(1.15 + this.rand() * 0.4, 0.65 + this.rand() * 0.4, 0.9 + this.rand() * 0.4);
+        b.position.set((this.rand() - 0.5) * 1.45 * scale, r * 0.4, (this.rand() - 0.5) * 1.45 * scale);
         b.rotation.set(this.rand() * 2, this.rand() * 3, this.rand() * 2);
         b.castShadow = true;
         b.receiveShadow = true;
@@ -456,72 +452,110 @@
       return group;
     }
 
-    _buildTreesRocksAndDetails() {
-      // 1. Lush forest & meadow trees across the valley and foothills
-      for (let i = 0; i < 145; i++) {
-        const angle = this.rand() * Math.PI * 2;
-        const dist = 28 + this.rand() * 82;
-        const x = Math.cos(angle) * dist;
-        const z = Math.sin(angle) * dist;
+    _buildDenseForestAndRocks() {
+      // 1. Dense evergreen pine forest lining the entire canyon corridor & cliff rims!
+      for (let i = 0; i < 230; i++) {
+        let x, z;
+        if (i < 155) {
+          // Dense canyon forest framing the approach (z = 26 to 112)
+          z = 26 + this.rand() * 86;
+          const side = this.rand() > 0.5 ? 1 : -1;
+          x = side * (6.2 + this.rand() * 32);
+        } else {
+          // Outer forest encircling the mountain base
+          const angle = this.rand() * Math.PI * 2;
+          const dist = 29 + this.rand() * 72;
+          x = Math.cos(angle) * dist;
+          z = Math.sin(angle) * dist;
+        }
 
-        // Keep Base Camp clearing, approach path, and pond clear
-        if (Math.hypot(x + 22, z - 44) < 9.5) continue;
-        if (Math.hypot(x + 12, z - 36) < 7.5) continue;
-        if (Math.hypot(x - 18, z - 46) < 18.5) continue;
+        // Keep Base Camp clearing & main platform trail corridor clear
+        if (Math.hypot(x, z - 92) < 7.2) continue;
+        if (z > 24 && z < 96 && Math.abs(x) < 5.8) continue;
 
         const y = this.getValleyHeight(x, z);
-        if (y < -0.55) continue;
+        if (y < -0.5) continue;
 
-        const tree = this._createPineTree(0.75 + this.rand() * 1.05, this.rand() > 0.45);
-        tree.position.set(x, y - 0.12, z);
+        const tree = this._createPineTree(0.85 + this.rand() * 1.15, this.rand() > 0.4);
+        tree.position.set(x, y - 0.18, z);
         tree.rotation.y = this.rand() * Math.PI * 2;
         this.scene.add(tree);
       }
 
-      // 2. Sculpted rock formations & boulder outcrops in the valley
-      for (let i = 0; i < 42; i++) {
-        const angle = this.rand() * Math.PI * 2;
-        const dist = 26 + this.rand() * 68;
-        const x = Math.cos(angle) * dist;
-        const z = Math.sin(angle) * dist;
-        if (Math.hypot(x + 22, z - 44) < 8) continue;
-        if (Math.hypot(x - 18, z - 46) < 16) continue;
-        const y = this.getValleyHeight(x, z);
-        if (y < -0.7) continue;
+      // 2. Dense mossy boulder clusters & rock formations along the canyon floor & walls
+      for (let i = 0; i < 72; i++) {
+        let x, z;
+        if (i < 48) {
+          z = 28 + this.rand() * 74;
+          const side = this.rand() > 0.5 ? 1 : -1;
+          x = side * (5.4 + this.rand() * 16);
+        } else {
+          const angle = this.rand() * Math.PI * 2;
+          const dist = 28 + this.rand() * 58;
+          x = Math.cos(angle) * dist;
+          z = Math.sin(angle) * dist;
+        }
+        if (Math.hypot(x, z - 92) < 6.4) continue;
 
-        const cluster = this._createBoulderCluster(0.75 + this.rand() * 1.35);
+        const y = this.getValleyHeight(x, z);
+        if (y < -0.6) continue;
+
+        const cluster = this._createBoulderCluster(0.75 + this.rand() * 1.45);
         cluster.position.set(x, y - 0.1, z);
         this.scene.add(cluster);
 
-        // Occasionally perch a little alpine bird on a scenic valley boulder!
-        if (i < 6 && dist < 58) {
-          this.spawnBird(new THREE.Vector3(x, y + 0.95, z));
+        if (i < 6) {
+          this.spawnBird(new THREE.Vector3(x, y + 1.05, z));
         }
       }
 
-      // 3. Low mossy shrubs & wildflower patches near Base Camp and meadows
-      const shrubMat = new THREE.MeshStandardMaterial({ color: 0x3e6238, roughness: 0.92, flatShading: true });
-      for (let i = 0; i < 38; i++) {
-        const x = -22 + (this.rand() - 0.5) * 48;
-        const z = 40 + (this.rand() - 0.5) * 38;
-        if (Math.hypot(x + 22, z - 44) < 6.5) continue;
-        if (Math.hypot(x - 18, z - 46) < 17) continue;
+      // 3. Dense dark forest undergrowth: ferns, shrubs & fallen mossy logs
+      const shrubPalette = [0x1d3b22, 0x264a28, 0x2f532c];
+      for (let i = 0; i < 85; i++) {
+        const z = 30 + this.rand() * 70;
+        const side = this.rand() > 0.5 ? 1 : -1;
+        const x = side * (4.8 + this.rand() * 15);
+        if (Math.hypot(x, z - 92) < 5.8) continue;
         const y = this.getValleyHeight(x, z);
         if (y < -0.5) continue;
-        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + this.rand() * 0.35, 0), shrubMat);
-        bush.scale.set(1.2, 0.72, 1.1);
+
+        const bush = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.48 + this.rand() * 0.42, 0),
+          new THREE.MeshStandardMaterial({
+            color: shrubPalette[Math.floor(this.rand() * shrubPalette.length)],
+            roughness: 0.94,
+            flatShading: true,
+          })
+        );
+        bush.scale.set(1.25, 0.72, 1.15);
         bush.position.set(x, y + 0.2, z);
         bush.castShadow = true;
         this.scene.add(bush);
       }
 
-      const flowerColors = [0xf7d060, 0xfff5e4, 0xd884a4, 0x8bb8e8, 0xe89054];
-      const stemGeo = new THREE.SphereGeometry(0.13, 5, 5);
-      for (let i = 0; i < 65; i++) {
-        const x = -18 + (this.rand() - 0.5) * 34;
-        const z = 42 + (this.rand() - 0.5) * 26;
+      // Fallen mossy logs along the forest floor
+      const logMat = new THREE.MeshStandardMaterial({ color: 0x4c3423, roughness: 0.95 });
+      for (let i = 0; i < 12; i++) {
+        const z = 34 + i * 5.2;
+        const side = i % 2 === 0 ? -1 : 1;
+        const x = side * (6.8 + this.rand() * 5.5);
         const y = this.getValleyHeight(x, z);
-        if (y < -0.4) continue;
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 3.2, 6), logMat);
+        log.rotation.z = Math.PI / 2;
+        log.rotation.y = this.rand() * Math.PI;
+        log.position.set(x, y + 0.18, z);
+        log.castShadow = true;
+        this.scene.add(log);
+      }
+
+      // Wildflower accents tucked into the dark moss
+      const flowerColors = [0xf2c85b, 0xfff3de, 0xd47d9e, 0x82b0e0];
+      const stemGeo = new THREE.SphereGeometry(0.13, 5, 5);
+      for (let i = 0; i < 75; i++) {
+        const z = 38 + this.rand() * 60;
+        const x = (this.rand() - 0.5) * 20;
+        const y = this.getValleyHeight(x, z);
+        if (y < -0.4 || y > 3.5) continue;
         const f = new THREE.Mesh(
           stemGeo,
           new THREE.MeshStandardMaterial({
@@ -534,7 +568,7 @@
       }
     }
 
-    // Wildlife: Spawn a perched alpine songbird that chirps and flies away when Ada approaches
+    // Wildlife: Perched alpine songbird that chirps and flies away when Ada approaches
     spawnBird(perchPos) {
       const group = new THREE.Group();
       group.position.copy(perchPos);
@@ -578,7 +612,7 @@
         wingL,
         wingR,
         perchPos: perchPos.clone(),
-        state: 'perched', // 'perched' | 'flying' | 'gone'
+        state: 'perched',
         vel: new THREE.Vector3(),
         flyTimer: 0,
         chirpTimer: 1.5 + this.rand() * 5.0,
@@ -630,10 +664,8 @@
         this.summitFlag.rotation.y = Math.sin(time * 2.6) * 0.25;
       }
 
-      // Update perched & startled alpine birds
       for (const b of this.birds) {
         if (b.state === 'perched') {
-          // Gentle head/body bob and occasional tiny hop
           const bob = Math.max(0, Math.sin(time * 3.2 + b.hopPhase)) * 0.04;
           b.group.position.y = b.perchPos.y + bob;
           b.wingL.rotation.z = 0.25;
@@ -641,7 +673,6 @@
 
           if (playerPos) {
             const dist = b.group.position.distanceTo(playerPos);
-            // Soft ambient chirp when Ada is reasonably close
             b.chirpTimer -= dt;
             if (b.chirpTimer <= 0 && dist < 24) {
               if (sound) sound.playBirdChirp(Math.max(0.02, 0.075 * (1 - dist / 26)));
@@ -649,7 +680,6 @@
               b.group.rotation.y += (Math.random() - 0.5) * 1.2;
             }
 
-            // Startle and fly away when Ada approaches closely!
             if (dist < 4.3) {
               b.state = 'flying';
               b.flyTimer = 0;
@@ -664,7 +694,6 @@
           }
         } else if (b.state === 'flying') {
           b.flyTimer += dt;
-          // Graceful banking curve upward into the sky
           const bankAngle = 0.45 * dt;
           const vx = b.vel.x * Math.cos(bankAngle) - b.vel.z * Math.sin(bankAngle);
           const vz = b.vel.x * Math.sin(bankAngle) + b.vel.z * Math.cos(bankAngle);
@@ -675,7 +704,6 @@
           b.group.position.addScaledVector(b.vel, dt);
           b.group.rotation.y = Math.atan2(b.vel.x, b.vel.z);
 
-          // Rapid joyful wing flapping
           const flap = Math.sin(b.flyTimer * 26) * 0.9;
           b.wingL.rotation.z = flap;
           b.wingR.rotation.z = -flap;
@@ -685,7 +713,6 @@
             b.group.visible = false;
           }
         } else if (b.state === 'gone' && playerPos) {
-          // Quietly return to perch once Ada has moved far away
           if (playerPos.distanceTo(b.perchPos) > 26) {
             b.state = 'perched';
             b.group.position.copy(b.perchPos);

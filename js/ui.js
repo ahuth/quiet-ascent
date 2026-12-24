@@ -68,7 +68,7 @@
     updateHud(altitudeMeters, campName, hasGrapple) {
       const alt = Math.max(0, Math.round(altitudeMeters));
       this.altitudeEl.textContent = `${alt} m`;
-      const pct = Math.min(100, Math.max(0, (altitudeMeters / 72) * 100));
+      const pct = Math.min(100, Math.max(0, (altitudeMeters / 44) * 100));
       this.altitudeFill.style.width = `${pct.toFixed(1)}%`;
       this.campNameEl.textContent = campName;
       if (hasGrapple) {

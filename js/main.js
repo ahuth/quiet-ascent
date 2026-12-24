@@ -36,7 +36,7 @@
       this.highestCampId = 0;
       this.playerPos = this.currentCamp.spawnPos.clone();
       this.playerVel = new THREE.Vector3();
-      this.playerYaw = 2.45; // Facing northeast toward the foothill trail & mountain!
+      this.playerYaw = Math.PI; // Facing straight down the wooded canyon toward the mountain!
       this.grounded = true;
       this.groundPlatform = null;
       this.groundSurface = 'stone';
@@ -164,9 +164,9 @@
       this.sound.playCampSave();
       this.ui.hideTitleShowHud();
       this.input.allowPointerLock = true;
-      this.camYaw = -0.68; // Look from behind Ada toward the towering mountain ahead
-      this.camPitch = 0.22;
-      this.ui.showToast('Base Camp · Follow the mossy stepping stones toward the mountain!', 4400);
+      this.camYaw = 0.0; // Look from behind Ada down the forested canyon toward the mountain
+      this.camPitch = 0.16;
+      this.ui.showToast('Base Camp · Head down the forest canyon toward the mountain!', 4400);
     }
 
     _onResize() {
@@ -489,8 +489,8 @@
         // Solid horizontal collision against cave walls, arch pillars & side rocks
         this._resolveWallCollisions();
 
-        // Keep Ada inside the valley basin bounds
-        const maxWorldR = 110;
+        // Keep Ada inside the valley & canyon bounds
+        const maxWorldR = 145;
         if (horizDist > maxWorldR) {
           const clamp = maxWorldR / horizDist;
           this.playerPos.x *= clamp;
@@ -651,10 +651,10 @@
 
     _updateCamera(dt) {
       if (!this.started) {
-        // Scenic live mountain orbit on the Title Screen
-        const angle = this.elapsedTime * 0.14 + 1.15;
-        this.camera.position.set(Math.cos(angle) * 58, 32 + Math.sin(this.elapsedTime * 0.25) * 4, Math.sin(angle) * 58);
-        this.camera.lookAt(0, 26, 0);
+        // Scenic live view orbiting the forested canyon & rising mountain on the Title Screen
+        const angle = this.elapsedTime * 0.11 + 1.3;
+        this.camera.position.set(Math.cos(angle) * 68, 34 + Math.sin(this.elapsedTime * 0.25) * 4, Math.sin(angle) * 68 + 20);
+        this.camera.lookAt(0, 22, 16);
         return;
       }
 
