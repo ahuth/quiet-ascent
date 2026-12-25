@@ -23,7 +23,26 @@
       this.gamepadIndex = null;
       this.gamepadType = 'generic'; // 'playstation' | 'generic'
       this.prevGpButtons = [];
-      this.lastInputMode = 'keyboard'; // 'keyboard' | 'gamepad'
+      this.lastInputMode = 'keyboard'; // 'keyboard' | 'gamepad' | 'touch'
+
+      // Touch state (Option 1: Invisible floating left stick + right drag look / tap jump / swipe down crouch)
+      this.touchMoveTouch = null;
+      this.touchRightTouch = null;
+      this.touchMoveX = 0;
+      this.touchMoveZ = 0;
+      this.touchLookDeltaX = 0;
+      this.touchLookDeltaY = 0;
+      this.touchJumpHeld = false;
+      this.touchJumpJustPressed = false;
+      this.touchJumpHoldTimer = 0;
+      this.touchCrouchHeld = false;
+      this.touchCrouchJustPressed = false;
+      this._touchCrouchReleaseNext = false;
+      this._touchInteractQueued = false;
+
+      this._stickBaseEl = document.getElementById('touch-stick-base');
+      this._stickKnobEl = document.getElementById('touch-stick-knob');
+      this._rippleEl = document.getElementById('touch-ripple');
 
       // Unified per-frame outputs
       this.moveX = 0;
@@ -63,7 +82,10 @@
       window.addEventListener('blur', () => {
         this.keys = {};
         this.isDragging = false;
+        this._resetTouchState();
       });
+
+      this._bindTouchEvents();
 
       document.addEventListener('pointerlockchange', () => {
         this.isPointerLocked = document.pointerLockElement === this.canvas;
@@ -122,6 +144,219 @@
       });
     }
 
+    triggerInteract() {
+      this._touchInteractQueued = true;
+    }
+
+    _resetTouchState() {
+      this.touchMoveTouch = null;
+      this.touchRightTouch = null;
+      this.touchMoveX = 0;
+      this.touchMoveZ = 0;
+      this.touchLookDeltaX = 0;
+      this.touchLookDeltaY = 0;
+      this.touchJumpHeld = false;
+      this.touchJumpJustPressed = false;
+      this.touchJumpHoldTimer = 0;
+      this.touchCrouchHeld = false;
+      this.touchCrouchJustPressed = false;
+      this._touchCrouchReleaseNext = false;
+      if (this._stickBaseEl) this._stickBaseEl.classList.remove('active');
+    }
+
+    _showTouchRipple(x, y, isCrouch = false) {
+      if (!this._rippleEl) return;
+      this._rippleEl.style.left = `${x}px`;
+      this._rippleEl.style.top = `${y}px`;
+      this._rippleEl.classList.toggle('crouch', isCrouch);
+      this._rippleEl.classList.remove('animate');
+      void this._rippleEl.offsetWidth;
+      this._rippleEl.classList.add('animate');
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate(isCrouch ? 12 : 8);
+        } catch (_) {
+          // ignore
+        }
+      }
+    }
+
+    _updateStickVisual(anchorX, anchorY, dx, dy) {
+      if (!this._stickBaseEl || !this._stickKnobEl) return;
+      this._stickBaseEl.style.left = `${anchorX}px`;
+      this._stickBaseEl.style.top = `${anchorY}px`;
+      this._stickBaseEl.classList.add('active');
+      this._stickKnobEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    }
+
+    _bindTouchEvents() {
+      const MOVE_RADIUS = 54;
+      const RECENTER_DIST = 72;
+
+      this.canvas.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          this.lastInputMode = 'touch';
+          const halfW = window.innerWidth * 0.5;
+          const now = performance.now();
+
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.clientX < halfW && !this.touchMoveTouch) {
+              this.touchMoveTouch = {
+                id: t.identifier,
+                anchorX: t.clientX,
+                anchorY: t.clientY,
+                curX: t.clientX,
+                curY: t.clientY,
+              };
+              this.touchMoveX = 0;
+              this.touchMoveZ = 0;
+              this._updateStickVisual(t.clientX, t.clientY, 0, 0);
+            } else if (t.clientX >= halfW && !this.touchRightTouch) {
+              this.touchRightTouch = {
+                id: t.identifier,
+                startX: t.clientX,
+                startY: t.clientY,
+                lastX: t.clientX,
+                lastY: t.clientY,
+                startTime: now,
+                totalMove: 0,
+                mode: 'undecided', // 'undecided' | 'look' | 'crouch' | 'jump'
+                maxY: t.clientY,
+              };
+            } else if (t.clientX >= halfW && this.touchRightTouch) {
+              // Secondary right-side tap while looking or crouching triggers Jump (great for Long Jump!)
+              this.touchJumpJustPressed = true;
+              this.touchJumpHoldTimer = 0.22;
+              this._showTouchRipple(t.clientX, t.clientY, false);
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      this.canvas.addEventListener(
+        'touchmove',
+        (e) => {
+          e.preventDefault();
+          this.lastInputMode = 'touch';
+          const now = performance.now();
+
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+
+            if (this.touchMoveTouch && t.identifier === this.touchMoveTouch.id) {
+              const mt = this.touchMoveTouch;
+              mt.curX = t.clientX;
+              mt.curY = t.clientY;
+              let dx = mt.curX - mt.anchorX;
+              let dy = mt.curY - mt.anchorY;
+              const dist = Math.hypot(dx, dy);
+
+              // Softly recenter anchor if thumb drags far past radius so reversing direction is instant
+              if (dist > RECENTER_DIST) {
+                const pull = dist - RECENTER_DIST;
+                mt.anchorX += (dx / dist) * pull;
+                mt.anchorY += (dy / dist) * pull;
+                dx = mt.curX - mt.anchorX;
+                dy = mt.curY - mt.anchorY;
+              }
+
+              const clampedDist = Math.min(Math.hypot(dx, dy), MOVE_RADIUS);
+              const angle = Math.atan2(dy, dx);
+              const visDx = Math.cos(angle) * clampedDist;
+              const visDy = Math.sin(angle) * clampedDist;
+              const norm = this._applyDeadzone(visDx / MOVE_RADIUS, visDy / MOVE_RADIUS, 0.12);
+              this.touchMoveX = norm.x;
+              this.touchMoveZ = norm.y;
+              this._updateStickVisual(mt.anchorX, mt.anchorY, visDx, visDy);
+            } else if (this.touchRightTouch && t.identifier === this.touchRightTouch.id) {
+              const rt = this.touchRightTouch;
+              const dx = t.clientX - rt.lastX;
+              const dy = t.clientY - rt.lastY;
+              rt.lastX = t.clientX;
+              rt.lastY = t.clientY;
+              rt.totalMove += Math.hypot(dx, dy);
+              if (t.clientY > rt.maxY) rt.maxY = t.clientY;
+
+              const totalDx = t.clientX - rt.startX;
+              const totalDy = t.clientY - rt.startY;
+              const dtMs = now - rt.startTime;
+
+              if (rt.mode === 'undecided') {
+                if (totalDy > 26 && Math.abs(totalDy) > Math.abs(totalDx) * 1.35 && dtMs < 280) {
+                  // Swipe Down -> Crouch / Slide / Dive
+                  rt.mode = 'crouch';
+                  this.touchCrouchHeld = true;
+                  this.touchCrouchJustPressed = true;
+                  this._touchCrouchReleaseNext = false;
+                  rt.maxY = t.clientY;
+                  this._showTouchRipple(t.clientX, t.clientY, true);
+                } else if (totalDy < -26 && Math.abs(totalDy) > Math.abs(totalDx) * 1.35 && dtMs < 240) {
+                  // Flick Up -> Jump (hold finger to hold jump)
+                  rt.mode = 'jump';
+                  this.touchJumpJustPressed = true;
+                  this.touchJumpHeld = true;
+                  this._showTouchRipple(t.clientX, t.clientY, false);
+                } else if (rt.totalMove > 14) {
+                  rt.mode = 'look';
+                }
+              }
+
+              if (rt.mode === 'look') {
+                this.touchLookDeltaX += dx * 1.55;
+                this.touchLookDeltaY += dy * 1.35;
+              } else if (rt.mode === 'crouch') {
+                // Swipe Down -> Up in one fluid stroke = Long Jump!
+                if (rt.maxY - t.clientY > 28) {
+                  rt.mode = 'jump';
+                  this.touchJumpJustPressed = true;
+                  this.touchJumpHeld = true;
+                  this.touchJumpHoldTimer = 0.24;
+                  // Keep crouchHeld true for this frame so Ada triggers Long Jump, then release next frame
+                  this._touchCrouchReleaseNext = true;
+                  this._showTouchRipple(t.clientX, t.clientY, false);
+                }
+              }
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      const endTouch = (e) => {
+        const now = performance.now();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+
+          if (this.touchMoveTouch && t.identifier === this.touchMoveTouch.id) {
+            this.touchMoveTouch = null;
+            this.touchMoveX = 0;
+            this.touchMoveZ = 0;
+            if (this._stickBaseEl) this._stickBaseEl.classList.remove('active');
+          } else if (this.touchRightTouch && t.identifier === this.touchRightTouch.id) {
+            const rt = this.touchRightTouch;
+            const dtMs = now - rt.startTime;
+            if (rt.mode === 'undecided' && dtMs < 240 && rt.totalMove < 16) {
+              // Quick Tap -> Jump
+              this.touchJumpJustPressed = true;
+              this.touchJumpHoldTimer = 0.22;
+              this._showTouchRipple(t.clientX, t.clientY, false);
+            }
+            this.touchRightTouch = null;
+            this.touchJumpHeld = false;
+            this.touchCrouchHeld = false;
+            this._touchCrouchReleaseNext = false;
+          }
+        }
+      };
+
+      this.canvas.addEventListener('touchend', endTouch, { passive: true });
+      this.canvas.addEventListener('touchcancel', endTouch, { passive: true });
+    }
+
     _keyJustPressed(code) {
       return !!this.keys[code] && !this.prevKeys[code];
     }
@@ -148,11 +383,13 @@
         kbZ /= kbLen;
       }
 
-      // Mouse & Arrow look
-      let lookX = this.mouseDeltaX * 0.0027;
-      let lookY = this.mouseDeltaY * 0.0023;
+      // Mouse, Touch & Arrow look
+      let lookX = (this.mouseDeltaX + this.touchLookDeltaX) * 0.0027;
+      let lookY = (this.mouseDeltaY + this.touchLookDeltaY) * 0.0023;
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
+      this.touchLookDeltaX = 0;
+      this.touchLookDeltaY = 0;
 
       const arrowSpeed = 2.15 * dt;
       if (this.keys['ArrowLeft']) lookX -= arrowSpeed;
@@ -249,7 +486,32 @@
         }
       }
 
-      if (Math.hypot(gpMoveX, gpMoveZ) > Math.hypot(kbX, kbZ)) {
+      if (this.touchJumpHoldTimer > 0) {
+        this.touchJumpHoldTimer = Math.max(0, this.touchJumpHoldTimer - dt);
+      }
+
+      const touchJumpHeldNow = this.touchJumpHeld || this.touchJumpHoldTimer > 0;
+      if (touchJumpHeldNow) jumpHeld = true;
+      if (this.touchJumpJustPressed) jumpPressed = true;
+      if (this.touchCrouchHeld) crouchHeld = true;
+      if (this.touchCrouchJustPressed) crouchPressed = true;
+      if (this._touchInteractQueued) interactPressed = true;
+
+      this.touchJumpJustPressed = false;
+      this.touchCrouchJustPressed = false;
+      this._touchInteractQueued = false;
+      if (this._touchCrouchReleaseNext) {
+        this.touchCrouchHeld = false;
+        this._touchCrouchReleaseNext = false;
+      }
+
+      const gpMag = Math.hypot(gpMoveX, gpMoveZ);
+      const kbMag = Math.hypot(kbX, kbZ);
+      const touchMag = Math.hypot(this.touchMoveX, this.touchMoveZ);
+      if (touchMag >= gpMag && touchMag >= kbMag && touchMag > 0) {
+        this.moveX = this.touchMoveX;
+        this.moveZ = this.touchMoveZ;
+      } else if (gpMag > kbMag) {
         this.moveX = gpMoveX;
         this.moveZ = gpMoveZ;
       } else {

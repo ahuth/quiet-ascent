@@ -2,13 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Quiet Ascent</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div id="game-container">
     <canvas id="game-canvas"></canvas>
+
+    <!-- Transient touch feedback (only visible while touching) -->
+    <div id="touch-feedback" aria-hidden="true">
+      <div id="touch-stick-base" class="touch-stick-base">
+        <div id="touch-stick-knob" class="touch-stick-knob"></div>
+      </div>
+      <div id="touch-ripple" class="touch-ripple"></div>
+    </div>
 
     <!-- Soft respawn / transition veil -->
     <div id="fade-overlay"></div>
@@ -202,6 +210,17 @@
               <li><span>Long Jump</span><strong>Slide / Crouch + A</strong></li>
               <li><span>Read / Inspect</span><strong>X / Square</strong></li>
               <li><span>Return to Camp</span><strong>Select / Back</strong></li>
+            </ul>
+          </div>
+          <div class="help-col">
+            <h3>Touch (Mobile)</h3>
+            <ul>
+              <li><span>Move</span><strong>Drag Left Side</strong></li>
+              <li><span>Look Camera</span><strong>Drag Right Side</strong></li>
+              <li><span>Jump</span><strong>Tap / Flick Up Right</strong></li>
+              <li><span>Crouch / Slide / Dive</span><strong>Swipe Down &amp; Hold Right</strong></li>
+              <li><span>Long Jump</span><strong>Swipe Down &rarr; Up Right</strong></li>
+              <li><span>Read / Inspect</span><strong>Tap Prompt</strong></li>
             </ul>
           </div>
         </div>

@@ -229,6 +229,11 @@
         else this.ui.openHelp();
       });
 
+      this.ui.interactPrompt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.input.triggerInteract();
+      });
+
       this.input.onGamepadChange = (connected) => {
         this.ui.setGamepadConnected(connected);
       };
@@ -238,10 +243,12 @@
       const unlock = () => {
         this.sound.init();
         window.removeEventListener('keydown', unlock);
+        window.removeEventListener('touchstart', unlock);
         window.removeEventListener('pointerdown', unlock);
       };
       window.addEventListener('keydown', unlock, { passive: true });
       window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('touchstart', unlock, { passive: true });
     }
 
     _updateContextualHints(dt) {
@@ -251,6 +258,7 @@
       }
 
       const isGamepad = this.input.lastInputMode === 'gamepad';
+      const isTouch = this.input.lastInputMode === 'touch';
       const isPlayStation = this.input.gamepadType === 'playstation';
 
       // 1. Track move & look completion at the start of the game
@@ -290,7 +298,12 @@
       }
 
       if (!this.moveLookHintDone) {
-        if (isGamepad) {
+        if (isTouch) {
+          this.ui.showControlHint([
+            { key: 'Left Drag', label: 'Move' },
+            { key: 'Right Drag', label: 'Look' },
+          ]);
+        } else if (isGamepad) {
           this.ui.showControlHint([
             { key: 'L Stick', label: 'Move' },
             { key: 'R Stick', label: 'Look' },
@@ -303,7 +316,7 @@
         }
       } else if (!this.jumpHintDone && nearFirstJumps) {
         this.ui.showControlHint([
-          { key: isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
+          { key: isTouch ? 'Right Tap' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
         ]);
       } else {
         this.ui.hideControlHint();
@@ -622,7 +635,7 @@
           if (nearest.type === 'note') {
             nearest.read = true;
             this.sound.playNoteOpen();
-            this.ui.openNote(nearest, this.input.gamepadConnected, this.input.gamepadType);
+            this.ui.openNote(nearest, this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
           } else if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap();

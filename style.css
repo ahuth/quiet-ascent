@@ -16,12 +16,16 @@
   margin: 0;
   padding: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: var(--bg-dark);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: #faf6ef;
@@ -31,12 +35,14 @@ html, body {
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
 }
 
 #game-canvas {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
   cursor: grab;
 }
 
@@ -659,4 +665,92 @@ html, body {
   .reveal-heading {
     font-size: 32px;
   }
+}
+
+
+/* Transient Touch Feedback (Option 1: Invisible Floating Zones) */
+#touch-feedback {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  overflow: hidden;
+}
+
+.touch-stick-base {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  margin-top: -48px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 248, 236, 0.28);
+  background: rgba(255, 248, 236, 0.06);
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  will-change: left, top, opacity, transform;
+}
+
+.touch-stick-base.active {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.touch-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
+  border-radius: 50%;
+  background: rgba(255, 248, 236, 0.32);
+  border: 1px solid rgba(255, 248, 236, 0.48);
+  will-change: transform;
+}
+
+.touch-ripple {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  margin-left: -28px;
+  margin-top: -28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 248, 236, 0.55);
+  background: rgba(255, 248, 236, 0.12);
+  opacity: 0;
+  transform: scale(0.5);
+  pointer-events: none;
+}
+
+.touch-ripple.crouch {
+  border-color: rgba(236, 123, 94, 0.7);
+  background: rgba(236, 123, 94, 0.16);
+}
+
+.touch-ripple.animate {
+  animation: touchRippleOut 0.34s ease-out forwards;
+}
+
+@keyframes touchRippleOut {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+#interact-prompt {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.help-card {
+  max-height: 88dvh;
+  overflow-y: auto;
 }

@@ -100,7 +100,13 @@
     }
 
     showPrompt(text, inputMode, gamepadType) {
-      this.interactKey.textContent = inputMode === 'gamepad' ? (gamepadType === 'playstation' ? '□' : 'X') : 'E';
+      if (inputMode === 'touch') {
+        this.interactKey.textContent = 'Tap';
+      } else if (inputMode === 'gamepad') {
+        this.interactKey.textContent = gamepadType === 'playstation' ? '□' : 'X';
+      } else {
+        this.interactKey.textContent = 'E';
+      }
       this.interactText.textContent = text;
       this.interactPrompt.classList.remove('hidden');
     }
@@ -137,8 +143,12 @@
       this.hud.classList.toggle('cinematic', active);
     }
 
-    openNote(noteData, gamepadConnected = false, gamepadType = 'generic') {
-      const slideBtn = gamepadConnected ? (gamepadType === 'playstation' ? 'Circle' : 'B') : 'Shift';
+    openNote(noteData, gamepadConnected = false, gamepadType = 'generic', isTouch = false) {
+      const slideBtn = isTouch
+        ? 'Swipe Down'
+        : gamepadConnected
+          ? (gamepadType === 'playstation' ? 'Circle' : 'B')
+          : 'Shift';
       this.noteTitle.textContent = noteData.title;
       this.noteBody.textContent = '';
       const parts = noteData.body.split('{SLIDE_BTN}');
