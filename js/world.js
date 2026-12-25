@@ -1106,7 +1106,7 @@
 
       for (const [tx, tz, sc] of treeRingSpots) {
         const y = this.getGrottoGroundHeight(tx, tz);
-        if (y === null || y < -3.2) continue;
+        if (y === null || y < this.waterLevel + 0.15) continue;
         this._queueBroadleafInstance(tx, y - 0.15, tz, sc, this.rand() * Math.PI * 2);
         // Solid trunk collider
         this.wallColliders.push({
@@ -1136,6 +1136,7 @@
 
         const r = 0.65 + this.rand() * 1.1;
         const isBush = i % 3 === 0;
+        if (isBush && y < this.waterLevel + 0.1) continue;
         pInst.set(x, y + r * 0.32, z);
         eInst.set(this.rand(), this.rand() * 3, this.rand());
         qInst.setFromEuler(eInst);

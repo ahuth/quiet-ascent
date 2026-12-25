@@ -1421,7 +1421,7 @@
 
       const walkC = this._addBoxPlatform(new THREE.Vector3(-2.4, 0.24, 47.4), 4.4, 0.55, 13.4, 0.36, 'wood');
       this._addTimberSupports(walkC, { dropHeight: 3.6 });
-      this._addSignpost(new THREE.Vector3(1.8, 0.24, 41.8), Math.PI);
+      this._addSignpost(new THREE.Vector3(-2.87, 0.24, 41.16), Math.PI - 0.6);
 
       // Two mossy banks and the stump of a cut cedar
       this._addGrassPlatform(new THREE.Vector3(0.0, 0.42, 37.0), 2.5, 4.4, { blossomAngle: 0.7 });
@@ -1454,58 +1454,13 @@
       this._addTimberSupports(wfPromenade, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 11.0, endStruts: true });
       this._addSignpost(new THREE.Vector3(-14.2, 7.65, -13.6), Math.PI - 0.22);
 
-      // Grotto Rock Arch Ledge (with sculpted mossy stone arch & warm lantern)
+      // Grotto cliff shelf turning East toward Campsite 1
       const archLedgePos = new THREE.Vector3(-11.2, 8.9, -17.0);
-      this._addShelf(archLedgePos, 3.0, -26, 6);
-      this._addMossyRockArch(archLedgePos, 0.24, 5.4, 5.4);
+      this._addShelf(archLedgePos, 3.0, -26, 6, -0.6);
 
       // Final clean stone pillar stepping up into Campsite 1
       this._addGrassPlatform(new THREE.Vector3(-6.8, 9.8, -20.0), 2.5, 13.0, { blossomAngle: -0.9 });
       return meadowTrail;
-    }
-
-    _addMossyRockArch(centerPos, rotY, span = 5.4, height = 5.4) {
-      const g = new THREE.Group();
-      g.position.copy(centerPos);
-      g.rotation.y = rotY;
-
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
-
-      for (const side of [-1, 1]) {
-        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.96, height, 7), this.matCliffRock);
-        pillar.position.set(side * (span / 2), height / 2 - 0.6, 0);
-        pillar.rotation.z = side * 0.12;
-        pillar.castShadow = true;
-        g.add(pillar);
-
-        const lx = side * (span / 2);
-        this.wallColliders.push({
-          type: 'cylinder',
-          cx: centerPos.x + lx * cosR,
-          cz: centerPos.z - lx * sinR,
-          radius: 0.85,
-          minY: centerPos.y - 1.0,
-          maxY: centerPos.y + height,
-        });
-      }
-
-      const capStone = new THREE.Mesh(new THREE.DodecahedronGeometry(span * 0.36, 0), this.matCliffRock);
-      capStone.scale.set(1.65, 0.45, 0.65);
-      capStone.position.set(0, height - 0.3, 0);
-      capStone.castShadow = true;
-      g.add(capStone);
-
-      const mossCap = new THREE.Mesh(new THREE.DodecahedronGeometry(span * 0.34, 0), this.matGrassTop);
-      mossCap.scale.set(1.6, 0.24, 0.6);
-      mossCap.position.set(0, height + 0.15, 0);
-      g.add(mossCap);
-
-      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.3, 6), this.matAmberGlow);
-      lantern.position.set(0, height - 1.25, 0);
-      g.add(lantern);
-
-      this.scene.add(g);
     }
 
     // =========================================================================
