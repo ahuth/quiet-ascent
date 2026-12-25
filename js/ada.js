@@ -73,8 +73,9 @@
           const b = (i + 1) * ringStride + j;
           const c = (i + 1) * ringStride + (j + 1);
           const d = i * ringStride + (j + 1);
-          indices.push(a, b, d);
-          indices.push(b, c, d);
+          // Outward-facing winding (B x T = +N) so curls catch sunlight & cel-shading properly
+          indices.push(a, d, b);
+          indices.push(b, d, c);
         }
       }
 
@@ -90,8 +91,10 @@
       const rampSoft = this.textures ? this.textures.toonRampSoft : null;
 
       // Crisp untextured Wind Waker HD cel-soft shading on Ada, with real metallic brass accents!
-      const matSkin = new THREE.MeshToonMaterial({ color: 0xf4c3a4, gradientMap: rampSoft });
-      const matHair = new THREE.MeshToonMaterial({ color: 0x241611, gradientMap: rampSoft });
+      const matSkin = new THREE.MeshToonMaterial({ color: 0xf1bc98, gradientMap: rampSoft });
+      const matNose = new THREE.MeshToonMaterial({ color: 0xe8ab85, gradientMap: rampSoft });
+      const matHair = new THREE.MeshToonMaterial({ color: 0x3b2316, gradientMap: rampSoft });
+      const matBrow = new THREE.MeshToonMaterial({ color: 0x2c1a10, gradientMap: rampSoft });
       const matTunic = new THREE.MeshToonMaterial({ color: 0xf6f7f2, gradientMap: rampSoft });
       const matVest = new THREE.MeshToonMaterial({ color: 0x247875, gradientMap: rampSoft });
       const matScarf = new THREE.MeshToonMaterial({ color: 0xeb4d60, gradientMap: rampSoft });
@@ -101,8 +104,12 @@
       const matPackStrap = new THREE.MeshToonMaterial({ color: 0x734526, gradientMap: ramp });
       const matBedroll = new THREE.MeshToonMaterial({ color: 0xd14f30, gradientMap: rampSoft });
       const matBrass = new THREE.MeshStandardMaterial({ color: 0xf5be48, roughness: 0.22, metalness: 0.86, envMapIntensity: 1.35 });
-      const matEye = new THREE.MeshStandardMaterial({ color: 0x16100e, roughness: 0.14, envMapIntensity: 1.1 });
-      const matCheek = new THREE.MeshToonMaterial({ color: 0xeb887c, gradientMap: rampSoft });
+      const matSclera = new THREE.MeshToonMaterial({ color: 0xfaf7f2, gradientMap: rampSoft });
+      const matIris = new THREE.MeshStandardMaterial({ color: 0x3e2415, roughness: 0.22, envMapIntensity: 0.85 });
+      const matPupil = new THREE.MeshStandardMaterial({ color: 0x120b08, roughness: 0.12, envMapIntensity: 1.0 });
+      const matCatchlight = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const matMouth = new THREE.MeshToonMaterial({ color: 0xb85c54, gradientMap: rampSoft });
+      const matCheek = new THREE.MeshToonMaterial({ color: 0xeda090, gradientMap: rampSoft });
 
       // Legs (nimble child-like proportions, standing height ~1.30m)
       this.leftLeg = new THREE.Group();
@@ -239,52 +246,112 @@
 
       this.torso.add(this.rightArm);
 
-      // Head
+      // Head (soft child-like oval with expressive human features facing +Z local)
       this.headGroup = new THREE.Group();
       this.headGroup.position.y = 0.39;
 
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.205, 16, 14), matSkin);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.205, 24, 20), matSkin);
+      head.scale.set(0.98, 1.03, 0.96);
       head.castShadow = true;
       this.headGroup.add(head);
 
-      // Eyes & rosy cheeks (facing +Z local)
-      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), matEye);
-      lEye.position.set(-0.07, 0.015, 0.188);
-      const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), matEye);
-      rEye.position.set(0.07, 0.015, 0.188);
-      const lCheek = new THREE.Mesh(new THREE.SphereGeometry(0.027, 6, 6), matCheek);
-      lCheek.scale.set(1.2, 0.7, 0.5);
-      lCheek.position.set(-0.108, -0.036, 0.172);
-      const rCheek = new THREE.Mesh(new THREE.SphereGeometry(0.027, 6, 6), matCheek);
-      rCheek.scale.set(1.2, 0.7, 0.5);
-      rCheek.position.set(0.108, -0.036, 0.172);
-      this.headGroup.add(lEye, rEye, lCheek, rCheek);
+      // Cute ears peeking out from the sides of her curls
+      for (const side of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), matSkin);
+        ear.scale.set(0.48, 1.08, 0.78);
+        ear.position.set(side * 0.196, -0.008, -0.004);
+        ear.rotation.y = side * -0.18;
+        this.headGroup.add(ear);
+      }
+
+      // Expressive human eyes (sclera, warm brown iris, pupil, bright catchlight & upper lash line)
+      for (const side of [-1, 1]) {
+        const eyeGroup = new THREE.Group();
+        eyeGroup.position.set(side * 0.068, 0.012, 0.178);
+        eyeGroup.rotation.y = side * 0.30;
+        eyeGroup.rotation.x = -0.04;
+
+        const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.031, 14, 12), matSclera);
+        sclera.scale.set(1.05, 1.14, 0.42);
+        eyeGroup.add(sclera);
+
+        const iris = new THREE.Mesh(new THREE.SphereGeometry(0.021, 14, 12), matIris);
+        iris.scale.set(1.0, 1.12, 0.32);
+        iris.position.set(0, 0.001, 0.008);
+        eyeGroup.add(iris);
+
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), matPupil);
+        pupil.scale.set(1.0, 1.08, 0.28);
+        pupil.position.set(0, 0.001, 0.0125);
+        eyeGroup.add(pupil);
+
+        const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.0052, 8, 8), matCatchlight);
+        catchlight.position.set(-0.007, 0.01, 0.0155);
+        eyeGroup.add(catchlight);
+
+        this.headGroup.add(eyeGroup);
+
+        // Single soft, friendly arched eyebrow cleanly above each eye
+        const brow = new THREE.Mesh(
+          new THREE.TorusGeometry(0.034, 0.0046, 6, 12, Math.PI * 0.56),
+          matBrow
+        );
+        brow.position.set(side * 0.068, 0.044, 0.177);
+        brow.rotation.y = side * 0.30;
+        brow.rotation.z = Math.PI * 0.22 + side * 0.05;
+        brow.scale.set(1.06, 0.65, 0.6);
+        this.headGroup.add(brow);
+
+        // Subtle soft cheek blush
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), matCheek);
+        cheek.scale.set(1.15, 0.6, 0.24);
+        cheek.position.set(side * 0.106, -0.036, 0.163);
+        cheek.rotation.y = side * 0.52;
+        this.headGroup.add(cheek);
+      }
+
+      // Cute small button nose
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), matNose);
+      nose.scale.set(0.92, 0.82, 0.85);
+      nose.position.set(0, -0.024, 0.199);
+      this.headGroup.add(nose);
+
+      // Warm, gentle smile
+      const smile = new THREE.Mesh(
+        new THREE.TorusGeometry(0.034, 0.0052, 6, 14, Math.PI * 0.62),
+        matMouth
+      );
+      smile.position.set(0, -0.044, 0.188);
+      smile.rotation.z = Math.PI + Math.PI * 0.19;
+      smile.rotation.x = 0.12;
+      smile.scale.set(1.05, 0.76, 0.55);
+      this.headGroup.add(smile);
 
       // =====================================================================
-      // SCULPTED CURLY-WAVY DARK HAIR (Deep 3D spiral-wave ringlets, zero pack clipping!)
+      // SCULPTED CURLY-WAVY DARK BROWN HAIR (Open forehead, soft framing curls, zero pack clipping!)
       // =====================================================================
       this.hairGroup = new THREE.Group();
 
-      // Sleek sculpted crown cap hugging the upper/back skull seamlessly
-      const crownGeo = new THREE.SphereGeometry(0.218, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62);
+      // Sculpted crown cap tilted cleanly back so her forehead, eyebrows & eyes are completely clear
+      const crownGeo = new THREE.SphereGeometry(0.214, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.49);
       const crown = new THREE.Mesh(crownGeo, matHair);
-      crown.position.set(0, 0.028, -0.016);
-      crown.rotation.x = -0.2;
-      crown.scale.set(1.04, 1.02, 1.05);
+      crown.position.set(0, 0.022, -0.020);
+      crown.rotation.x = -0.46;
+      crown.scale.set(1.01, 1.04, 1.02);
       crown.castShadow = true;
       this.hairGroup.add(crown);
 
-      // Sweeping wavy-curly parted bangs framing her forehead
+      // Softly parted curly-wavy bangs framing her forehead and temples (well above her eyebrows!)
       const bangLeftGeo = this._createWavyStrandGeometry(
         [
-          new THREE.Vector3(0.02, 0.195, 0.06),
-          new THREE.Vector3(-0.05, 0.18, 0.165),
-          new THREE.Vector3(-0.135, 0.11, 0.185),
-          new THREE.Vector3(-0.175, 0.04, 0.145),
-          new THREE.Vector3(-0.215, -0.025, 0.12),
+          new THREE.Vector3(-0.035, 0.195, 0.075),
+          new THREE.Vector3(-0.095, 0.172, 0.148),
+          new THREE.Vector3(-0.155, 0.125, 0.162),
+          new THREE.Vector3(-0.192, 0.055, 0.132),
+          new THREE.Vector3(-0.215, -0.028, 0.105),
         ],
-        0.044,
-        0.032,
+        0.036,
+        0.026,
         18,
         7
       );
@@ -294,14 +361,14 @@
 
       const bangRightGeo = this._createWavyStrandGeometry(
         [
-          new THREE.Vector3(0.01, 0.195, 0.06),
-          new THREE.Vector3(0.09, 0.18, 0.155),
-          new THREE.Vector3(0.165, 0.105, 0.17),
-          new THREE.Vector3(0.195, 0.035, 0.13),
-          new THREE.Vector3(0.225, -0.03, 0.095),
+          new THREE.Vector3(-0.03, 0.198, 0.075),
+          new THREE.Vector3(0.045, 0.182, 0.152),
+          new THREE.Vector3(0.125, 0.142, 0.166),
+          new THREE.Vector3(0.182, 0.072, 0.142),
+          new THREE.Vector3(0.212, -0.025, 0.105),
         ],
-        0.042,
-        0.03,
+        0.038,
+        0.028,
         18,
         7
       );
@@ -309,32 +376,48 @@
       bangRight.castShadow = true;
       this.hairGroup.add(bangRight);
 
+      // Soft secondary wave tucking along the upper-right temple for natural curly volume
+      const bangRightInnerGeo = this._createWavyStrandGeometry(
+        [
+          new THREE.Vector3(0.01, 0.202, 0.055),
+          new THREE.Vector3(0.095, 0.175, 0.128),
+          new THREE.Vector3(0.168, 0.108, 0.128),
+          new THREE.Vector3(0.205, 0.015, 0.088),
+        ],
+        0.032,
+        0.024,
+        14,
+        7
+      );
+      const bangRightInner = new THREE.Mesh(bangRightInnerGeo, matHair);
+      this.hairGroup.add(bangRightInner);
+
       // Two-tiered bouncy curly-wavy locks:
-      // - Front/side locks hang slightly longer around her cheeks & scarf (clear of backpack)
-      // - Back locks form a lively, full curly-wavy bob ending cleanly ABOVE the bedroll (y >= 0.29 in torso space!)
+      // - Front/side locks frame her cheeks & neck with natural downward-draping spiral waves
+      // - Back locks form a lively, full curly-wavy bob ending cleanly ABOVE the bedroll!
       this.wavyStrands = [];
       const strandConfigs = [
-        // Lower tier — side face-framers (in front of pack, longer spiraled waves!)
-        { angle: -1.16, rootY: 0.12, len: 0.30, curlAmp: 0.046, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.065, spin: 1 },
-        { angle: 1.16, rootY: 0.12, len: 0.30, curlAmp: 0.046, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.065, spin: -1 },
-        { angle: -1.56, rootY: 0.12, len: 0.28, curlAmp: 0.052, turns: 2.2, rx: 0.058, rz: 0.04, flare: 0.075, spin: -1 },
-        { angle: 1.56, rootY: 0.12, len: 0.28, curlAmp: 0.052, turns: 2.2, rx: 0.058, rz: 0.04, flare: 0.075, spin: 1 },
-        // Lower tier — back curly-wavy bob (trimmed cleanly above bedroll!)
-        { angle: -1.98, rootY: 0.12, len: 0.23, curlAmp: 0.054, turns: 2.1, rx: 0.062, rz: 0.042, flare: 0.085, spin: 1 },
-        { angle: 1.98, rootY: 0.12, len: 0.23, curlAmp: 0.054, turns: 2.1, rx: 0.062, rz: 0.042, flare: 0.085, spin: -1 },
-        { angle: -2.40, rootY: 0.13, len: 0.22, curlAmp: 0.056, turns: 2.2, rx: 0.064, rz: 0.044, flare: 0.09, spin: -1 },
-        { angle: 2.40, rootY: 0.13, len: 0.22, curlAmp: 0.056, turns: 2.2, rx: 0.064, rz: 0.044, flare: 0.09, spin: 1 },
-        { angle: -2.78, rootY: 0.13, len: 0.21, curlAmp: 0.056, turns: 2.2, rx: 0.066, rz: 0.045, flare: 0.095, spin: 1 },
-        { angle: 2.78, rootY: 0.13, len: 0.21, curlAmp: 0.056, turns: 2.2, rx: 0.066, rz: 0.045, flare: 0.095, spin: -1 },
-        { angle: Math.PI, rootY: 0.13, len: 0.21, curlAmp: 0.058, turns: 2.25, rx: 0.068, rz: 0.046, flare: 0.095, spin: 1 },
+        // Lower tier — side face-framers (soft curls framing cheeks & ears)
+        { angle: -1.24, rootY: 0.11, len: 0.28, curlAmp: 0.036, turns: 2.2, rx: 0.046, rz: 0.034, flare: 0.032, spin: 1 },
+        { angle: 1.24, rootY: 0.11, len: 0.28, curlAmp: 0.036, turns: 2.2, rx: 0.046, rz: 0.034, flare: 0.032, spin: -1 },
+        { angle: -1.62, rootY: 0.11, len: 0.27, curlAmp: 0.042, turns: 2.3, rx: 0.050, rz: 0.036, flare: 0.040, spin: -1 },
+        { angle: 1.62, rootY: 0.11, len: 0.27, curlAmp: 0.042, turns: 2.3, rx: 0.050, rz: 0.036, flare: 0.040, spin: 1 },
+        // Lower tier — back curly-wavy bob (full & bouncy, trimmed cleanly above bedroll!)
+        { angle: -2.02, rootY: 0.11, len: 0.23, curlAmp: 0.044, turns: 2.2, rx: 0.054, rz: 0.038, flare: 0.048, spin: 1 },
+        { angle: 2.02, rootY: 0.11, len: 0.23, curlAmp: 0.044, turns: 2.2, rx: 0.054, rz: 0.038, flare: 0.048, spin: -1 },
+        { angle: -2.42, rootY: 0.12, len: 0.22, curlAmp: 0.046, turns: 2.3, rx: 0.056, rz: 0.040, flare: 0.052, spin: -1 },
+        { angle: 2.42, rootY: 0.12, len: 0.22, curlAmp: 0.046, turns: 2.3, rx: 0.056, rz: 0.040, flare: 0.052, spin: 1 },
+        { angle: -2.80, rootY: 0.12, len: 0.21, curlAmp: 0.046, turns: 2.3, rx: 0.058, rz: 0.042, flare: 0.055, spin: 1 },
+        { angle: 2.80, rootY: 0.12, len: 0.21, curlAmp: 0.046, turns: 2.3, rx: 0.058, rz: 0.042, flare: 0.055, spin: -1 },
+        { angle: Math.PI, rootY: 0.12, len: 0.21, curlAmp: 0.048, turns: 2.35, rx: 0.060, rz: 0.042, flare: 0.055, spin: 1 },
 
-        // Upper layered volume tier — shorter bouncy ringlets cascading over the crown & back!
-        { angle: -1.42, rootY: 0.18, len: 0.21, curlAmp: 0.048, turns: 2.0, rx: 0.05, rz: 0.036, flare: 0.095, spin: 1 },
-        { angle: 1.42, rootY: 0.18, len: 0.21, curlAmp: 0.048, turns: 2.0, rx: 0.05, rz: 0.036, flare: 0.095, spin: -1 },
-        { angle: -2.18, rootY: 0.19, len: 0.20, curlAmp: 0.052, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.11, spin: -1 },
-        { angle: 2.18, rootY: 0.19, len: 0.20, curlAmp: 0.052, turns: 2.1, rx: 0.054, rz: 0.038, flare: 0.11, spin: 1 },
-        { angle: -2.68, rootY: 0.20, len: 0.19, curlAmp: 0.054, turns: 2.1, rx: 0.056, rz: 0.04, flare: 0.115, spin: 1 },
-        { angle: 2.68, rootY: 0.20, len: 0.19, curlAmp: 0.054, turns: 2.1, rx: 0.056, rz: 0.04, flare: 0.115, spin: -1 },
+        // Upper layered volume tier — bouncy ringlets cascading over the crown & sides
+        { angle: -1.46, rootY: 0.17, len: 0.21, curlAmp: 0.038, turns: 2.1, rx: 0.044, rz: 0.032, flare: 0.052, spin: 1 },
+        { angle: 1.46, rootY: 0.17, len: 0.21, curlAmp: 0.038, turns: 2.1, rx: 0.044, rz: 0.032, flare: 0.052, spin: -1 },
+        { angle: -2.18, rootY: 0.18, len: 0.20, curlAmp: 0.042, turns: 2.2, rx: 0.048, rz: 0.034, flare: 0.062, spin: -1 },
+        { angle: 2.18, rootY: 0.18, len: 0.20, curlAmp: 0.042, turns: 2.2, rx: 0.048, rz: 0.034, flare: 0.062, spin: 1 },
+        { angle: -2.68, rootY: 0.19, len: 0.19, curlAmp: 0.044, turns: 2.2, rx: 0.050, rz: 0.036, flare: 0.065, spin: 1 },
+        { angle: 2.68, rootY: 0.19, len: 0.19, curlAmp: 0.044, turns: 2.2, rx: 0.050, rz: 0.036, flare: 0.065, spin: -1 },
       ];
 
       for (let i = 0; i < strandConfigs.length; i++) {
