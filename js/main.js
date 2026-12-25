@@ -1343,11 +1343,11 @@
       }
 
       this.level.update(dt, this.elapsedTime, this.playerPos);
+      this._updateCamera(dt);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
-      this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.renderer);
+      this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this._updateDust(dt);
-      this._updateCamera(dt);
 
       if (this.started) {
         const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 30, 48);

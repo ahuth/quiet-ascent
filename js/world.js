@@ -63,12 +63,10 @@
       this._tmpPos = new THREE.Vector3();
       this._tmpQuat = new THREE.Quaternion();
       this._tmpScale = new THREE.Vector3(1, 1, 1);
-      this._lastSunSnapX = Infinity;
-      this._lastSunSnapZ = Infinity;
 
       // Atmosphere colors for smooth Grotto -> Reveal transition (plus underwater dive tint!)
-      this.grottoFogColor = new THREE.Color(0xa6cdd6);
-      this.revealFogColor = new THREE.Color(0xbedff5);
+      this.grottoFogColor = new THREE.Color(0xaacada);
+      this.revealFogColor = new THREE.Color(0xbcd8ed);
       this.underwaterFogColor = new THREE.Color(0x0d5870);
       this.currentFogColor = this.grottoFogColor.clone();
       this.waterLevel = -1.22;
@@ -86,7 +84,10 @@
       this._buildFloatingMotes();
 
       // The Reveal Vista (hidden behind East Screening Ridge until Cloudbreak Overlook!)
-      // Grouped under a single visibility-culled root so 0 draw calls / animations run while inside the Grotto!
+      // Include the moving cloud banks, summit flags and foothill spires.
+      this._vistaBounds = new THREE.Box3(new THREE.Vector3(48, -45, -240), new THREE.Vector3(390, 255, 140));
+      this._viewProjection = new THREE.Matrix4();
+      this._viewFrustum = new THREE.Frustum();
       this.revealVistaGroup = new THREE.Group();
       this.revealVistaGroup.visible = false;
       this.scene.add(this.revealVistaGroup);
@@ -94,6 +95,8 @@
       this._buildCloudSea();
       this._buildRevealMountain();
       this._buildDistantRanges();
+      // Preserve the level decoration sequence after retiring six random peak rotations.
+      for (let i = 0; i < 6; i++) this.rand();
 
       // Flush all collected static instanced geometry (pines, trees, boulders, bushes, soft tree shadows) into compact draw calls!
       this._flushStaticInstances();
@@ -141,7 +144,7 @@
     }
 
     _buildSkyAndLighting() {
-      this.scene.fog = new THREE.FogExp2(this.grottoFogColor.getHex(), 0.00155);
+      this.scene.fog = new THREE.FogExp2(this.grottoFogColor.getHex(), 0.0046);
 
       // Rich alpine sky dome with Mie solar halo + soft high-altitude cirrus cloud wisps!
       const skyGeo = new THREE.SphereGeometry(560, 36, 24);
@@ -221,18 +224,18 @@
       this.scene.add(hemi);
 
       this.sunLight = new THREE.DirectionalLight(0xfff1cc, 1.38);
-      this.sunLight.position.set(55, 88, 30);
+      // Bake one world-locked shadow map on the first render. The long
+      // light-space axis follows the grotto, with room for the eastern ledge.
+      // Keep the original gameplay sun direction (48, 78, 24).
+      this.sunLight.target.position.set(10, 16, 15);
+      this.sunLight.position.set(106, 172, 63);
       this.sunLight.castShadow = true;
-      // Crisp 1024x1024 static-per-zone shadows on our tight ±40m frustum (4x fewer texels, updated only on 6m snaps!)
-      this.sunLight.shadow.mapSize.width = 1024;
-      this.sunLight.shadow.mapSize.height = 1024;
-      this.sunLight.shadow.camera.near = 15;
-      this.sunLight.shadow.camera.far = 210;
-      const d = 40;
-      this.sunLight.shadow.camera.left = -d;
-      this.sunLight.shadow.camera.right = d;
-      this.sunLight.shadow.camera.top = d;
-      this.sunLight.shadow.camera.bottom = -d;
+      const shadow = this.sunLight.shadow;
+      shadow.mapSize.set(2048, 1024);
+      Object.assign(shadow.camera, {
+        left: -136, right: 136, bottom: -84, top: 84, near: 4, far: 320,
+      });
+      shadow.camera.updateProjectionMatrix();
       this.sunLight.shadow.bias = -0.0003;
       this.sunLight.shadow.normalBias = 0.035;
       this.scene.add(this.sunLight);
@@ -387,7 +390,7 @@
           uShallowColor: { value: new THREE.Color(0x28bdd1) },
           uFoamColor: { value: new THREE.Color(0xe6fcff) },
           uFogColor: { value: this.grottoFogColor.clone() },
-          uFogDensity: { value: 0.00155 },
+          uFogDensity: { value: 0.0046 },
         },
         vertexShader: `
           #include <common>
@@ -692,11 +695,11 @@
       // 5. Sheer Cliff Support Skirt directly beneath Cloudbreak Overlook (x = 45..74, z = -64)
       // Top sits cleanly at y = 32.2 (1.5m BELOW the 33.7m Overlook grass deck) so there is ZERO Z-fighting!
       const overlookPillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(14.0, 6.2, 46, 10),
+        new THREE.CylinderGeometry(14.0, 13.2, 72, 10),
         this.matCliffSolid
       );
       overlookPillar.scale.set(1.1, 1, 0.78);
-      overlookPillar.position.set(58.8, 9.2, -64.0);
+      overlookPillar.position.set(58.8, -3.8, -64.0);
       overlookPillar.castShadow = false;
       overlookPillar.receiveShadow = true;
       overlookPillar.matrixAutoUpdate = false;
@@ -760,7 +763,7 @@
           uDeepColor: { value: new THREE.Color(0x169cc2) },
           uFoamColor: { value: new THREE.Color(0xeefdff) },
           uFogColor: { value: this.grottoFogColor.clone() },
-          uFogDensity: { value: 0.00155 },
+          uFogDensity: { value: 0.0046 },
         },
         vertexShader: `
           #include <common>
@@ -1270,19 +1273,19 @@
       for (let i = 0; i < 48; i++) {
         const puffs = 3 + Math.floor(this.rand() * 3);
         const target = i % 2 === 0 ? this._cloudPuffsBright : this._cloudPuffsSoft;
-        const cx = 48 + this.rand() * 260;
+        const cx = 154 + this.rand() * 190;
         const cz = -190 + this.rand() * 280;
-        const cy = -14 + this.rand() * 18;
+        const cy = -16 + this.rand() * 11;
         const speed = 0.6 + this.rand() * 1.1;
         const phase = this.rand() * Math.PI * 2;
         for (let p = 0; p < puffs; p++) {
-          const r = 6.5 + this.rand() * 9.5;
+          const r = 2.5 + this.rand() * 4.5;
           target.push({
             x: cx + (p - puffs / 2) * 8.5,
             y: cy + (this.rand() - 0.5) * 3.2,
             baseZ: cz + (this.rand() - 0.5) * 7.0,
-            sx: r * 1.45,
-            sy: r * 0.52,
+            sx: r * 1.65,
+            sy: r * 0.34,
             sz: r * 1.15,
             speed,
             phase,
@@ -1650,25 +1653,92 @@
     }
 
     _buildDistantRanges() {
-      // Layered misty blue alpine peaks far along the Eastern & Northern horizon
-      const ranges = [
-        [295, -185, 62, 165],
-        [330, -110, 74, 195],
-        [340, 25, 70, 175],
-        [295, 115, 65, 155],
-        [210, 175, 58, 135],
-        [165, -210, 56, 145],
-      ];
-      const rangeMat = new THREE.MeshToonMaterial({ color: 0x8aa8c4, gradientMap: this.textures ? this.textures.toonRampSoft : null });
-      for (const [rx, rz, rad, h] of ranges) {
-        const peak = new THREE.Mesh(this.unitCone7, rangeMat);
-        peak.scale.set(rad, h, rad);
-        peak.position.set(rx, h * 0.4 - 22, rz);
-        peak.rotation.y = this.rand() * Math.PI;
-        peak.matrixAutoUpdate = false;
-        peak.updateMatrix();
-        this.revealVistaGroup.add(peak);
+      // A single static basin shared by all zones. Rows follow the river so
+      // both banks share vertices with the hills even through tight bends.
+      const positions = [], colors = [], indices = [];
+      const vertex = (x, y, z, color) => {
+        positions.push(x, y, z);
+        colors.push(color.r, color.g, color.b);
+        return positions.length / 3 - 1;
+      };
+      const random = mulberry32(427);
+      const { sin, cos, exp } = Math;
+      const bell = t => exp(-t * t);
+      const meadow = new THREE.Color(0x448049);
+      const forest = new THREE.Color(0x103e39);
+      const slate = new THREE.Color(0x415d78);
+      const mist = new THREE.Color(0x8296bd);
+      const water = new THREE.Color(0x40b5ce);
+      const rows = [];
+      for (let j = -39; j <= 39; j++) {
+        const z = j * (8 + Math.abs(j) * 0.1);
+        const river = 111 + 16 * sin(z / 27) + 7 * sin(z / 12);
+        const width = 3 + 1.2 * cos(z / 13) + 26 * bell((z - 48) / 32);
+        const row = [];
+        rows.push(row);
+        for (let i = -33; i <= 33; i++) {
+          const side = Math.sign(i);
+          const k = Math.abs(i);
+          const bank = river + side * width;
+          const t = Math.max(0, k - 1) / 32;
+          const x = k ? THREE.MathUtils.lerp(bank, side * 470, t * (0.54 + 0.46 * t)) : river;
+          const r = Math.hypot(x, z + 30);
+          const noise = sin(x / 26 + cos(z / 23)) + cos(z / 19 + x / 31);
+          const relief = noise * 7 + random() * 5;
+          const ridge = r + noise * 13;
+          const hills = (20 + relief) * Math.min(1, (k - 1) / 3);
+          const peaks = (50 + relief) * bell((ridge - 208) / 46)
+            + (96 + relief * 2) * bell((ridge - 318) / 40)
+            + (144 + relief * 2.5) * bell((ridge - 429) / 47);
+          const foot = 28 * bell((x - 218) / 69) * bell((z + 66) / 75);
+          // Keep the valley below the grotto floor and the chasm fall zone.
+          const ceiling = -14 + 200 * THREE.MathUtils.smoothstep(r, 88, 195);
+          const y = Math.min(ceiling, -34 + Math.max(k >= 2 ? 4 : 0, hills) + peaks + foot);
+          const tint = meadow.clone().lerp(forest, 0.52 + noise * 0.2)
+            .lerp(slate, THREE.MathUtils.smoothstep(y, -12, 42))
+            .lerp(mist, THREE.MathUtils.smoothstep(r, 185, 455) * 0.72)
+            .multiplyScalar(0.83 + random() * 0.3);
+          row.push(vertex(x, k <= 1 && Math.abs(z) < 165 ? -34 : y, z, tint));
+        }
       }
+      for (let j = 1; j < rows.length; j++) {
+        for (let i = 1; i < rows[j].length; i++) {
+          const a = rows[j - 1][i - 1], b = rows[j - 1][i];
+          const c = rows[j][i - 1], d = rows[j][i];
+          indices.push(a, c, b, b, c, d);
+          const x = positions[a * 3], z = positions[a * 3 + 2];
+          // A level water surface cuts through the valley floor.
+          if (i >= 32 && i <= 35 && Math.abs(z) < 212) {
+            const start = positions.length / 3;
+            for (const v of [a, b, c, d]) {
+              vertex(positions[v * 3], -32, positions[v * 3 + 2], water);
+            }
+            indices.push(start, start + 2, start + 1, start + 1, start + 2, start + 3);
+          }
+          // Cluster tiny triangular firs on the actual terrain triangles.
+          if (positions[a * 3 + 1] > 24 || Math.hypot(x, z) > 230 || random() < 0.42) continue;
+          for (let n = 0; n < 4; n++) {
+            const u = random(), v = random() * (1 - u);
+            const sample = axis => positions[a * 3 + axis] * (1 - u - v)
+              + positions[b * 3 + axis] * u + positions[c * 3 + axis] * v;
+            const tx = sample(0), ty = sample(1), tz = sample(2);
+            if (ty < -31 || (tx < 33 && tx > -40 && tz > -90 && tz < 130)) continue;
+            const h = 2 + random() * 4;
+            const p = vertex(tx, ty + h, tz, forest);
+            for (let m = 0; m < 3; m++) {
+              const angle = m * Math.PI * 2 / 3;
+              vertex(tx + h * 0.32 * cos(angle), ty - 1, tz + h * 0.32 * sin(angle), forest);
+            }
+            indices.push(p, p + 2, p + 1, p, p + 3, p + 2, p, p + 1, p + 3);
+          }
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.setIndex(indices);
+      const basin = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+      this.scene.add(basin);
     }
 
     // Wildlife: Perched stylized alpine songbird
@@ -1686,7 +1756,8 @@
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 7), matBody);
       body.scale.set(0.88, 0.85, 1.3);
       body.position.y = 0.13;
-      body.castShadow = true;
+      // A flying bird must not leave a permanent silhouette in the static map.
+      body.castShadow = false;
 
       const belly = new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 6), matBelly);
       belly.position.set(0, 0.11, 0.04);
@@ -1724,7 +1795,7 @@
       });
     }
 
-    update(dt, time, playerPos, sound, cameraUnderwater = false, renderer = null) {
+    update(dt, time, playerPos, sound, cameraUnderwater = false, camera = null) {
       // Smooth atmosphere transition (zero per-frame Color allocation!)
       const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 30, 47) : 0;
       if (cameraUnderwater) {
@@ -1735,7 +1806,7 @@
         this._tmpFogTarget.copy(this.grottoFogColor).lerp(this.revealFogColor, revealBlend);
         this.currentFogColor.lerp(this._tmpFogTarget, Math.min(1, dt * 8));
         this.scene.fog.color.copy(this.currentFogColor);
-        const targetDensity = THREE.MathUtils.lerp(0.0017, 0.00095, revealBlend);
+        const targetDensity = THREE.MathUtils.lerp(0.0046, 0.00365, revealBlend);
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
       }
 
@@ -1751,11 +1822,15 @@
         this.waterfallShaderMat.uniforms.uFogDensity.value = this.scene.fog.density;
       }
 
-      // Zone visibility culling: hide entire Reveal Vista behind the East Screening Ridge until Ada approaches the Sunburst Cleft skywalk
-      const showVista = !!(playerPos && (playerPos.x >= 22 || (playerPos.y >= 30 && playerPos.z <= -55)));
-      if (this.revealVistaGroup) {
-        this.revealVistaGroup.visible = showVista;
+      // Only skip the entire vista when it cannot contribute a pixel.
+      // A player-position threshold can switch it on during a camera pan.
+      if (camera) {
+        camera.updateMatrixWorld();
+        this._viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        this._viewFrustum.setFromProjectionMatrix(this._viewProjection);
       }
+      const showVista = !camera || this._viewFrustum.intersectsBox(this._vistaBounds);
+      this.revealVistaGroup.visible = showVista;
 
       // Skip Grotto ambient animations once Ada is out on Cloudbreak Overlook
       const inGrotto = !playerPos || playerPos.x < 46;
@@ -1885,20 +1960,6 @@
             b.group.visible = true;
             b.chirpTimer = 3.0 + Math.random() * 4.0;
           }
-        }
-      }
-
-      // Update shadow frustum & re-render shadow map ONLY when Ada moves > 6m (skips shadow pass on ~99% of frames!)
-      if (playerPos && this.sunLight) {
-        const sx = Math.round(playerPos.x / 6) * 6;
-        const sz = Math.round(playerPos.z / 6) * 6;
-        if (sx !== this._lastSunSnapX || sz !== this._lastSunSnapZ) {
-          this._lastSunSnapX = sx;
-          this._lastSunSnapZ = sz;
-          this.sunLight.position.set(sx + 48, playerPos.y + 78, sz + 24);
-          this.sunLight.target.position.set(sx, playerPos.y, sz);
-          this.sunLight.target.updateMatrixWorld();
-          if (renderer) renderer.shadowMap.needsUpdate = true;
         }
       }
     }
