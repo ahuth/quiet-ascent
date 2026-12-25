@@ -233,14 +233,166 @@
       }
     }
 
+    // Keep the rounded landing nose, but carry the turf back into the
+    // canyon wall. The second collider makes the whole shelf walkable.
+    _addShelf(pos, radius, wallX, depth, blossomAngle) {
+      const reach = Math.abs(wallX - pos.x);
+      const group = new THREE.Group();
+      group.position.copy(pos);
+      group.rotation.y = wallX < pos.x ? 0 : Math.PI;
+      const outline = new THREE.Shape();
+      outline.moveTo(-reach, -radius);
+      outline.lineTo(0, -radius);
+      outline.absarc(0, 0, radius, -Math.PI / 2, Math.PI / 2, false);
+      outline.lineTo(-reach, radius);
+      outline.closePath();
+      const layer = (top, thickness, material, stone) => {
+        const geo = new THREE.ExtrudeGeometry(outline, {
+          depth: thickness, bevelEnabled: false, curveSegments: 6,
+        });
+        geo.rotateX(-Math.PI / 2);
+        geo.translate(0, top - thickness, 0);
+        if (stone) {
+          // Slightly undercut the lip while keeping the rock close to its collider.
+          const v = geo.attributes.position;
+          for (let i = 0; i < v.count; i++) {
+            const t = (top - v.getY(i)) / thickness;
+            const x = v.getX(i);
+            v.setX(i, x - (x + reach) * t * 0.45 / (reach + radius));
+            v.setZ(i, v.getZ(i) * (0.96 - t * 0.06));
+          }
+          geo.computeVertexNormals();
+        }
+        const mesh = new THREE.Mesh(geo, material);
+        mesh.castShadow = mesh.receiveShadow = true;
+        group.add(mesh);
+        this.cameraOccluders.push(mesh);
+      };
+      layer(0, 0.32, this.matGrassTop, false);
+      layer(-0.32, depth - 0.32, this.matCliffRock, true);
+      if (blossomAngle !== undefined) {
+        const accent = this._createBlossomAccent(0.85);
+        const side = Math.sign(pos.x - wallX);
+        accent.position.set(side * Math.cos(blossomAngle) * radius * 0.78, 0,
+          side * Math.sin(blossomAngle) * radius * 0.78);
+        group.add(accent);
+      }
+      this._addRimGrassTufts(pos, radius, 6);
+      this.scene.add(group);
+      this._staticRoots.push(group);
+      const base = { mesh: group, topY: pos.y, height: depth, surface: 'grass' };
+      this.platforms.push(
+        { ...base, type: 'cylinder', position: pos.clone(), radius },
+        { ...base, type: 'box', position: new THREE.Vector3((pos.x + wallX) / 2, pos.y, pos.z),
+          halfW: reach / 2, halfD: radius, rotationY: 0 }
+      );
+    }
+
+    _addCedarStump(pos, radius, height) {
+      const group = new THREE.Group();
+      group.position.copy(pos);
+      const bark = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.12, height, 16), this.world.matBark);
+      bark.position.y = -height / 2;
+      bark.castShadow = bark.receiveShadow = true;
+      group.add(bark);
+      this.cameraOccluders.push(bark);
+      // A single cut face with uneven growth rings and a dark bark rim.
+      const face = new THREE.RingGeometry(0, radius * 0.91, 24, 12).toNonIndexed();
+      const vertices = face.attributes.position;
+      const colors = [];
+      for (let i = 0; i < vertices.count; i += 3) {
+        const ring = Math.floor(i / (24 * 6));
+        const color = new THREE.Color([2, 5, 9].includes(ring) ? 0xb16a37 : 0xf1b867);
+        for (let j = i; j < i + 3; j++) {
+          const x = vertices.getX(j), y = vertices.getY(j);
+          vertices.setX(j, x + 0.12 * (1 - Math.hypot(x, y) / radius));
+          colors.push(color.r, color.g, color.b);
+        }
+      }
+      face.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      const cut = new THREE.Mesh(face, new THREE.MeshToonMaterial({ vertexColors: true }));
+      cut.rotation.x = -Math.PI / 2;
+      cut.position.y = 0.012;
+      cut.receiveShadow = true;
+      group.add(cut);
+      this.scene.add(group);
+      this._staticRoots.push(group);
+      this.platforms.push({ type: 'cylinder', mesh: group, position: pos.clone(), radius,
+        topY: pos.y, height, surface: 'wood' });
+    }
+
+    // Two hewn half-trunks share a flat walking surface and rest on the banks.
+    _addLogCrossing(pos, width, length, angle) {
+      const group = new THREE.Group();
+      group.position.copy(pos);
+      group.rotation.y = angle;
+      const r = width / 4;
+      const bark = new THREE.CylinderGeometry(r, r, length, 10, 1, false, -Math.PI / 2, Math.PI);
+      const heartwood = new THREE.BoxGeometry(2 * r - 0.06, 0.065, length);
+      for (const side of [-1, 1]) {
+        const log = new THREE.Mesh(bark, this.world.matBark);
+        log.rotation.x = Math.PI / 2;
+        log.position.set(side * r, -0.06, 0);
+        const cut = new THREE.Mesh(heartwood, this.matWood);
+        cut.position.set(side * (r - 0.03), -0.0325, 0);
+        log.castShadow = cut.receiveShadow = true;
+        group.add(log, cut);
+        this.cameraOccluders.push(log, cut);
+      }
+      this.scene.add(group);
+      this._staticRoots.push(group);
+      this.platforms.push({ type: 'box', mesh: group, position: pos.clone(), halfW: width / 2,
+        halfD: length / 2, rotationY: angle, topY: pos.y, height: r + 0.06, surface: 'wood' });
+    }
+
+    // Braced timber towers for the high crossing. Keep the bay open below
+    // the waterline and batch all the joinery into a single draw per tower.
+    _addTrestle(pos, width, length, angle, takeoff = false) {
+      const deck = this._addBoxPlatform(pos, width, 0.48, length, angle, 'wood', { longJumpCue: takeoff });
+      const beams = [];
+      const axis = new THREE.Vector3(0, 1, 0);
+      const beam = (a, b, size) => {
+        const delta = b.clone().sub(a);
+        const scale = new THREE.Vector3(size, delta.length(), size);
+        const rotation = new THREE.Quaternion().setFromUnitVectors(axis, delta.normalize());
+        beams.push(new THREE.Matrix4().compose(a.clone().lerp(b, 0.5), rotation, scale));
+      };
+      const top = -deck.height;
+      const bottom = -pos.y - 5;
+      const bays = Math.ceil((pos.y - deck.height) / 4);
+      const corners = [];
+      for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const foot = new THREE.Vector3(sx * (width / 2 - 0.45), bottom, sz * (length / 2 - 0.9));
+        corners.push(foot);
+        beam(foot, foot.clone().setY(top), 0.34);
+        const base = foot.clone().applyAxisAngle(axis, angle).add(pos);
+        this.wallColliders.push({ type: 'cylinder', cx: base.x, cz: base.z, radius: 0.2,
+          minY: base.y, maxY: pos.y + top });
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = corners[i], b = corners[(i + 1) % 4];
+        for (let j = 0; j < bays; j++) {
+          const low = -pos.y + (pos.y + top) * j / bays;
+          const high = -pos.y + (pos.y + top) * (j + 1) / bays;
+          beam(a.clone().setY(high - 0.12), b.clone().setY(high - 0.12), 0.25);
+          beam(a.clone().setY(j % 2 ? high : low), b.clone().setY(j % 2 ? low : high), 0.16);
+        }
+      }
+      const frame = new THREE.InstancedMesh(new THREE.BoxGeometry(), this.matDarkWood, beams.length);
+      beams.forEach((matrix, i) => frame.setMatrixAt(i, matrix));
+      frame.castShadow = frame.receiveShadow = true;
+      deck.mesh.add(frame);
+    }
+
     _addGrassPlatform(pos, radius, height = 5.5, options = {}) {
       const group = new THREE.Group();
       group.position.copy(pos);
 
-      // Tapered sculpted rock shaft underneath (starts cleanly at bottom of grass cap -0.36 to prevent any overlap)
+      // Broad outcrops and camps flare into bedrock. Keep narrow isolated
+      // pinnacles only where the approach needs clearance on every side.
       const shaftH = Math.max(0.2, height - 0.36);
       const shaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 0.94, radius * 0.62, shaftH, 14),
+        new THREE.CylinderGeometry(radius * 0.94, radius * (radius >= 3.5 ? 1.04 : 0.84), shaftH, 10),
         this.matCliffRock
       );
       shaft.position.y = -shaftH / 2 - 0.36;
@@ -1271,16 +1423,14 @@
       this._addTimberSupports(walkC, { dropHeight: 3.6 });
       this._addSignpost(new THREE.Vector3(1.8, 0.24, 41.8), Math.PI);
 
-      // Three clean stepping-stone grass islands over the turquoise brook
+      // Two mossy banks and the stump of a cut cedar
       this._addGrassPlatform(new THREE.Vector3(0.0, 0.42, 37.0), 2.5, 4.4, { blossomAngle: 0.7 });
-      this._addGrassPlatform(new THREE.Vector3(-3.2, 0.9, 31.6), 2.4, 4.8, { blossomAngle: -2.2 });
+      this._addCedarStump(new THREE.Vector3(-3.2, 0.9, 31.6), 2.4, 4.8);
       this.world.spawnBird(new THREE.Vector3(-4.1, 0.93, 32.3));
 
       this._addGrassPlatform(new THREE.Vector3(1.4, 1.4, 26.6), 2.4, 5.2, { blossomAngle: -0.6 });
 
-      // Crisp wooden footbridge crossing the brook on sturdy trestle piers rooted in the stream bed
-      const brookBridge = this._addBoxPlatform(new THREE.Vector3(3.8, 1.7, 20.6), 2.5, 0.42, 7.6, -0.38, 'wood');
-      this._addTimberSupports(brookBridge, { dropHeight: 5.0, endStruts: true });
+      this._addLogCrossing(new THREE.Vector3(3.8, 1.7, 20.6), 2.5, 8.5, -0.38);
 
       // Scenic 20m Mossy Meadow Trail stretching along the east bank before the Carved Stone Steps!
       this._addGrassPlatform(new THREE.Vector3(7.2, 2.0, 14.4), 4.6, 6.4, { blossomAngle: 0.5, blossomScale: 1.0 });
@@ -1301,12 +1451,12 @@
       // Scenic 18m Waterfall Overlook & Timber Promenade right beside the cascading Waterfall!
       this._addGrassPlatform(new THREE.Vector3(-12.2, 7.5, -2.8), 4.4, 10.2, { blossomAngle: 2.3, blossomScale: 1.05 });
       const wfPromenade = this._addBoxPlatform(new THREE.Vector3(-13.2, 7.65, -10.0), 3.2, 0.44, 9.4, -0.14, 'wood');
-      this._addTimberSupports(wfPromenade, { dropHeight: 11.8, cliffBracketSide: -1, cliffReach: 7.0, endStruts: true });
+      this._addTimberSupports(wfPromenade, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 11.0, endStruts: true });
       this._addSignpost(new THREE.Vector3(-14.2, 7.65, -13.6), Math.PI - 0.22);
 
       // Grotto Rock Arch Ledge (with sculpted mossy stone arch & warm lantern)
       const archLedgePos = new THREE.Vector3(-11.2, 8.9, -17.0);
-      this._addGrassPlatform(archLedgePos, 3.0, 11.8);
+      this._addShelf(archLedgePos, 3.0, -26, 6);
       this._addMossyRockArch(archLedgePos, 0.24, 5.4, 5.4);
 
       // Final clean stone pillar stepping up into Campsite 1
@@ -1457,14 +1607,14 @@
       this._addSignpost(new THREE.Vector3(-6.8, 11.25, -60.8), -Math.PI * 0.56);
 
       // 4. Ravine Switchback Climb + Long 12.8m Alpine Cliffside Catwalk!
-      this._addGrassPlatform(new THREE.Vector3(-11.2, 12.75, -60.5), 2.5, 18.0);
-      this._addGrassPlatform(new THREE.Vector3(-14.6, 14.35, -54.8), 2.4, 19.5, { blossomAngle: 0.4 });
+      this._addShelf(new THREE.Vector3(-11.2, 12.75, -60.5), 2.5, -26, 7);
+      this._addShelf(new THREE.Vector3(-14.6, 14.35, -54.8), 2.4, -26, 6, 0.4);
       const cliffWalk = this._addBoxPlatform(new THREE.Vector3(-13.2, 15.95, -45.2), 2.8, 0.44, 12.8, -0.18, 'wood');
-      this._addTimberSupports(cliffWalk, { dropHeight: 21.0, cliffBracketSide: -1, cliffReach: 8.0, endStruts: true });
+      this._addTimberSupports(cliffWalk, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 11.0, endStruts: true });
 
       // Wide Blossom Turn Clearing overlooking Camp 1
       const turnLedgePos = new THREE.Vector3(-10.2, 17.45, -36.0);
-      this._addGrassPlatform(turnLedgePos, 3.4, 22.5, { blossomAngle: 1.4, blossomScale: 1.0 });
+      this._addShelf(turnLedgePos, 3.4, -26, 8, 1.4);
       this._addCairn(new THREE.Vector3(-12.2, 17.45, -34.4), true);
 
       // 5. Signature Long Jump #2 Takeoff Runway (7.2m runway to gather speed!)
@@ -1574,16 +1724,16 @@
         maxY: 21.7 + 2.6,
       });
 
-      // 3. Long Jump #3 Landing Spire (gap = 5.3m, dy = -0.2m)
-      this._addGrassPlatform(new THREE.Vector3(9.6, 21.5, -25.1), 2.7, 26.5, { blossomAngle: 0.65 });
+      // 3. Long Jump #3 Landing Shelf (gap = 5.3m, dy = -0.2m)
+      this._addShelf(new THREE.Vector3(9.6, 21.5, -25.1), 2.7, 26, 8, 0.65);
       this._addSignpost(new THREE.Vector3(8.3, 21.5, -23.6), 0.48);
 
-      // 4. Precision Stepping Spires
-      this._addGrassPlatform(new THREE.Vector3(12.6, 23.3, -19.8), 2.1, 28.0, { blossomAngle: 0.9 });
-      this._addGrassPlatform(new THREE.Vector3(11.2, 25.1, -13.8), 2.0, 29.5, { blossomAngle: 2.1 });
+      // 4. Narrow shelves on the eastern headwall
+      this._addShelf(new THREE.Vector3(12.6, 23.3, -19.8), 2.1, 26, 6, 0.9);
+      this._addShelf(new THREE.Vector3(11.2, 25.1, -13.8), 2.0, 26, 7, 2.1);
 
       // Wider Turnaround Sky Clearing overlooking the Grotto & Waterfall
-      this._addGrassPlatform(new THREE.Vector3(7.6, 26.7, -9.8), 2.8, 31.0, { blossomAngle: -2.4 });
+      this._addShelf(new THREE.Vector3(7.6, 26.7, -9.8), 2.8, 26, 9, -2.4);
       this._addSignpost(new THREE.Vector3(8.8, 26.7, -8.4), Math.PI + 0.25);
 
       // 5. Long 12.0m High Narrow Timber Balance Catwalk heading North!
@@ -1591,14 +1741,14 @@
       this._addTimberSupports(highCatwalk, { dropHeight: 33.0, endStruts: true });
 
       // 6. Signature Phase 1 Finale: Long Jump #4 Runway (6.8m runway -> 6.1m chasm leap!)
-      this._addBoxPlatform(new THREE.Vector3(3.4, 29.6, -30.0), 2.9, 34.5, 6.8, 0.04, 'grass', { longJumpCue: true });
+      this._addTrestle(new THREE.Vector3(3.4, 29.6, -30.0), 2.9, 6.8, 0.04, true);
       this._addPennantLine(new THREE.Vector3(1.9, 29.6, -33.0), new THREE.Vector3(4.9, 29.6, -33.2), 2.6);
 
-      // Far High Spire Landing across the chasm
-      this._addGrassPlatform(new THREE.Vector3(3.0, 29.3, -42.2), 2.7, 34.5, { blossomAngle: -0.9, blossomScale: 1.0 });
+      // Matching timber landing on the far side of the broken crossing
+      this._addTrestle(new THREE.Vector3(3.0, 29.3, -42.2), 4.6, 5.4, 0);
 
       // 7. Final Precision Spires + Long High Timber Ravine Bridge
-      this._addGrassPlatform(new THREE.Vector3(3.6, 30.9, -49.2), 2.0, 36.0);
+      this._addTrestle(new THREE.Vector3(3.6, 30.9, -49.2), 3.6, 4.0, 0);
       const highBridge = this._addBoxPlatform(new THREE.Vector3(1.4, 31.6, -55.8), 2.1, 0.44, 8.4, 0.35, 'wood');
       this._addTimberSupports(highBridge, { dropHeight: 0, endStruts: true });
       this._addGrassPlatform(new THREE.Vector3(-0.8, 32.2, -62.2), 2.2, 37.2, { blossomAngle: 1.4 });
