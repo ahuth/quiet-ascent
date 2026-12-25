@@ -47,6 +47,9 @@
           this._showValidationBanner(levelErrors);
         }
       }
+      if (new URLSearchParams(location.search).get('style') !== 'classic') {
+        QA.applyEvening(this.world, this.level);
+      }
       this.ada = new QA.AdaCharacter(this.scene, this.textures);
 
       // Game progression & automatic Reveal cinematic state

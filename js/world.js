@@ -145,7 +145,9 @@
     }
 
     _buildSkyAndLighting() {
-      this.scene.fog = new THREE.FogExp2(this.grottoFogColor.getHex(), 0.0046);
+      this.valleyDensity = 0.0046;
+      this.overlookDensity = 0.00365;
+      this.scene.fog = new THREE.FogExp2(this.grottoFogColor.getHex(), this.valleyDensity);
 
       // Rich alpine sky dome with Mie solar halo + soft high-altitude cirrus cloud wisps!
       const skyGeo = new THREE.SphereGeometry(560, 36, 24);
@@ -219,10 +221,13 @@
       sunMesh.matrixAutoUpdate = false;
       sunMesh.updateMatrix();
       this.scene.add(sunMesh);
+      this.sunDisc = sunMesh;
+      this.skyUniforms = skyMat.uniforms;
 
       // Luminous Wind Waker sky + mossy meadow bounce (keeps every shadow crisp, colorful & readable!)
       const hemi = new THREE.HemisphereLight(0xb2deff, 0x3a6b48, 0.94);
       this.scene.add(hemi);
+      this.skyLight = hemi;
 
       this.sunLight = new THREE.DirectionalLight(0xfff1cc, 1.38);
       // Bake one world-locked shadow map on the first render. The long
@@ -246,6 +251,7 @@
       const rim = new THREE.DirectionalLight(0x7cc0f5, 0.52);
       rim.position.set(-70, 52, 45);
       this.scene.add(rim);
+      this.rimLight = rim;
     }
 
     // Walkable Grotto floor height (valid inside the expanded Forest Grotto basin x < 26)
@@ -379,6 +385,7 @@
       floor.matrixAutoUpdate = false;
       floor.updateMatrix();
       this.scene.add(floor);
+      this.meadow = floor;
 
       // Crisp Wind Waker-inspired procedural vector water shader (infinitely sharp swirling foam arcs & sunlit sparkles!)
       this.waterShaderMat = new THREE.ShaderMaterial({
@@ -1830,7 +1837,7 @@
         this._tmpFogTarget.copy(this.grottoFogColor).lerp(this.revealFogColor, revealBlend);
         this.currentFogColor.lerp(this._tmpFogTarget, Math.min(1, dt * 8));
         this.scene.fog.color.copy(this.currentFogColor);
-        const targetDensity = THREE.MathUtils.lerp(0.0046, 0.00365, revealBlend);
+        const targetDensity = THREE.MathUtils.lerp(this.valleyDensity, this.overlookDensity, revealBlend);
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
       }
 
