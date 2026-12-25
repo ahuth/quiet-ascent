@@ -1255,22 +1255,21 @@
     // 1. LEVEL 1: THE FOREST GROTTO (~40m winding forest stroll -> Brook -> Meadow Walk -> Steps -> Waterfall Promenade!)
     // =========================================================================
     _buildLevel1Grotto() {
-      // Sweep out to the lake-facing shoulder, then turn back toward the
-      // brook. Derive each deck and its collision box from the same endpoints.
-      const span = (x1, z1, x2, z2, y, width) => {
-        const center = new THREE.Vector3((x1 + x2) / 2, y, (z1 + z2) / 2);
-        const length = Math.hypot(x1 - x2, z1 - z2);
-        const deck = this._addBoxPlatform(center, width, 0.45, length, Math.atan2(x1 - x2, z1 - z2), 'wood');
-        this._addTimberSupports(deck, { dropHeight: 3.6 });
-      };
-      span(0, 81.5, -1.6, 72, 0.12, 4.4);
-      span(-1.6, 72, -11.8, 58, 0.26, 3.8);
-      this._addGrassPlatform(new THREE.Vector3(-12.6, 0.40, 55.6), 4.5, 4.8, { blossomAngle: 2.5 });
-      this._addCairn(new THREE.Vector3(-15.6, 0.40, 55), true);
-      this._addSignpost(new THREE.Vector3(-9.2, 0.40, 55.5), Math.PI - 0.6);
-      span(-11.6, 54, -4, 45.5, 0.34, 3.6);
-      span(-4, 45.5, 0, 40.8, 0.28, 3.8);
-      this._addSignpost(new THREE.Vector3(1.3, 0.28, 42.2), Math.PI);
+      // Long, peaceful curving forest trail (~40m / ~5.5s walk!) winding from the Archway down to the turquoise brook
+      const walkA = this._addBoxPlatform(new THREE.Vector3(0, 0.08, 75.5), 4.4, 0.55, 12.2, 0, 'wood');
+      this._addTimberSupports(walkA, { dropHeight: 2.0 });
+
+      const walkB = this._addBoxPlatform(new THREE.Vector3(-2.5, 0.14, 63.8), 4.4, 0.55, 12.4, -0.4, 'wood');
+      this._addTimberSupports(walkB, { dropHeight: 2.2 });
+
+      // Mid-trail Forest Glade Clearing with a blossom landmark & perched bird
+      this._addGrassPlatform(new THREE.Vector3(-5.2, 0.2, 55.6), 4.6, 3.6, { blossomAngle: 2.2, blossomScale: 1.05 });
+      this._addCairn(new THREE.Vector3(-7.6, 0.2, 55.0), true);
+      this._addSignpost(new THREE.Vector3(-3.0, 0.2, 52.8), Math.PI - 0.38);
+
+      const walkC = this._addBoxPlatform(new THREE.Vector3(-2.4, 0.24, 47.4), 4.4, 0.55, 13.4, 0.36, 'wood');
+      this._addTimberSupports(walkC, { dropHeight: 3.6 });
+      this._addSignpost(new THREE.Vector3(1.8, 0.24, 41.8), Math.PI);
 
       // Three clean stepping-stone grass islands over the turquoise brook
       this._addGrassPlatform(new THREE.Vector3(0.0, 0.42, 37.0), 2.5, 4.4, { blossomAngle: 0.7 });

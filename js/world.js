@@ -80,7 +80,6 @@
       this._buildGrottoEnclosingCliffs();
       this._buildGrottoWaterfall();
       this._buildGrottoPerimeterFoliage();
-      this._buildValleyRail();
       this._buildGrottoSunbeams();
       this._buildFloatingMotes();
 
@@ -261,10 +260,7 @@
       if (z >= 46 && z <= 82 && Math.abs(x) < 15.5) {
         const shelfSlope = THREE.MathUtils.smoothstep(z, 46, 56);
         const gentleRoll = Math.sin(x * 0.1) * Math.cos(z * 0.08) * 0.35;
-        const hollow = 1.8 * Math.exp(-Math.pow((z - 62) / 7, 2))
-          * (1 - THREE.MathUtils.smoothstep(Math.abs(x), 10, 15.5));
-        return THREE.MathUtils.lerp(-0.45, 0.0, shelfSlope) - hollow
-          + gentleRoll * (1 - THREE.MathUtils.smoothstep(z, 76, 84));
+        return THREE.MathUtils.lerp(-0.45, 0.0, shelfSlope) + gentleRoll * (1 - THREE.MathUtils.smoothstep(z, 76, 84));
       }
 
       // Gentle transition from Base Camp meadow down into the sunken grotto brook basin
@@ -277,21 +273,16 @@
       // North Ravine basin drops smoothly to a deep swimmable pool under Level 2 & 3 (z < -12)
       const ravineDrop = z < -10 ? THREE.MathUtils.smoothstep(-z, 10, 28) * -3.6 : 0;
 
-      // Round over the western lip beyond the playable boundary. The
-      // outermost row sinks into the basin instead of ending in midair.
-      const shoulder = THREE.MathUtils.smoothstep(z, 9, 26) * (1 - THREE.MathUtils.smoothstep(z, 99, 111));
-      const lip = 20.8 + 1.1 * Math.sin(z * 0.22);
-      const drop = THREE.MathUtils.smoothstep(-x, lip, 36);
-
+      // Outer grotto rim rise near walls
       const edgeRise =
-        Math.max(0, Math.abs(x) - 18.0) * 0.65 * (x < 0 ? 1 - shoulder : 1) +
+        Math.max(0, Math.abs(x) - 18.0) * 0.65 +
         (z > 106 ? (z - 106) * 0.75 : 0);
 
       const gentleUndulation =
         Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.4;
 
       const raw = (brookCarve + ravineDrop + edgeRise + gentleUndulation) * campBlend;
-      return THREE.MathUtils.lerp(raw, -39, shoulder * drop);
+      return raw;
     }
 
     // Returns the water surface Y if (x, z) is over the Grotto waterway, otherwise null
@@ -425,7 +416,6 @@
           varying float vFogDepth;
 
           void main() {
-            if (vWorldPos.x < -20.0 && vWorldPos.z > 12.0) discard;
             vec2 p = vWorldPos.xz * 0.42;
             float t = uTime * 0.72;
 
@@ -648,7 +638,6 @@
         // Framing pillars flanking the elevated Sunburst Cleft (z = -64) — exact non-rotated bounds keep z = -67..-61 100% clear!
         [30, -4, -52.8, 74, 10.5, 5.6, 0],
         [30, -4, -75.2, 74, 10.5, 5.8, 0],
-        [31, -30, -90, 79, 12, 15, 0],
         // Massive solid stone bridge / ridge ABOVE the elevated Sunburst Cleft (y = 40.4 -> 74)
         [30, 40.4, -64.0, 74, 12.0, 12.0, 0],
         // Secondary outer East buttresses keeping the South-East skyline completely sealed
@@ -664,17 +653,20 @@
         this._addSculptedCliff(x, by, z, ty, rx, rz, rot, by < 0 && !nearCleft);
       }
 
-      // Leave the western shoulder open from camp to the brook. The
-      // waterfall headwall closes the view again before the first climb.
+      // 2. WEST GROTTO CLIFF WALLS (rotY = 0 keeps inner East face cleanly at x <= -19.5!)
       const westSpecs = [
-        [-30, -38, 109, 6, 9, 10],
-        [-31, -38, 19, 4, 9, 9],
-        [-29, -12, 8, 18, 9, 10],
+        [-29, -4, 106, 34, 9.0, 13],
+        [-29, -4, 90, 36, 9.0, 13],
+        [-29, -4, 74, 38, 9.0, 13],
+        [-29, -4, 58, 40, 9.0, 13],
+        [-29, -4, 42, 42, 9.0, 13],
+        [-29, -4, 26, 44, 9.0, 13],
+        [-29, -4, 10, 44, 9.0, 12],
         [-30.6, -4, -5, 42, 8.2, 10.5], // Recessed Waterfall cliff alcove so the cascade sits cleanly proud of the rock!
-        [-29, -4, -20, 29, 9.0, 13],
-        [-30, -4, -36, 14, 9.0, 13],
-        [-30, -4, -52, 9, 9.0, 13],
-        [-29, -4, -66, 17, 9.0, 12],
+        [-29, -4, -20, 46, 9.0, 13],
+        [-30, -4, -36, 50, 9.0, 13],
+        [-30, -4, -52, 52, 9.0, 13],
+        [-29, -4, -66, 54, 9.0, 12],
       ];
       for (const [x, by, z, ty, rx, rz] of westSpecs) {
         this._addSculptedCliff(x, by, z, ty, rx, rz, 0, true);
@@ -682,9 +674,9 @@
 
       // 3. NORTH GROTTO RIM WALL (z = -77..-82, enclosing the top of Level 2 & 3)
       const northSpecs = [
-        [-15, -6, -78, 23, 12, 9],
-        [0, -6, -79, 15, 12, 9],
-        [15, -6, -78, 42, 11, 9],
+        [-15, -6, -78, 52, 12, 9],
+        [0, -6, -79, 56, 12, 9],
+        [15, -6, -78, 58, 11, 9],
       ];
       for (const [x, by, z, ty, rx, rz] of northSpecs) {
         this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, true);
@@ -692,9 +684,9 @@
 
       // 4. SOUTH HOLLOW RIM behind Base Camp (z = 115..120)
       const southSpecs = [
-        [-15, -4, 116, 8, 12, 9],
-        [0, -4, 119, 11, 13, 9],
-        [15, -4, 116, 21, 12, 9],
+        [-15, -4, 116, 28, 12, 9],
+        [0, -4, 119, 26, 13, 9],
+        [15, -4, 116, 30, 12, 9],
       ];
       for (const [x, by, z, ty, rx, rz] of southSpecs) {
         this._addSculptedCliff(x, by, z, ty, rx, rz, this.rand() * Math.PI, false);
@@ -1087,47 +1079,18 @@
       return group;
     }
 
-    // Mark the existing travel limit with a low split rail. Follow the
-    // meadow slope so the open edge reads clearly from either direction.
-    _buildValleyRail() {
-      const count = 21;
-      const rail = new THREE.InstancedMesh(new THREE.BoxGeometry(), this.matBark, count * 2 + 1);
-      const piece = new THREE.Object3D();
-      const x = -19.6;
-      let lastY;
-      for (let i = 0; i <= count; i++) {
-        const z = 20 + i * 4;
-        const y = this.getGrottoGroundHeight(x, z);
-        piece.position.set(x, y + 0.38, z);
-        piece.rotation.x = 0;
-        piece.scale.set(0.19, 1.26, 0.19);
-        piece.updateMatrix();
-        rail.setMatrixAt(i * 2, piece.matrix);
-        if (i > 0) {
-          piece.position.set(x, (lastY + y) / 2 + 0.74, z - 2);
-          piece.rotation.x = Math.atan2(lastY - y, 4);
-          piece.scale.set(0.14, 0.16, Math.hypot(y - lastY, 4));
-          piece.updateMatrix();
-          rail.setMatrixAt(i * 2 - 1, piece.matrix);
-        }
-        lastY = y;
-      }
-      rail.castShadow = rail.receiveShadow = true;
-      this.scene.add(rail);
-    }
-
     _buildGrottoPerimeterFoliage() {
       // 1. Lush Broadleaf Trees ringing Base Camp & the Grotto walls (high surrounding density, clean center!)
       const treeRingSpots = [
         // Surrounding Base Camp meadow perimeter (z = 94)
-        [-15.5, 102, 1.35], [-16.2, 94, 1.25], [-18.0, 89, 0.9],
+        [-15.5, 102, 1.35], [-16.2, 94, 1.25], [-15.2, 85, 1.2],
         [15.5, 102, 1.3], [16.2, 93, 1.2], [14.8, 84, 1.2],
         [-9.2, 109, 1.4], [0.5, 111, 1.45], [9.8, 108, 1.35],
         // Lush forest canopy framing the long 40m winding trail from Base Camp to the Brook!
-        [9.5, 75, 1.25],
-        [-17.6, 70, 0.95], [7.8, 65, 1.3],
-        [6.8, 56, 1.25],
-        [-16.4, 42, 1.15], [10.2, 46, 1.3],
+        [-11.5, 76, 1.3], [9.5, 75, 1.25],
+        [-13.5, 66, 1.35], [7.8, 65, 1.3],
+        [-14.5, 56, 1.3], [6.8, 56, 1.25],
+        [-13.0, 47, 1.25], [10.2, 46, 1.3],
         // Grotto brook flanks
         [-14.8, 34, 1.35], [-15.5, 22, 1.25],
         [15.2, 34, 1.3], [16.2, 22, 1.35], [16.5, 8, 1.3],
@@ -1167,7 +1130,6 @@
         if (y === null || y < -2.4) continue;
 
         const r = 0.65 + this.rand() * 1.1;
-        if (x < -12 && z > 46 && z < 66) continue;
         const isBush = i % 3 === 0;
         pInst.set(x, y + r * 0.32, z);
         eInst.set(this.rand(), this.rand() * 3, this.rand());
@@ -1707,10 +1669,6 @@
       const slate = new THREE.Color(0x415d78);
       const mist = new THREE.Color(0x8296bd);
       const water = new THREE.Color(0x40b5ce);
-      // A second watershed below Pinehead. The same contour defines the
-      // lake bed, its enclosing foothills and the treeline at the shore.
-      const shore = (x, z) => Math.hypot((x + 89 + 13 * sin(z / 21)) / 43, (z - 44) / 85);
-      const lakeY = -18;
       const rows = [];
       for (let j = -39; j <= 39; j++) {
         const z = j * (8 + Math.abs(j) * 0.1);
@@ -1735,13 +1693,7 @@
           const foot = 28 * bell((x - 218) / 69) * bell((z + 66) / 75);
           // Keep the valley below the grotto floor and the chasm fall zone.
           const ceiling = -14 + 200 * THREE.MathUtils.smoothstep(r, 88, 195);
-          let y = Math.min(ceiling, -34 + Math.max(k >= 2 ? 4 : 0, hills) + peaks + foot);
-          const distance = shore(x, z);
-          if (distance < 1.7) {
-            const slope = THREE.MathUtils.smoothstep(distance, 0.62, 1.32);
-            const bankY = lakeY - 10 + slope * (25 + relief * 0.6);
-            y = THREE.MathUtils.lerp(bankY, y, THREE.MathUtils.smoothstep(distance, 1.33, 1.7));
-          }
+          const y = Math.min(ceiling, -34 + Math.max(k >= 2 ? 4 : 0, hills) + peaks + foot);
           const tint = meadow.clone().lerp(forest, 0.52 + noise * 0.2)
             .lerp(slate, THREE.MathUtils.smoothstep(y, -12, 42))
             .lerp(mist, THREE.MathUtils.smoothstep(r, 185, 455) * 0.72)
@@ -1756,11 +1708,10 @@
           indices.push(a, c, b, b, c, d);
           const x = positions[a * 3], z = positions[a * 3 + 2];
           // A level water surface cuts through the valley floor.
-          const lake = [a, b, c, d].some(v => shore(positions[v * 3], positions[v * 3 + 2]) < 1.1);
-          if (lake || (i >= 32 && i <= 35 && Math.abs(z) < 212)) {
+          if (i >= 32 && i <= 35 && Math.abs(z) < 212) {
             const start = positions.length / 3;
             for (const v of [a, b, c, d]) {
-              vertex(positions[v * 3], lake ? lakeY : -32, positions[v * 3 + 2], water);
+              vertex(positions[v * 3], -32, positions[v * 3 + 2], water);
             }
             indices.push(start, start + 2, start + 1, start + 1, start + 2, start + 3);
           }
@@ -1771,7 +1722,7 @@
             const sample = axis => positions[a * 3 + axis] * (1 - u - v)
               + positions[b * 3 + axis] * u + positions[c * 3 + axis] * v;
             const tx = sample(0), ty = sample(1), tz = sample(2);
-            if ((lake && ty < lakeY + 0.5) || ty < -31 || (tx < 33 && tx > -40 && tz > -90 && tz < 130)) continue;
+            if (ty < -31 || (tx < 33 && tx > -40 && tz > -90 && tz < 130)) continue;
             const h = 2 + random() * 4;
             const p = vertex(tx, ty + h, tz, forest);
             for (let m = 0; m < 3; m++) {

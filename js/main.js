@@ -94,8 +94,8 @@
       this._initDustPool();
 
       // Orbit Camera state
-      this.camYaw = 0.065; // Frame the arch and the western valley together.
-      this.camPitch = 0.12;
+      this.camYaw = 0.0; // 0 = camera behind Ada at +Z looking toward -Z (Archway & Grotto)
+      this.camPitch = 0.22;
       this.camDist = 7.4;
       this.currentCamDist = 7.4;
       this.currentFov = 58;
@@ -134,6 +134,8 @@
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
       this.input.allowPointerLock = true;
+      this.camYaw = 0.0;
+      this.camPitch = 0.2;
 
       this._bindUIEvents();
       this._bindAudioUnlock();
