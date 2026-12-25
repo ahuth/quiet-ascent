@@ -33,7 +33,7 @@
       }
 
       // Batched static rim grass tufts & wooden plank seams -> 2 InstancedMeshes instead of ~470 draw calls!
-      this._grassBladeMatrices = [];
+      this._grassBlades = [];
       this._plankSeamMatrices = [];
       this._staticRoots = [];
 
@@ -80,17 +80,36 @@
     }
 
     _flushLevelInstances() {
-      if (this._grassBladeMatrices.length > 0) {
-        const bladeGeo = new THREE.ConeGeometry(0.06, 0.34, 4);
-        bladeGeo.translate(0, 0.16, 0);
-        const inst = new THREE.InstancedMesh(bladeGeo, this.matGrassTuft, this._grassBladeMatrices.length);
-        for (let i = 0; i < this._grassBladeMatrices.length; i++) {
-          inst.setMatrixAt(i, this._grassBladeMatrices[i]);
+      if (this._grassBlades.length > 0) {
+        const woodPlats = this.platforms.filter((p) => p.surface === 'wood' && p.type === 'box');
+        const filtered = this._grassBlades.filter((b) => {
+          for (let i = 0; i < woodPlats.length; i++) {
+            const p = woodPlats[i];
+            if (Math.abs(b.y - p.topY) > 0.75) continue;
+            const dx = b.x - p.position.x;
+            const dz = b.z - p.position.z;
+            const cosR = Math.cos(p.rotationY || 0);
+            const sinR = Math.sin(p.rotationY || 0);
+            const lx = dx * cosR - dz * sinR;
+            const lz = dx * sinR + dz * cosR;
+            if (Math.abs(lx) <= p.halfW + 0.35 && Math.abs(lz) <= p.halfD + 0.35) {
+              return false;
+            }
+          }
+          return true;
+        });
+        if (filtered.length > 0) {
+          const bladeGeo = new THREE.ConeGeometry(0.06, 0.34, 4);
+          bladeGeo.translate(0, 0.16, 0);
+          const inst = new THREE.InstancedMesh(bladeGeo, this.matGrassTuft, filtered.length);
+          for (let i = 0; i < filtered.length; i++) {
+            inst.setMatrixAt(i, filtered[i].matrix);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          inst.matrixAutoUpdate = false;
+          inst.updateMatrix();
+          this.scene.add(inst);
         }
-        inst.instanceMatrix.needsUpdate = true;
-        inst.matrixAutoUpdate = false;
-        inst.updateMatrix();
-        this.scene.add(inst);
       }
       if (this._plankSeamMatrices.length > 0) {
         const seamGeo = new THREE.BoxGeometry(1, 0.02, 0.05);
@@ -229,7 +248,7 @@
           e.set(0, a, b === 0 ? 0.18 : -0.18);
           q.setFromEuler(e);
           m.compose(p, q, s);
-          this._grassBladeMatrices.push(m.clone());
+          this._grassBlades.push({ x: p.x, y: p.y, z: p.z, matrix: m.clone() });
         }
       }
     }
@@ -254,13 +273,14 @@
         geo.rotateX(-Math.PI / 2);
         geo.translate(0, top - thickness, 0);
         if (stone) {
-          // Slightly undercut the lip while keeping the rock close to its collider.
+          // Taper the rock underside smoothly back into the cliff wall so shelves read as solid rock buttresses from below.
           const v = geo.attributes.position;
           for (let i = 0; i < v.count; i++) {
-            const t = (top - v.getY(i)) / thickness;
+            const t = THREE.MathUtils.clamp((top - v.getY(i)) / thickness, 0, 1);
             const x = v.getX(i);
-            v.setX(i, x - (x + reach) * t * 0.45 / (reach + radius));
-            v.setZ(i, v.getZ(i) * (0.96 - t * 0.06));
+            const pullBack = Math.pow(t, 1.35) * 0.88;
+            v.setX(i, THREE.MathUtils.lerp(x, -reach, pullBack));
+            v.setZ(i, v.getZ(i) * (0.97 - t * 0.28));
           }
           geo.computeVertexNormals();
         }
@@ -490,7 +510,7 @@
       if (style === 'grass') {
         const rockH = Math.max(0.2, height - 0.36);
         const rock = new THREE.Mesh(
-          new THREE.BoxGeometry(width * 0.94, rockH, depth * 0.94),
+          new THREE.BoxGeometry(width * 0.985, rockH, depth * 0.985),
           this.matCliffRock
         );
         rock.position.y = -rockH / 2 - 0.36;
@@ -691,11 +711,11 @@
           const kneeAngle = Math.atan2(kneeDropY, kneeSpanX);
           const knee = new THREE.Mesh(new THREE.BoxGeometry(kneeLen, 0.22, 0.22), this.matDarkWood);
           knee.position.set(
-            cliffBracketSide * (cliffReach * 0.35),
-            deckBottom - kneeDropY * 0.52,
+            cliffBracketSide * (cliffReach * 0.32),
+            deckBottom - kneeDropY * 0.5,
             zOff
           );
-          knee.rotation.z = cliffBracketSide * kneeAngle;
+          knee.rotation.z = -cliffBracketSide * kneeAngle;
           knee.castShadow = true;
           g.add(knee);
 
@@ -1440,10 +1460,6 @@
       beam.castShadow = true;
       archGroup.add(beam);
 
-      const headerSign = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.52, 0.14), this.matWood);
-      headerSign.position.set(0, 3.85, 0.22);
-      archGroup.add(headerSign);
-
       // Warm hanging lantern on right pillar guiding the eye right through the arch!
       const archLantern = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.32, 6), this.matAmberGlow);
       archLantern.position.set(2.3, 3.25, 0);
@@ -1490,7 +1506,7 @@
       const walkA = this._addBoxPlatform(new THREE.Vector3(0, 0.08, 75.5), 4.4, 0.55, 12.2, 0, 'wood');
       this._addTimberSupports(walkA, { dropHeight: 2.0 });
 
-      const walkB = this._addBoxPlatform(new THREE.Vector3(-2.5, 0.14, 63.8), 4.4, 0.55, 12.4, -0.4, 'wood');
+      const walkB = this._addBoxPlatform(new THREE.Vector3(-2.5, 0.22, 63.8), 4.4, 0.55, 12.4, -0.4, 'wood');
       this._addTimberSupports(walkB, { dropHeight: 2.2 });
 
       // Mid-trail Forest Glade Clearing with a blossom landmark & perched bird
@@ -1529,7 +1545,7 @@
       // Scenic 18m Waterfall Overlook & Timber Promenade right beside the cascading Waterfall!
       this._addGrassPlatform(new THREE.Vector3(-12.2, 7.5, -2.8), 4.4, 10.2, { blossomAngle: 2.3, blossomScale: 1.05 });
       const wfPromenade = this._addBoxPlatform(new THREE.Vector3(-13.2, 7.65, -10.0), 3.2, 0.44, 9.4, -0.14, 'wood');
-      this._addTimberSupports(wfPromenade, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 11.0, endStruts: true });
+      this._addTimberSupports(wfPromenade, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 11.0 });
 
       // Grotto cliff shelf turning East toward Campsite 1
       const archLedgePos = new THREE.Vector3(-11.2, 8.9, -17.0);
@@ -1589,36 +1605,37 @@
     // =========================================================================
     _buildLevel2Ravine() {
       // 1. Long 12.6m Scenic Ravine Crossing Bridge out of Camp 1
-      const l2EntryBridge = this._addBoxPlatform(new THREE.Vector3(-2.8, 10.85, -32.2), 2.8, 0.44, 12.6, 0.14, 'wood');
+      const l2EntryBridge = this._addBoxPlatform(new THREE.Vector3(-2.4, 10.85, -32.2), 2.8, 0.44, 12.6, 0.10, 'wood');
       this._addTimberSupports(l2EntryBridge, { dropHeight: 16.0, endStruts: true });
 
-      // 2. Long 13.5m Fallen Cedar Trail Terrace (ample run-up to slide under the trunk + line up Long Jump #1!)
-      const cedarPlatPos = new THREE.Vector3(-4.4, 11.05, -44.6);
-      this._addBoxPlatform(cedarPlatPos, 4.8, 16.0, 13.5, 0, 'grass', { longJumpCue: true });
+      // 2. Long 14.4m Fallen Cedar Trail Terrace (ample runway past the fallen trunk to chain or line up Long Jump #1!)
+      const cedarPlatPos = new THREE.Vector3(-3.5, 11.05, -44.8);
+      this._addBoxPlatform(cedarPlatPos, 4.8, 16.0, 14.4, 0, 'grass', { longJumpCue: true });
 
-      // Massive mossy Fallen Cedar Trunk spanning across z = -44.4 with 1.02m slide clearance
+      // Massive mossy Fallen Cedar Trunk spanning across z = -41.6 with 1.02m slide clearance (leaving ~10.4m runway past it!)
+      const trunkZ = -41.6;
       const trunkY = 11.05 + 1.02 + 0.55;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 6.4, 9), this.world.matBark);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 5.4, 9), this.world.matBark);
       trunk.rotation.z = Math.PI / 2;
-      trunk.position.set(-4.4, trunkY, -44.4);
+      trunk.position.set(-3.5, trunkY, trunkZ);
       trunk.castShadow = true;
       trunk.receiveShadow = true;
       this.scene.add(trunk);
 
-      const trunkMoss = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.18, 0.65), this.matGrassTop);
-      trunkMoss.position.set(-4.4, trunkY + 0.54, -44.4);
+      const trunkMoss = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.18, 0.65), this.matGrassTop);
+      trunkMoss.position.set(-3.5, trunkY + 0.54, trunkZ);
       this.scene.add(trunkMoss);
 
       for (const sx of [-1, 1]) {
-        const abutment = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), this.matCliffRock);
-        abutment.position.set(-4.4 + sx * 2.65, 11.05 + 0.85, -44.4);
+        const abutment = new THREE.Mesh(new THREE.DodecahedronGeometry(0.9, 0), this.matCliffRock);
+        abutment.position.set(-3.5 + sx * 2.1, 11.05 + 0.8, trunkZ);
         abutment.castShadow = true;
         this.scene.add(abutment);
         this.wallColliders.push({
           type: 'cylinder',
-          cx: -4.4 + sx * 2.65,
-          cz: -44.4,
-          radius: 0.9,
+          cx: -3.5 + sx * 2.1,
+          cz: trunkZ,
+          radius: 0.85,
           minY: 10.6,
           maxY: 14.2,
         });
@@ -1626,36 +1643,36 @@
 
       this.wallColliders.push({
         type: 'box',
-        cx: -4.4,
-        cz: -44.4,
-        halfW: 2.9,
+        cx: -3.5,
+        cz: trunkZ,
+        halfW: 2.5,
         halfD: 0.58,
         rotY: 0,
         minY: 11.05 + 1.02,
         maxY: 11.05 + 2.6,
       });
 
-      // 3. Long Jump #1 Landing Terrace (edge-to-edge gap = 4.65m, dy = +0.2m)
-      const lj1Landing = this._addGrassPlatform(new THREE.Vector3(-4.6, 11.25, -59.5), 3.5, 16.5, { blossomAngle: 2.7 });
+      // 3. Long Jump #1 Landing Terrace (edge-to-edge gap = 4.5m, dy = +0.2m)
+      const lj1Landing = this._addGrassPlatform(new THREE.Vector3(-3.7, 11.25, -60.0), 3.5, 16.5, { blossomAngle: 2.7 });
 
       // 4. Ravine Switchback Climb + Long 12.8m Alpine Cliffside Catwalk!
       const swShelf1 = this._addShelf(new THREE.Vector3(-11.2, 12.75, -60.5), 2.5, -26, 7);
       this._placeSignpostOn(lj1Landing, { angle: -2.61, rFrac: 0.73 }, swShelf1);
       this._addShelf(new THREE.Vector3(-14.6, 14.35, -54.8), 2.4, -26, 6, 0.4);
       const cliffWalk = this._addBoxPlatform(new THREE.Vector3(-13.2, 15.95, -45.2), 2.8, 0.44, 12.8, -0.18, 'wood');
-      this._addTimberSupports(cliffWalk, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 11.0, endStruts: true });
+      this._addTimberSupports(cliffWalk, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 11.0 });
 
       // Wide Blossom Turn Clearing overlooking Camp 1
       const turnLedgePos = new THREE.Vector3(-10.2, 17.45, -36.0);
       const turnClearing = this._addShelf(turnLedgePos, 3.4, -26, 8, 1.4);
       this._placeCairnOn(turnClearing, { angle: 2.47, rFrac: 0.75 }, true);
 
-      // 5. Signature Long Jump #2 Takeoff Runway (7.2m runway to gather speed!)
-      this._addBoxPlatform(new THREE.Vector3(-7.4, 18.75, -42.8), 3.4, 24.5, 7.2, -0.24, 'grass', { longJumpCue: true });
-      this._addPennantLine(new THREE.Vector3(-9.0, 18.75, -45.6), new THREE.Vector3(-5.4, 18.75, -46.5), 2.6);
+      // 5. Signature Long Jump #2 Takeoff Runway (7.2m runway to gather speed, cleanly separated from Cedar Arch below!)
+      this._addBoxPlatform(new THREE.Vector3(-8.8, 18.75, -43.2), 3.2, 24.5, 7.2, -0.28, 'grass', { longJumpCue: true });
+      this._addPennantLine(new THREE.Vector3(-10.2, 18.75, -46.1), new THREE.Vector3(-6.6, 18.75, -47.0), 2.6);
 
       // Far Cliff Landing Terrace across the 6.0m chasm
-      const lj2Landing = this._addGrassPlatform(new THREE.Vector3(-1.6, 18.35, -55.4), 3.8, 23.0, { blossomAngle: -0.7, blossomScale: 1.0 });
+      const lj2Landing = this._addGrassPlatform(new THREE.Vector3(-2.6, 18.35, -55.0), 3.8, 23.0, { blossomAngle: -0.7, blossomScale: 1.0 });
 
       // Clean stepping spire climbing up into Camp 2
       const camp2Step = this._addGrassPlatform(new THREE.Vector3(2.6, 19.8, -58.6), 2.5, 25.0);
@@ -1788,7 +1805,7 @@
 
       // 8. Long 13.8m Cantilevered North Cliff Skywalk soaring high above Camp 2 into the Sunburst Cleft!
       const skywalk = this._addBoxPlatform(new THREE.Vector3(7.4, 33.3, -64.0), 2.5, 0.44, 13.8, -Math.PI / 2, 'wood');
-      this._addTimberSupports(skywalk, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 9.0, endStruts: true });
+      this._addTimberSupports(skywalk, { dropHeight: 0, cliffBracketSide: -1, cliffReach: 9.0 });
     }
 
     // =========================================================================

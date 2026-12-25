@@ -718,8 +718,8 @@
       const wfGroup = new THREE.Group();
       wfGroup.position.set(0, 0, -4.5);
 
-      const spoutRock = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.2, 6.8), this.matCliffSolid);
-      spoutRock.position.set(-20.9, 24.7, 0);
+      const spoutRock = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.6, 7.2), this.matCliffSolid);
+      spoutRock.position.set(-23.1, 24.5, 0);
       spoutRock.matrixAutoUpdate = false;
       spoutRock.updateMatrix();
       wfGroup.add(spoutRock);
@@ -727,15 +727,15 @@
       // Flanking mossy boulders framing the spillway mouth so the water looks genuinely carved into the cliff
       for (const sz of [-2.85, 2.85]) {
         const cheek = new THREE.Mesh(this.unitDodecaLow, this.matCliffSolid);
-        cheek.scale.set(2.4, 2.0, 1.8);
-        cheek.position.set(-19.8, 25.6, sz);
+        cheek.scale.set(3.2, 2.3, 2.0);
+        cheek.position.set(-20.8, 25.5, sz);
         cheek.matrixAutoUpdate = false;
         cheek.updateMatrix();
         wfGroup.add(cheek);
 
         const moss = new THREE.Mesh(this.unitDodecaLow, this.matGrassCap);
-        moss.scale.set(2.2, 0.7, 1.7);
-        moss.position.set(-19.8, 26.8, sz);
+        moss.scale.set(2.9, 0.75, 1.85);
+        moss.position.set(-20.8, 26.8, sz);
         moss.matrixAutoUpdate = false;
         moss.updateMatrix();
         wfGroup.add(moss);
