@@ -135,11 +135,128 @@
     };
   }
 
+  // Typed asset habitat & grounding rules enforced at build/load time.
+  const ASSET_RULES = {
+    broadleafTree: { grounded: true, minAboveWater: 0.2, maxSlope: 0.65, minSpacing: 3.0 },
+    bush: { grounded: true, minAboveWater: 0.1, maxSlope: 0.85, minSpacing: 1.1 },
+    boulder: { grounded: true, minAboveWater: -1.6, maxSlope: 1.25, minSpacing: 1.3 },
+    reed: { grounded: true, minAboveWater: -0.65, maxAboveWater: 0.9, maxSlope: 0.95 },
+    signpost: { grounded: true, minAboveWater: 0.05 },
+    cairn: { grounded: true, minAboveWater: 0.05 },
+  };
+
+  function estimateTerrainSlope(world, x, z, step = 0.6) {
+    if (!world || !world.getGrottoGroundHeight) return 0;
+    const hL = world.getGrottoGroundHeight(x - step, z);
+    const hR = world.getGrottoGroundHeight(x + step, z);
+    const hD = world.getGrottoGroundHeight(x, z - step);
+    const hU = world.getGrottoGroundHeight(x, z + step);
+    if (hL === null || hR === null || hD === null || hU === null) return Infinity;
+    const gx = (hR - hL) / (2 * step);
+    const gz = (hU - hD) / (2 * step);
+    return Math.hypot(gx, gz);
+  }
+
+  // Validates whether (x, z) satisfies the habitat constraints for assetType.
+  function checkHabitat(world, assetType, x, z, opts = {}) {
+    const rule = ASSET_RULES[assetType];
+    if (!rule) {
+      throw new Error(`Placement.checkHabitat: unknown assetType "${assetType}"`);
+    }
+    const y = world && world.getGrottoGroundHeight ? world.getGrottoGroundHeight(x, z) : null;
+    if (y === null) {
+      const fail = { ok: false, reason: 'outside terrain bounds', y: null };
+      if (opts.strict && !opts.allowOverride) {
+        throw new Error(`Habitat violation for ${assetType} at (${x.toFixed(2)}, ${z.toFixed(2)}): ${fail.reason}`);
+      }
+      return fail;
+    }
+
+    const wl = world && world.waterLevel !== undefined ? world.waterLevel : -Infinity;
+    if (rule.minAboveWater !== undefined && y < wl + rule.minAboveWater) {
+      const fail = {
+        ok: false,
+        reason: `below minAboveWater (y=${y.toFixed(2)} < ${(wl + rule.minAboveWater).toFixed(2)})`,
+        y,
+      };
+      if (opts.strict && !opts.allowOverride) {
+        throw new Error(`Habitat violation for ${assetType} at (${x.toFixed(2)}, ${z.toFixed(2)}): ${fail.reason}`);
+      }
+      return fail;
+    }
+    if (rule.maxAboveWater !== undefined && y > wl + rule.maxAboveWater) {
+      const fail = {
+        ok: false,
+        reason: `above maxAboveWater (y=${y.toFixed(2)} > ${(wl + rule.maxAboveWater).toFixed(2)})`,
+        y,
+      };
+      if (opts.strict && !opts.allowOverride) {
+        throw new Error(`Habitat violation for ${assetType} at (${x.toFixed(2)}, ${z.toFixed(2)}): ${fail.reason}`);
+      }
+      return fail;
+    }
+
+    let slope = 0;
+    if (rule.maxSlope !== undefined) {
+      slope = estimateTerrainSlope(world, x, z);
+      if (slope > rule.maxSlope) {
+        const fail = { ok: false, reason: `slope too steep (${slope.toFixed(2)} > ${rule.maxSlope})`, y };
+        if (opts.strict && !opts.allowOverride) {
+          throw new Error(`Habitat violation for ${assetType} at (${x.toFixed(2)}, ${z.toFixed(2)}): ${fail.reason}`);
+        }
+        return fail;
+      }
+    }
+
+    if (opts.exclude && opts.exclude(x, z, y)) {
+      return { ok: false, reason: 'excluded by region filter', y };
+    }
+
+    const minSpacing = opts.minSpacing !== undefined ? opts.minSpacing : rule.minSpacing;
+    if (minSpacing && opts.placed) {
+      const minSq = minSpacing * minSpacing;
+      for (let i = 0; i < opts.placed.length; i++) {
+        const p = opts.placed[i];
+        const dx = p.x - x;
+        const dz = p.z - z;
+        if (dx * dx + dz * dz < minSq) {
+          return { ok: false, reason: `too close to another ${assetType}`, y };
+        }
+      }
+    }
+
+    return { ok: true, y, slope };
+  }
+
+  // Deterministically scatters up to `count` valid placements for `assetType` inside a region.
+  function scatterInHabitat(world, assetType, sampleFn, count, rand, opts = {}) {
+    const results = [];
+    const existing = opts.placed ? opts.placed.slice() : [];
+    const maxAttempts = opts.maxAttempts || Math.max(count * 12, 24);
+    for (let attempt = 0; attempt < maxAttempts && results.length < count; attempt++) {
+      const [x, z] = sampleFn(rand);
+      const res = checkHabitat(world, assetType, x, z, {
+        exclude: opts.exclude,
+        placed: existing,
+        minSpacing: opts.minSpacing,
+      });
+      if (!res.ok) continue;
+      const entry = { type: assetType, x, y: res.y, z };
+      results.push(entry);
+      existing.push(entry);
+    }
+    return results;
+  }
+
   window.QuietAscent.Placement = {
+    ASSET_RULES,
     pointInsidePlatform,
     surfaceAt,
     pointOnPlatform,
     yawTowards,
     groundPoint,
+    estimateTerrainSlope,
+    checkHabitat,
+    scatterInHabitat,
   };
 })();

@@ -32,6 +32,7 @@
       this.mountainCampSmoke = [];
       this.cameraOccluders = [];
       this.wallColliders = []; // Solid cliff, tree-trunk & boulder colliders so Ada never passes through world geometry!
+      this.placedFoliage = []; // Habitat-checked foliage/boulder placements tracked for validation
 
       // Shared higher-fidelity unit geometries (smooth sculpted forms with instanced rendering!)
       this.unitDodeca = new THREE.IcosahedronGeometry(1, 2);
@@ -1099,14 +1100,17 @@
         // Grotto brook flanks
         [-14.8, 34, 1.35], [-15.5, 22, 1.25],
         [15.2, 34, 1.3], [16.2, 22, 1.35], [16.5, 8, 1.3],
-        [16.2, -10, 1.35], [16.2, -28, 1.4],
-        // Ravine floor trees rising beneath Level 2
-        [-18.8, -32, 1.35], [15.5, -48, 1.4],
+        [16.2, -10, 1.35],
       ];
 
+      const P = window.QuietAscent.Placement;
+      const placedTrees = [];
       for (const [tx, tz, sc] of treeRingSpots) {
-        const y = this.getGrottoGroundHeight(tx, tz);
-        if (y === null || y < this.waterLevel + 0.15) continue;
+        const res = P.checkHabitat(this, 'broadleafTree', tx, tz, { placed: placedTrees });
+        if (!res.ok) continue;
+        const y = res.y;
+        placedTrees.push({ x: tx, z: tz });
+        this.placedFoliage.push({ type: 'broadleafTree', x: tx, y, z: tz, scale: sc });
         this._queueBroadleafInstance(tx, y - 0.15, tz, sc, this.rand() * Math.PI * 2);
         // Solid trunk collider
         this.wallColliders.push({
@@ -1119,46 +1123,58 @@
         });
       }
 
-      // 2. Perimeter Boulders & Ferns batched into InstancedMeshes (cuts ~48 draw calls to 2!)
+      // 2. Perimeter Boulders & Bushes scattered via typed habitat rules (dry banks for bushes, shallow/dry for boulders)
       const mInst = new THREE.Matrix4();
       const qInst = new THREE.Quaternion();
       const eInst = new THREE.Euler();
       const pInst = new THREE.Vector3();
       const sInst = new THREE.Vector3();
 
-      for (let i = 0; i < 48; i++) {
-        const z = -62 + this.rand() * 168;
-        const side = this.rand() > 0.5 ? 1 : -1;
-        const x = side * (13.0 + this.rand() * 6.5);
-        if (Math.hypot(x, z - 94) < 13.0) continue; // Keep Base Camp clean
-        const y = this.getGrottoGroundHeight(x, z);
-        if (y === null || y < -2.4) continue;
+      const samplePerimeter = (rand) => {
+        const z = -62 + rand() * 168;
+        const side = rand() > 0.5 ? 1 : -1;
+        const x = side * (13.0 + rand() * 6.5);
+        return [x, z];
+      };
+      const excludeBaseCamp = (x, z) => Math.hypot(x, z - 94) < 13.0;
 
+      const bushSpots = P.scatterInHabitat(this, 'bush', samplePerimeter, 16, this.rand, {
+        exclude: excludeBaseCamp,
+      });
+      for (const spot of bushSpots) {
         const r = 0.65 + this.rand() * 1.1;
-        const isBush = i % 3 === 0;
-        if (isBush && y < this.waterLevel + 0.1) continue;
-        pInst.set(x, y + r * 0.32, z);
+        pInst.set(spot.x, spot.y + r * 0.32, spot.z);
         eInst.set(this.rand(), this.rand() * 3, this.rand());
         qInst.setFromEuler(eInst);
         sInst.set(r * 1.2, r * 0.72, r * 1.05);
         mInst.compose(pInst, qInst, sInst);
-
-        if (isBush) {
-          this._bushMatrices.push(mInst.clone());
-        } else {
-          this._boulderMatrices.push(mInst.clone());
-          this.wallColliders.push({
-            type: 'cylinder',
-            cx: x,
-            cz: z,
-            radius: r * 1.05,
-            minY: y - 0.5,
-            maxY: y + r * 1.1,
-          });
-        }
+        this._bushMatrices.push(mInst.clone());
+        this.placedFoliage.push({ type: 'bush', x: spot.x, y: spot.y, z: spot.z, scale: r });
       }
 
-      // Cattails / reeds along the brook banks (shared geometries & frozen matrices!)
+      const boulderSpots = P.scatterInHabitat(this, 'boulder', samplePerimeter, 28, this.rand, {
+        exclude: excludeBaseCamp,
+      });
+      for (const spot of boulderSpots) {
+        const r = 0.65 + this.rand() * 1.1;
+        pInst.set(spot.x, spot.y + r * 0.32, spot.z);
+        eInst.set(this.rand(), this.rand() * 3, this.rand());
+        qInst.setFromEuler(eInst);
+        sInst.set(r * 1.2, r * 0.72, r * 1.05);
+        mInst.compose(pInst, qInst, sInst);
+        this._boulderMatrices.push(mInst.clone());
+        this.placedFoliage.push({ type: 'boulder', x: spot.x, y: spot.y, z: spot.z, scale: r });
+        this.wallColliders.push({
+          type: 'cylinder',
+          cx: spot.x,
+          cz: spot.z,
+          radius: r * 1.05,
+          minY: spot.y - 0.5,
+          maxY: spot.y + r * 1.1,
+        });
+      }
+
+      // Cattails / reeds along the brook banks (habitat-checked for shoreline elevation)
       const reedMat = new THREE.MeshToonMaterial({ color: 0x489440, gradientMap: this.textures ? this.textures.toonRampSoft : null });
       const tipMat = new THREE.MeshToonMaterial({ color: 0x704128, gradientMap: this.textures ? this.textures.toonRamp : null });
       const stemGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.4, 5);
@@ -1167,8 +1183,10 @@
         [-6.5, 36], [5.8, 34], [-7.2, 26], [7.8, 25], [-10.8, 17], [-13.5, 11],
       ];
       for (const [rx, rz] of reedCoords) {
-        const ry = this.getGrottoGroundHeight(rx, rz);
-        if (ry === null) continue;
+        const res = P.checkHabitat(this, 'reed', rx, rz);
+        if (!res.ok) continue;
+        const ry = res.y;
+        this.placedFoliage.push({ type: 'reed', x: rx, y: ry, z: rz, scale: 1 });
         for (let k = 0; k < 4; k++) {
           const stem = new THREE.Mesh(stemGeo, reedMat);
           stem.position.set(rx + (this.rand() - 0.5) * 0.9, ry + 0.6, rz + (this.rand() - 0.5) * 0.9);
