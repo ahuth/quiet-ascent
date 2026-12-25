@@ -17,25 +17,8 @@
     <div id="cinema-top" class="cinema-bar"></div>
     <div id="cinema-bottom" class="cinema-bar"></div>
 
-    <!-- Title Screen Overlay (live 3D Forest Grotto & Base Camp renders behind this) -->
-    <div id="title-screen" class="overlay visible">
-      <div class="title-card">
-        <div class="title-eyebrow">PHASE 1: TRAILHEAD AND FOREST GROTTO</div>
-        <h1 class="title-heading">Quiet Ascent</h1>
-        <p class="title-subtitle">
-          Begin at Pinehead Trailhead, follow the warm markers up through the Forest Grotto,<br />
-          and find what waits beyond the cliff cleft.
-        </p>
-        <button id="start-btn" class="primary-btn">Begin Ascent</button>
-        <div class="title-controls-hint">
-          <span><strong>Keyboard &amp; Mouse:</strong> WASD Move, Mouse Look, Space Jump, C / Ctrl / Shift Crouch or Slide (+ Jump to Long Jump), E Interact</span>
-          <span><strong>Gamepad:</strong> Left Stick Move, Right Stick Look, A Jump, B / LT Crouch or Slide (+ A to Long Jump), X Interact</span>
-        </div>
-      </div>
-    </div>
-
     <!-- Minimal In-Game HUD -->
-    <div id="hud" class="hidden">
+    <div id="hud">
       <div class="hud-top-right">
         <div id="gamepad-badge" class="status-pill hidden">
           <span class="gp-dot"></span> Gamepad
@@ -68,10 +51,8 @@
         <span id="save-toast-text">Campsite reached. Progress saved.</span>
       </div>
 
-      <!-- Pointer Lock Hint -->
-      <div id="pointer-hint" class="pointer-hint hidden">
-        Click to lock mouse camera, drag to look, R return to camp, H controls
-      </div>
+      <!-- Contextual Control Hint -->
+      <div id="control-hint" class="control-hint hidden"></div>
     </div>
 
     <!-- Climber's Field Note Modal -->

@@ -44,12 +44,20 @@
       this.ada = new QA.AdaCharacter(this.scene, this.textures);
 
       // Game progression & automatic Reveal cinematic state
-      this.started = false;
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
       this.respawning = false;
       this.revealTriggered = false;
       this.revealCinematic = null; // { timer, duration, startPos, startLook, startFov }
+
+      // Contextual control hint progression
+      this.hasInteractPrompt = false;
+      this.moveHintAccum = 0;
+      this.lookHintAccum = 0;
+      this.moveLookHintDone = false;
+      this.jumpHintShown = false;
+      this.jumpHintDone = false;
+      this.jumpHintDismissTimer = 0;
 
       // Player physics state
       this.currentCamp = this.level.campsites[0];
@@ -122,11 +130,15 @@
       this._baseTarget = new THREE.Vector3();
       this._fwdHoriz = new THREE.Vector3();
 
-      // Place Ada at Base Camp
+      // Place Ada at Base Camp and start directly in gameplay
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
+      this.input.allowPointerLock = true;
+      this.camYaw = 0.0;
+      this.camPitch = 0.2;
 
       this._bindUIEvents();
+      this._bindAudioUnlock();
       window.addEventListener('resize', () => this._onResize());
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
@@ -196,7 +208,6 @@
     }
 
     _bindUIEvents() {
-      this.ui.startBtn.addEventListener('click', () => this._startGame());
       this.ui.noteCloseBtn.addEventListener('click', () => this.ui.closeNote());
       this.ui.mapCloseBtn.addEventListener('click', () => this.ui.closeMap());
       this.ui.helpCloseBtn.addEventListener('click', () => this.ui.closeHelp());
@@ -217,15 +228,80 @@
       };
     }
 
-    _startGame() {
-      if (this.started) return;
-      this.started = true;
-      this.sound.init();
-      this.sound.playCampSave();
-      this.ui.hideTitleShowHud();
-      this.input.allowPointerLock = true;
-      this.camYaw = 0.0;
-      this.camPitch = 0.2;
+    _bindAudioUnlock() {
+      const unlock = () => {
+        this.sound.init();
+        window.removeEventListener('keydown', unlock);
+        window.removeEventListener('pointerdown', unlock);
+      };
+      window.addEventListener('keydown', unlock, { passive: true });
+      window.addEventListener('pointerdown', unlock, { passive: true });
+    }
+
+    _updateContextualHints(dt) {
+      if (this.revealCinematic || this.ui.isModalOpen() || this.hasInteractPrompt) {
+        this.ui.hideControlHint();
+        return;
+      }
+
+      const isGamepad = this.input.lastInputMode === 'gamepad';
+      const isPlayStation = this.input.gamepadType === 'playstation';
+
+      // 1. Track move & look completion at the start of the game
+      if (!this.moveLookHintDone) {
+        if (Math.hypot(this.input.moveX, this.input.moveZ) > 0.15) {
+          this.moveHintAccum += dt;
+        }
+        if (this.input.hasLookInput) {
+          this.lookHintAccum += Math.abs(this.input.lookX) + Math.abs(this.input.lookY);
+        }
+        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 81.5) {
+          this.moveLookHintDone = true;
+        }
+      }
+
+      // 2. First jumps zone: approaching the brook stepping stones at the end of the trailhead boardwalk
+      const nearFirstJumps =
+        this.playerPos.z <= 45.5 &&
+        this.playerPos.z >= 25.0 &&
+        this.playerPos.y < 3.5;
+
+      if (!this.jumpHintDone) {
+        if (this.playerPos.z < 24.0 || this.playerPos.y >= 3.5) {
+          this.jumpHintDone = true;
+        } else if (nearFirstJumps) {
+          this.jumpHintShown = true;
+          if (this.input.jumpPressed && this.jumpHintDismissTimer === 0) {
+            this.jumpHintDismissTimer = 0.45;
+          }
+        }
+        if (this.jumpHintDismissTimer > 0) {
+          this.jumpHintDismissTimer -= dt;
+          if (this.jumpHintDismissTimer <= 0) {
+            this.jumpHintDone = true;
+          }
+        }
+      }
+
+      if (!this.moveLookHintDone) {
+        if (isGamepad) {
+          this.ui.showControlHint([
+            { key: 'L Stick', label: 'Move' },
+            { key: 'R Stick', label: 'Look' },
+          ]);
+        } else {
+          this.ui.showControlHint([
+            { key: 'WASD', label: 'Move' },
+            { key: 'Click / Drag', label: 'Look' },
+          ]);
+        }
+      } else if (!this.jumpHintDone && nearFirstJumps) {
+        this.ui.showControlHint([
+          { key: isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
+        ]);
+      } else {
+        this.ui.hideControlHint();
+      }
     }
 
     _onResize() {
@@ -534,6 +610,7 @@
       }
 
       if (nearest) {
+        this.hasInteractPrompt = true;
         this.ui.showPrompt(nearest.promptText, this.input.lastInputMode, this.input.gamepadType);
         if (this.input.interactPressed) {
           if (nearest.type === 'note') {
@@ -546,6 +623,7 @@
           }
         }
       } else {
+        this.hasInteractPrompt = false;
         this.ui.hidePrompt();
       }
     }
@@ -1129,15 +1207,7 @@
     }
 
     _updateCamera(dt) {
-      // 1. Title Screen: Cozy live framing inside Pinehead Base Camp (NEVER spoils Mount Quiet!)
-      if (!this.started) {
-        const sway = Math.sin(this.elapsedTime * 0.18) * 6.5;
-        this.camera.position.set(sway, 8.2 + Math.sin(this.elapsedTime * 0.25) * 0.7, 108.0);
-        this.camera.lookAt(0, 2.2, 84.0);
-        return;
-      }
-
-      // 2. Automatic Cinematic Mountain Reveal (from Cloudbreak Overlook's perspective -> pans up & across Mount Quiet -> returns to Ada!)
+      // 1. Automatic Cinematic Mountain Reveal (from Cloudbreak Overlook's perspective -> pans up & across Mount Quiet -> returns to Ada!)
       if (this.revealCinematic) {
         const rc = this.revealCinematic;
         rc.timer += dt;
@@ -1303,21 +1373,23 @@
 
       this.input.poll(dt);
 
+      // Unlock Web Audio on first gamepad activity as well
+      if (!this.sound.initialized && this.input.lastInputMode === 'gamepad' && (Math.hypot(this.input.moveX, this.input.moveZ) > 0.1 || this.input.hasLookInput || this.input.jumpPressed)) {
+        this.sound.init();
+      }
+
       // Global shortcuts (Mute / Help)
-      if (this.input.mutePressed && this.started) {
+      if (this.input.mutePressed) {
+        this.sound.init();
         const muted = this.sound.toggleMute();
         this.ui.setMuted(muted);
       }
-      if (this.input.helpPressed && this.started && !this.ui.noteOpen && !this.ui.mapOpen && !this.revealCinematic) {
+      if (this.input.helpPressed && !this.ui.noteOpen && !this.ui.mapOpen && !this.revealCinematic) {
         if (this.ui.helpOpen) this.ui.closeHelp();
         else this.ui.openHelp();
       }
 
-      if (!this.started) {
-        if (this.input.jumpPressed || this.input.interactPressed || this.input.keys['Enter']) {
-          this._startGame();
-        }
-      } else if (this.revealCinematic) {
+      if (this.revealCinematic) {
         // Keep Ada gently animated in idle awe during the Overlook Reveal cinematic
         this._syncAdaVisuals(dt);
         if (this.input.cancelPressed && this.revealCinematic.timer > 0.8) {
@@ -1327,20 +1399,25 @@
         if (this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeNote();
         }
+        this.ui.hideControlHint();
         return; // Freeze 3D rendering while reading a note
       } else if (this.ui.mapOpen) {
         if (this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeMap();
         }
+        this.ui.hideControlHint();
         return; // Freeze 3D rendering while viewing the trail map
       } else if (this.ui.helpOpen) {
         if (this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeHelp();
         }
+        this.ui.hideControlHint();
         return; // Freeze 3D rendering while viewing controls help
       } else {
         this._updatePlayer(dt);
       }
+
+      this._updateContextualHints(dt);
 
       this.level.update(dt, this.elapsedTime, this.playerPos);
       this._updateCamera(dt);
@@ -1349,12 +1426,10 @@
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this._updateDust(dt);
 
-      if (this.started) {
-        const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 30, 48);
-        const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z - 22) / 42, 0, 1);
-        this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
-        this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
-      }
+      const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 30, 48);
+      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z - 22) / 42, 0, 1);
+      this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
+      this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
 
       this.renderer.render(this.scene, this.camera);
     }

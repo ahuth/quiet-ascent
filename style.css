@@ -99,86 +99,6 @@ html, body {
   pointer-events: auto;
 }
 
-/* Title Screen */
-#title-screen {
-  background: radial-gradient(circle at 50% 45%, rgba(16, 28, 36, 0.22) 0%, rgba(13, 21, 29, 0.64) 100%);
-}
-
-.title-card {
-  max-width: 630px;
-  padding: 40px 46px;
-  text-align: center;
-  background: rgba(18, 28, 36, 0.86);
-  border: 1px solid rgba(255, 246, 232, 0.22);
-  border-radius: 22px;
-  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.42);
-}
-
-.title-eyebrow {
-  font-size: 11px;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  color: var(--accent-warm);
-  margin-bottom: 10px;
-  font-weight: 700;
-}
-
-.title-heading {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 56px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: #fffbf4;
-  margin-bottom: 14px;
-  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.32);
-}
-
-.title-subtitle {
-  font-size: 15px;
-  line-height: 1.65;
-  color: rgba(250, 246, 239, 0.88);
-  margin-bottom: 28px;
-}
-
-.primary-btn {
-  display: inline-block;
-  padding: 14px 38px;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #211611;
-  background: linear-gradient(135deg, #f8c67e 0%, #ee7c5c 100%);
-  border: none;
-  border-radius: 999px;
-  cursor: pointer;
-  box-shadow: 0 10px 28px rgba(238, 124, 92, 0.38);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
-}
-
-.primary-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 34px rgba(238, 124, 92, 0.52);
-  filter: brightness(1.05);
-}
-
-.primary-btn:active {
-  transform: translateY(0);
-}
-
-.title-controls-hint {
-  margin-top: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: rgba(250, 246, 239, 0.72);
-}
-
-.title-controls-hint strong {
-  color: rgba(255, 247, 235, 0.96);
-}
-
 /* In-Game HUD */
 #hud {
   position: absolute;
@@ -499,19 +419,43 @@ html, body {
   color: var(--accent-warm);
 }
 
-.pointer-hint {
+/* Contextual Control Hint */
+.control-hint {
   position: absolute;
-  bottom: 12px;
-  right: 18px;
-  font-size: 11px;
-  color: rgba(255, 248, 240, 0.62);
-  background: rgba(14, 22, 29, 0.5);
-  padding: 5px 11px;
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 18px;
+  background: rgba(18, 28, 36, 0.84);
+  border: 1px solid rgba(255, 242, 220, 0.24);
   border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(250, 246, 239, 0.94);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  white-space: nowrap;
 }
 
-.pointer-hint.hidden {
-  display: none;
+.control-hint.hidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(8px);
+  pointer-events: none;
+}
+
+.control-hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control-hint-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 248, 236, 0.22);
 }
 
 /* Modals */
@@ -711,13 +655,6 @@ html, body {
 @media (max-width: 660px) {
   .help-grid {
     grid-template-columns: 1fr;
-  }
-  .title-heading {
-    font-size: 40px;
-  }
-  .title-card {
-    padding: 28px 22px;
-    margin: 16px;
   }
   .reveal-heading {
     font-size: 32px;

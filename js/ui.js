@@ -4,8 +4,6 @@
 
   class UIManager {
     constructor() {
-      this.titleScreen = document.getElementById('title-screen');
-      this.startBtn = document.getElementById('start-btn');
       this.hud = document.getElementById('hud');
       this.fadeOverlay = document.getElementById('fade-overlay');
       this.cinemaTop = document.getElementById('cinema-top');
@@ -26,7 +24,8 @@
 
       this.saveToast = document.getElementById('save-toast');
       this.saveToastText = document.getElementById('save-toast-text');
-      this.pointerHint = document.getElementById('pointer-hint');
+      this.controlHint = document.getElementById('control-hint');
+      this._lastControlHintKey = '';
 
       this.noteModal = document.getElementById('note-modal');
       this.noteTitle = document.getElementById('note-title');
@@ -51,20 +50,49 @@
       return this.noteOpen || this.mapOpen || this.helpOpen;
     }
 
-    hideTitleShowHud() {
-      this.titleScreen.classList.remove('visible');
-      this.titleScreen.classList.add('hidden');
-      this.hud.classList.remove('hidden');
-      this.pointerHint.classList.remove('hidden');
-    }
-
     setGamepadConnected(connected) {
       if (connected) {
         this.gamepadBadge.classList.remove('hidden');
-        this.pointerHint.classList.add('hidden');
       } else {
         this.gamepadBadge.classList.add('hidden');
       }
+    }
+
+    showControlHint(items) {
+      if (!items || items.length === 0) {
+        this.hideControlHint();
+        return;
+      }
+      const key = items.map((it) => `${it.key}:${it.label}`).join('|');
+      if (key !== this._lastControlHintKey) {
+        this._lastControlHintKey = key;
+        this.controlHint.textContent = '';
+        items.forEach((it, idx) => {
+          if (idx > 0) {
+            const sep = document.createElement('span');
+            sep.className = 'control-hint-sep';
+            this.controlHint.appendChild(sep);
+          }
+          const wrap = document.createElement('span');
+          wrap.className = 'control-hint-item';
+
+          const k = document.createElement('span');
+          k.className = 'keycap';
+          k.textContent = it.key;
+          wrap.appendChild(k);
+
+          const lbl = document.createElement('span');
+          lbl.textContent = it.label;
+          wrap.appendChild(lbl);
+
+          this.controlHint.appendChild(wrap);
+        });
+      }
+      this.controlHint.classList.remove('hidden');
+    }
+
+    hideControlHint() {
+      this.controlHint.classList.add('hidden');
     }
 
     setMuted(muted) {
