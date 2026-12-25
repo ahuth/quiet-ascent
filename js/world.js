@@ -635,11 +635,16 @@
         [29, -4, -6, 72, 9.0, 13, 0],
         [29, -4, -22, 72, 9.0, 13, 0],
         [29, -4, -38, 72, 9.0, 12, 0],
-        // Framing pillars flanking the elevated Sunburst Cleft (z = -64) — exact non-rotated bounds keep z = -67..-61 100% clear!
-        [30, -4, -52.8, 74, 10.5, 5.6, 0],
-        [30, -4, -75.2, 74, 10.5, 5.8, 0],
-        // Massive solid stone bridge / ridge ABOVE the elevated Sunburst Cleft (y = 40.4 -> 74)
-        [30, 40.4, -64.0, 74, 12.0, 12.0, 0],
+        // Framing pillars flanking the elevated Sunburst Cleft (z = -64) — exact non-rotated bounds keep z = -66.5..-61.5 100% clear!
+        [30, -4, -53.2, 74, 12.2, 6.8, 0],
+        [30, -4, -74.8, 74, 12.2, 6.8, 0],
+        // Portal cheek buttresses sealing the East & West tunnel mouths seamlessly into the ridge cliffs
+        [41.2, -4, -56.8, 56, 4.0, 3.6, 0],
+        [41.2, -4, -71.2, 56, 4.0, 3.6, 0],
+        [19.4, -4, -56.8, 56, 4.0, 3.6, 0],
+        [19.4, -4, -71.2, 56, 4.0, 3.6, 0],
+        // Massive solid stone bridge / ridge ABOVE the elevated Sunburst Cleft (y = 40.0 -> 74)
+        [30, 40.0, -64.0, 74, 13.2, 12.6, 0],
         // Secondary outer East buttresses keeping the South-East skyline completely sealed
         [38, -8, 42, 58, 9.5, 16, 0],
         [38, -8, 10, 62, 9.5, 16, 0],

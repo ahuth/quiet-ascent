@@ -1810,6 +1810,14 @@
         cleftGroup.add(solidBackWall);
         this.cameraOccluders.push(solidBackWall);
 
+        // Interior rock core sealing the tunnel walls deep into the flanking ridge cliffs
+        const cliffSeal = new THREE.Mesh(new THREE.BoxGeometry(23.0, 10.5, 5.5), this.matDarkRock);
+        cliffSeal.position.set(30.0, y + 3.0, -64.0 + side * 5.6);
+        cliffSeal.castShadow = true;
+        cliffSeal.receiveShadow = true;
+        cleftGroup.add(cliffSeal);
+        this.cameraOccluders.push(cliffSeal);
+
         for (let i = 0; i <= 11; i++) {
           const rx = 16.6 + (i / 11) * 26.2;
           const cragH = 8.4 + (i % 3) * 0.7;
