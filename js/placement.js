@@ -258,6 +258,102 @@
     return Math.max(minDepth, topY - targetBottom);
   }
 
+  // Validates grounded props, habitat foliage, platform support chains, and campsite spawns.
+  function validateLevel(world, level) {
+    const errors = [];
+    const platforms = (level && level.platforms) || [];
+    const props = (level && level.placedProps) || [];
+    const foliage = (world && world.placedFoliage) || [];
+    const campsites = (level && level.campsites) || [];
+    const allWalls = [
+      ...((level && level.wallColliders) || []),
+      ...((world && world.wallColliders) || []),
+    ];
+
+    // 1. Grounded props (signposts, cairns, etc.)
+    for (let i = 0; i < props.length; i++) {
+      const prop = props[i];
+      if (!prop.grounded) continue;
+      const { x, y, z } = prop.pos;
+      if (prop.platform && !pointInsidePlatform(prop.platform, x, z)) {
+        errors.push(`Prop[${i}] (${prop.type}) at (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}) is outside its anchor platform`);
+        continue;
+      }
+      const surf = surfaceAt(world, platforms, x, z, { maxY: y + 0.25 });
+      if (!surf) {
+        errors.push(`Prop[${i}] (${prop.type}) at (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}) has no surface below it`);
+        continue;
+      }
+      if (Math.abs(surf.y - y) > 0.15) {
+        errors.push(
+          `Prop[${i}] (${prop.type}) at (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}) floats/sinks relative to surface y=${surf.y.toFixed(2)}`
+        );
+      }
+      const rule = ASSET_RULES[prop.type];
+      if (rule && rule.minAboveWater !== undefined && world && world.waterLevel !== undefined) {
+        if (y < world.waterLevel + rule.minAboveWater) {
+          errors.push(`Prop[${i}] (${prop.type}) at (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}) is below minAboveWater`);
+        }
+      }
+    }
+
+    // 2. Habitat foliage (trees, bushes, boulders, reeds)
+    for (let i = 0; i < foliage.length; i++) {
+      const item = foliage[i];
+      const res = checkHabitat(world, item.type, item.x, item.z);
+      if (!res.ok) {
+        errors.push(`Foliage[${i}] (${item.type}) at (${item.x.toFixed(2)}, ${item.z.toFixed(2)}) violates habitat: ${res.reason}`);
+      }
+    }
+
+    // 3. Platform support chains (no unanchored platforms or short pillars)
+    for (let i = 0; i < platforms.length; i++) {
+      const plat = platforms[i];
+      const sup = plat.support;
+      if (!sup || sup.kind === 'unanchored') {
+        errors.push(
+          `Platform[${i}] (${plat.type}/${plat.surface}) at (${plat.position.x.toFixed(2)}, ${plat.topY.toFixed(2)}, ${plat.position.z.toFixed(2)}) has no structural support`
+        );
+        continue;
+      }
+      if (sup.kind === 'floating' || sup.kind === 'shelf' || sup.kind === 'cantilever' || sup.kind === 'span' || sup.kind === 'pillar') {
+        continue;
+      }
+      if ((sup.kind === 'bedrock' || sup.kind === 'trestle') && world && world.getGrottoGroundHeight) {
+        const gy = world.getGrottoGroundHeight(plat.position.x, plat.position.z);
+        if (gy !== null && sup.bottomY > gy + 0.2) {
+          errors.push(
+            `Platform[${i}] (${sup.kind}) at (${plat.position.x.toFixed(2)}, ${plat.topY.toFixed(2)}, ${plat.position.z.toFixed(2)}) bottomY=${sup.bottomY.toFixed(2)} stops above ground y=${gy.toFixed(2)}`
+          );
+        }
+      }
+    }
+
+    // 4. Campsite spawns must sit on solid ground and clear of wall colliders
+    for (let i = 0; i < campsites.length; i++) {
+      const camp = campsites[i];
+      const sp = camp.spawnPos;
+      if (!sp) continue;
+      const surf = surfaceAt(world, platforms, sp.x, sp.z, { maxY: sp.y + 0.35 });
+      if (!surf || Math.abs(surf.y - sp.y) > 0.35) {
+        errors.push(`Campsite "${camp.name}" spawn (${sp.x.toFixed(2)}, ${sp.y.toFixed(2)}, ${sp.z.toFixed(2)}) is not grounded`);
+      }
+      for (let w = 0; w < allWalls.length; w++) {
+        const c = allWalls[w];
+        if (sp.y + 0.5 < c.minY || sp.y > c.maxY) continue;
+        if (c.type === 'cylinder') {
+          const d = Math.hypot(sp.x - c.cx, sp.z - c.cz);
+          if (d < c.radius) {
+            errors.push(`Campsite "${camp.name}" spawn overlaps cylinder collider at (${c.cx.toFixed(2)}, ${c.cz.toFixed(2)})`);
+            break;
+          }
+        }
+      }
+    }
+
+    return errors;
+  }
+
   window.QuietAscent.Placement = {
     ASSET_RULES,
     pointInsidePlatform,
@@ -269,5 +365,6 @@
     checkHabitat,
     scatterInHabitat,
     computeBedrockDepth,
+    validateLevel,
   };
 })();

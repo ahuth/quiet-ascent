@@ -41,6 +41,12 @@
       this.ui = new QA.UIManager();
       this.world = new QA.MountainWorld(this.scene, this.textures);
       this.level = new QA.Phase1Level(this.scene, this.world, this.textures);
+      if (QA.Placement && QA.Placement.validateLevel) {
+        const levelErrors = QA.Placement.validateLevel(this.world, this.level);
+        if (levelErrors.length > 0) {
+          this._showValidationBanner(levelErrors);
+        }
+      }
       this.ada = new QA.AdaCharacter(this.scene, this.textures);
 
       // Game progression & automatic Reveal cinematic state
@@ -1432,6 +1438,25 @@
       this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
 
       this.renderer.render(this.scene, this.camera);
+    }
+
+    _showValidationBanner(errors) {
+      const banner = document.createElement('div');
+      banner.style.cssText =
+        'position:fixed;top:12px;left:12px;right:12px;z-index:9999;padding:12px 16px;' +
+        'background:rgba(160,24,24,0.94);color:#fff;font:13px/1.45 monospace;border-radius:8px;' +
+        'box-shadow:0 6px 24px rgba(0,0,0,0.4);max-height:40vh;overflow:auto;';
+      const title = document.createElement('div');
+      title.style.fontWeight = 'bold';
+      title.textContent = `Level validation failed (${errors.length} violation${errors.length === 1 ? '' : 's'}):`;
+      banner.appendChild(title);
+      for (const err of errors) {
+        const line = document.createElement('div');
+        line.textContent = '• ' + err;
+        banner.appendChild(line);
+      }
+      document.body.appendChild(banner);
+      console.error('Level validation failed:\n' + errors.join('\n'));
     }
   }
 
