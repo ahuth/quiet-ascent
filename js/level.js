@@ -1605,37 +1605,37 @@
     // =========================================================================
     _buildLevel2Ravine() {
       // 1. Long 12.6m Scenic Ravine Crossing Bridge out of Camp 1
-      const l2EntryBridge = this._addBoxPlatform(new THREE.Vector3(-2.4, 10.85, -32.2), 2.8, 0.44, 12.6, 0.10, 'wood');
+      const l2EntryBridge = this._addBoxPlatform(new THREE.Vector3(-1.3, 10.85, -32.2), 2.8, 0.44, 12.6, 0.05, 'wood');
       this._addTimberSupports(l2EntryBridge, { dropHeight: 16.0, endStruts: true });
 
       // 2. Long 14.4m Fallen Cedar Trail Terrace (ample runway past the fallen trunk to chain or line up Long Jump #1!)
-      const cedarPlatPos = new THREE.Vector3(-3.5, 11.05, -44.8);
-      this._addBoxPlatform(cedarPlatPos, 4.8, 16.0, 14.4, 0, 'grass', { longJumpCue: true });
+      const cedarPlatPos = new THREE.Vector3(-1.6, 11.05, -44.8);
+      this._addBoxPlatform(cedarPlatPos, 3.8, 16.0, 14.4, 0, 'grass', { longJumpCue: true });
 
       // Massive mossy Fallen Cedar Trunk spanning across z = -41.6 with 1.02m slide clearance (leaving ~10.4m runway past it!)
       const trunkZ = -41.6;
       const trunkY = 11.05 + 1.02 + 0.55;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 5.4, 9), this.world.matBark);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 4.4, 9), this.world.matBark);
       trunk.rotation.z = Math.PI / 2;
-      trunk.position.set(-3.5, trunkY, trunkZ);
+      trunk.position.set(-1.6, trunkY, trunkZ);
       trunk.castShadow = true;
       trunk.receiveShadow = true;
       this.scene.add(trunk);
 
-      const trunkMoss = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.18, 0.65), this.matGrassTop);
-      trunkMoss.position.set(-3.5, trunkY + 0.54, trunkZ);
+      const trunkMoss = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.18, 0.65), this.matGrassTop);
+      trunkMoss.position.set(-1.6, trunkY + 0.54, trunkZ);
       this.scene.add(trunkMoss);
 
       for (const sx of [-1, 1]) {
-        const abutment = new THREE.Mesh(new THREE.DodecahedronGeometry(0.9, 0), this.matCliffRock);
-        abutment.position.set(-3.5 + sx * 2.1, 11.05 + 0.8, trunkZ);
+        const abutment = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8, 0), this.matCliffRock);
+        abutment.position.set(-1.6 + sx * 1.75, 11.05 + 0.75, trunkZ);
         abutment.castShadow = true;
         this.scene.add(abutment);
         this.wallColliders.push({
           type: 'cylinder',
-          cx: -3.5 + sx * 2.1,
+          cx: -1.6 + sx * 1.75,
           cz: trunkZ,
-          radius: 0.85,
+          radius: 0.75,
           minY: 10.6,
           maxY: 14.2,
         });
@@ -1643,20 +1643,20 @@
 
       this.wallColliders.push({
         type: 'box',
-        cx: -3.5,
+        cx: -1.6,
         cz: trunkZ,
-        halfW: 2.5,
+        halfW: 2.0,
         halfD: 0.58,
         rotY: 0,
         minY: 11.05 + 1.02,
         maxY: 11.05 + 2.6,
       });
 
-      // 3. Long Jump #1 Landing Terrace (edge-to-edge gap = 4.5m, dy = +0.2m)
-      const lj1Landing = this._addGrassPlatform(new THREE.Vector3(-3.7, 11.25, -60.0), 3.5, 16.5, { blossomAngle: 2.7 });
+      // 3. Long Jump #1 Landing Terrace (edge-to-edge gap = 4.8m, dy = +0.2m, 100% unobstructed sightline!)
+      const lj1Landing = this._addGrassPlatform(new THREE.Vector3(-1.8, 11.25, -60.0), 3.2, 16.5, { blossomAngle: 2.7 });
 
       // 4. Ravine Switchback Climb + Long 12.8m Alpine Cliffside Catwalk!
-      const swShelf1 = this._addShelf(new THREE.Vector3(-11.2, 12.75, -60.5), 2.5, -26, 7);
+      const swShelf1 = this._addShelf(new THREE.Vector3(-9.0, 12.75, -60.5), 2.6, -26, 7);
       this._placeSignpostOn(lj1Landing, { angle: -2.61, rFrac: 0.73 }, swShelf1);
       this._addShelf(new THREE.Vector3(-14.6, 14.35, -54.8), 2.4, -26, 6, 0.4);
       const cliffWalk = this._addBoxPlatform(new THREE.Vector3(-13.2, 15.95, -45.2), 2.8, 0.44, 12.8, -0.18, 'wood');
@@ -1667,15 +1667,17 @@
       const turnClearing = this._addShelf(turnLedgePos, 3.4, -26, 8, 1.4);
       this._placeCairnOn(turnClearing, { angle: 2.47, rFrac: 0.75 }, true);
 
-      // 5. Signature Long Jump #2 Takeoff Runway (7.2m runway to gather speed, cleanly separated from Cedar Arch below!)
-      this._addBoxPlatform(new THREE.Vector3(-8.8, 18.75, -43.2), 3.2, 24.5, 7.2, -0.28, 'grass', { longJumpCue: true });
-      this._addPennantLine(new THREE.Vector3(-10.2, 18.75, -46.1), new THREE.Vector3(-6.6, 18.75, -47.0), 2.6);
+      // 5. Signature Long Jump #2 Takeoff Runway (clean solid grass terrace nestled between cliffWalk and Cedar Arch!)
+      const lj2Runway = this._addBoxPlatform(new THREE.Vector3(-7.2, 18.75, -45.6), 2.8, 24.5, 9.2, -0.58, 'grass', { longJumpCue: true });
+      const lj2PostL = window.QuietAscent.Placement.pointOnPlatform(lj2Runway, { u: -0.92, v: -0.92 });
+      const lj2PostR = window.QuietAscent.Placement.pointOnPlatform(lj2Runway, { u: 0.92, v: -0.92 });
+      this._addPennantLine(lj2PostL, lj2PostR, 2.6);
 
-      // Far Cliff Landing Terrace across the 6.0m chasm
-      const lj2Landing = this._addGrassPlatform(new THREE.Vector3(-2.6, 18.35, -55.0), 3.8, 23.0, { blossomAngle: -0.7, blossomScale: 1.0 });
+      // Far Cliff Landing Terrace across the chasm (cleanly East of Long Jump #1 for an unobstructed sightline!)
+      const lj2Landing = this._addGrassPlatform(new THREE.Vector3(3.4, 18.35, -54.8), 3.4, 23.0, { blossomAngle: -0.7, blossomScale: 1.0 });
 
       // Clean stepping spire climbing up into Camp 2
-      const camp2Step = this._addGrassPlatform(new THREE.Vector3(2.6, 19.8, -58.6), 2.5, 25.0);
+      const camp2Step = this._addGrassPlatform(new THREE.Vector3(5.6, 19.8, -58.8), 2.4, 25.0);
       this._placeSignpostOn(lj2Landing, { angle: -1.89, rFrac: 0.67 }, camp2Step);
     }
 
