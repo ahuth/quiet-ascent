@@ -87,7 +87,6 @@
           inst.setMatrixAt(i, this._grassBladeMatrices[i]);
         }
         inst.instanceMatrix.needsUpdate = true;
-        inst.frustumCulled = false;
         inst.matrixAutoUpdate = false;
         inst.updateMatrix();
         this.scene.add(inst);
@@ -99,7 +98,6 @@
           inst.setMatrixAt(i, this._plankSeamMatrices[i]);
         }
         inst.instanceMatrix.needsUpdate = true;
-        inst.frustumCulled = false;
         inst.matrixAutoUpdate = false;
         inst.updateMatrix();
         this.scene.add(inst);
@@ -1849,49 +1847,6 @@
         minY: y,
         maxY: y + 4.3,
       });
-
-      // Natural foreground framing pines & weathered boulders on the outer Overlook flanks
-      // (strictly outside the walkable paths/balcony, framing Mount Quiet & the valley vista like theatrical wings!)
-      const framePines = [
-        { x: 69.4, y: y - 0.35, z: -71.8, sc: 1.35, tiltZ: -0.07 },
-        { x: 63.2, y: y - 0.25, z: -72.1, sc: 1.15, tiltZ: -0.04 },
-        { x: 68.8, y: y - 0.35, z: -55.8, sc: 1.25, tiltZ: -0.06 },
-        { x: 52.8, y: y - 0.2, z: -56.2, sc: 1.18, tiltZ: 0.03 },
-      ];
-      for (const fp of framePines) {
-        const pine = this.world.createPineTree(fp.sc);
-        pine.position.set(fp.x, fp.y, fp.z);
-        pine.rotation.z = fp.tiltZ;
-        pine.updateMatrixWorld(true);
-        pine.traverse((o) => { o.matrixAutoUpdate = false; });
-        this.scene.add(pine);
-        this.wallColliders.push({
-          type: 'cylinder',
-          cx: fp.x,
-          cz: fp.z,
-          radius: 0.48,
-          minY: y,
-          maxY: y + 5.5,
-        });
-      }
-
-      // Sculpted mossy corner boulders grounding the Overlook rim & Sunburst Cleft exit portal
-      const frameRocks = [
-        [71.6, y + 0.35, -71.2, 1.5, 0.95, 1.3],
-        [71.8, y + 0.3, -56.4, 1.4, 0.9, 1.25],
-        [45.6, y + 0.5, -69.2, 1.8, 1.3, 1.5],
-        [45.6, y + 0.5, -58.8, 1.8, 1.3, 1.5],
-      ];
-      for (const [rx, ry, rz, sx, sy, sz] of frameRocks) {
-        const rock = new THREE.Mesh(this.world.unitDodecaLow, this.matCliffRock);
-        rock.scale.set(sx, sy, sz);
-        rock.position.set(rx, ry, rz);
-        rock.castShadow = true;
-        rock.receiveShadow = true;
-        rock.matrixAutoUpdate = false;
-        rock.updateMatrix();
-        this.scene.add(rock);
-      }
 
       this._addCairn(new THREE.Vector3(65.5, y, -69.5), true);
 
