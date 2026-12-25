@@ -248,6 +248,16 @@
     return results;
   }
 
+  // Computes the vertical height needed for a pillar or piling at (x, z, topY) to reach solid ground/bedrock.
+  function computeBedrockDepth(world, x, z, topY, opts = {}) {
+    const embed = opts.embed !== undefined ? opts.embed : 1.5;
+    const minDepth = opts.minDepth !== undefined ? opts.minDepth : 1.0;
+    const fallbackBottom = opts.fallbackBottom !== undefined ? opts.fallbackBottom : -5.0;
+    const gy = world && world.getGrottoGroundHeight ? world.getGrottoGroundHeight(x, z) : null;
+    const targetBottom = gy !== null ? gy - embed : fallbackBottom;
+    return Math.max(minDepth, topY - targetBottom);
+  }
+
   window.QuietAscent.Placement = {
     ASSET_RULES,
     pointInsidePlatform,
@@ -258,5 +268,6 @@
     estimateTerrainSlope,
     checkHabitat,
     scatterInHabitat,
+    computeBedrockDepth,
   };
 })();

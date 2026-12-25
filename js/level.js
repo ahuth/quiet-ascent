@@ -281,7 +281,13 @@
       this._addRimGrassTufts(pos, radius, 6);
       this.scene.add(group);
       this._staticRoots.push(group);
-      const base = { mesh: group, topY: pos.y, height: depth, surface: 'grass' };
+      const base = {
+        mesh: group,
+        topY: pos.y,
+        height: depth,
+        surface: 'grass',
+        support: { kind: 'shelf', wallX, bottomY: pos.y - depth },
+      };
       const nose = { ...base, type: 'cylinder', position: pos.clone(), radius };
       this.platforms.push(
         nose,
@@ -320,8 +326,16 @@
       group.add(cut);
       this.scene.add(group);
       this._staticRoots.push(group);
-      const plat = { type: 'cylinder', mesh: group, position: pos.clone(), radius,
-        topY: pos.y, height, surface: 'wood' };
+      const plat = {
+        type: 'cylinder',
+        mesh: group,
+        position: pos.clone(),
+        radius,
+        topY: pos.y,
+        height,
+        surface: 'wood',
+        support: { kind: 'bedrock', bottomY: pos.y - height },
+      };
       this.platforms.push(plat);
       return plat;
     }
@@ -346,8 +360,18 @@
       }
       this.scene.add(group);
       this._staticRoots.push(group);
-      const plat = { type: 'box', mesh: group, position: pos.clone(), halfW: width / 2,
-        halfD: length / 2, rotationY: angle, topY: pos.y, height: r + 0.06, surface: 'wood' };
+      const plat = {
+        type: 'box',
+        mesh: group,
+        position: pos.clone(),
+        halfW: width / 2,
+        halfD: length / 2,
+        rotationY: angle,
+        topY: pos.y,
+        height: r + 0.06,
+        surface: 'wood',
+        support: { kind: 'span', bottomY: pos.y - (r + 0.06) },
+      };
       this.platforms.push(plat);
       return plat;
     }
@@ -389,16 +413,21 @@
       beams.forEach((matrix, i) => frame.setMatrixAt(i, matrix));
       frame.castShadow = frame.receiveShadow = true;
       deck.mesh.add(frame);
+      deck.support = { kind: 'trestle', bottomY: pos.y + bottom };
       return deck;
     }
 
-    _addGrassPlatform(pos, radius, height = 5.5, options = {}) {
+    _addGrassPlatform(pos, radius, height = 'auto', options = {}) {
+      const resolvedHeight =
+        height === 'auto'
+          ? window.QuietAscent.Placement.computeBedrockDepth(this.world, pos.x, pos.z, pos.y, { minDepth: 2.5 })
+          : height;
       const group = new THREE.Group();
       group.position.copy(pos);
 
       // Broad outcrops and camps flare into bedrock. Keep narrow isolated
       // pinnacles only where the approach needs clearance on every side.
-      const shaftH = Math.max(0.2, height - 0.36);
+      const shaftH = Math.max(0.2, resolvedHeight - 0.36);
       const shaft = new THREE.Mesh(
         new THREE.CylinderGeometry(radius * 0.94, radius * (radius >= 3.5 ? 1.04 : 0.84), shaftH, 10),
         this.matCliffRock
@@ -442,8 +471,12 @@
         position: pos.clone(),
         radius: radius,
         topY: pos.y,
-        height: height,
+        height: resolvedHeight,
         surface: 'grass',
+        support: {
+          kind: options.floating ? 'floating' : options.support || 'bedrock',
+          bottomY: pos.y - resolvedHeight,
+        },
       };
       this.platforms.push(plat);
       return plat;
@@ -559,6 +592,10 @@
         topY: pos.y,
         height: height,
         surface: style === 'wood' ? 'wood' : style === 'grass' ? 'grass' : 'stone',
+        support: {
+          kind: options.floating ? 'floating' : options.support || (style === 'wood' ? 'unanchored' : 'bedrock'),
+          bottomY: pos.y - height,
+        },
       };
       this.platforms.push(plat);
       return plat;
@@ -567,7 +604,19 @@
     // Ground wooden bridges, boardwalks & cliff catwalks with believable timber architecture:
     // vertical trestle pilings, X-bracing, end rock-wall braces, and/or cantilevered cliff brackets!
     _addTimberSupports(plat, opts = {}) {
-      const { dropHeight = 6, cliffBracketSide = 0, cliffReach = 6.5, endStruts = false } = opts;
+      const { cliffBracketSide = 0, cliffReach = 6.5, endStruts = false } = opts;
+      const dropHeight =
+        opts.dropHeight === 'auto'
+          ? window.QuietAscent.Placement.computeBedrockDepth(
+              this.world,
+              plat.position.x,
+              plat.position.z,
+              plat.topY - plat.height,
+              { minDepth: 1.5 }
+            )
+          : opts.dropHeight !== undefined
+            ? opts.dropHeight
+            : 6;
       const g = new THREE.Group();
       g.position.copy(plat.position);
       g.rotation.y = plat.rotationY;
@@ -672,6 +721,12 @@
 
       this.scene.add(g);
       this._staticRoots.push(g);
+      plat.support = {
+        kind: dropHeight > 0 ? 'trestle' : cliffBracketSide !== 0 ? 'cantilever' : endStruts ? 'span' : 'unanchored',
+        bottomY: dropHeight > 0 ? plat.topY - plat.height - dropHeight : plat.topY - plat.height,
+        cliffBracketSide,
+        endStruts,
+      };
     }
 
     // =========================================================================
@@ -1905,8 +1960,8 @@
       const y = 33.7;
       const overlookCenter = new THREE.Vector3(58.8, y, -64.0);
 
-      // Generous 28m x 17m headland for an unhurried walk out toward the lookout rail
-      const overlookPlat = this._addBoxPlatform(overlookCenter, 28.0, 4.2, 17.0, 0, 'grass');
+      // Generous 28m x 17m headland for an unhurried walk out toward the lookout rail (rests on overlookPillar)
+      const overlookPlat = this._addBoxPlatform(overlookCenter, 28.0, 4.2, 17.0, 0, 'grass', { support: 'pillar' });
 
       // Raised carved-stone front outlook balcony (y + 0.12, zero Z-fighting)
       this._addBoxPlatform(new THREE.Vector3(73.4, y + 0.12, -64.0), 4.2, 44.0, 8.6, 0, 'stone');
