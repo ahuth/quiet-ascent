@@ -33,7 +33,7 @@
       if (this.textures.envMap) {
         this.scene.environment = this.textures.envMap;
       }
-      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 700);
+      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 2600);
 
       // Core modules
       this.sound = new QA.SoundManager();
