@@ -23,6 +23,7 @@
 
       this.clouds = [];
       this.birds = [];
+      this.flowers = [];
       this.motes = [];
       this.sunbeams = [];
       this.waterfallStrips = [];
@@ -75,82 +76,80 @@
       this.underwaterPlants = [];
 
       // =======================================================================
-      // CONTINUOUS WINDING TRAIL SPINE: [x, z, y, halfWidth, surfaceKind]
-      // Carved directly into the foothill terrain (up & down hills, big S-bends!)
+      // 8-STAGE WINDING TRAIL SPINE: [x, z, y, halfWidth, surfaceKind]
+      // 1. Base camp & flat woods -> 2. Gentle slopes -> 3. Walkway gap -> 4. Uneventful woods
+      // 5. Shallow creek -> 6. Rock formations -> 7. Damaged trail & rocky detour -> 8. Mountain reveal
       // =======================================================================
       this._trailSpine = [
-        // Beat 1: Base Camp
+        // Stage 1 (0:00-0:45): Base camp & flat woodland trail (Movement & camera)
         [-8.0, 92.0, 0.0, 4.5, 'dirt'],
         [-8.0, 76.0, 0.0, 3.2, 'dirt'],
-        // Beat 2: Enclosed Woodland (curves West, climbs wooded knoll, curves East & down!)
-        [-14.5, 67.5, 0.85, 3.0, 'dirt'],
-        [-21.0, 58.0, 2.25, 3.0, 'dirt'],
-        [-18.0, 48.5, 3.25, 3.0, 'dirt'], // Knoll crest
-        [-9.5, 43.5, 2.65, 3.0, 'dirt'],  // Downhill East
-        [-1.0, 40.5, 2.05, 3.0, 'dirt'],
-        [4.0, 35.5, 1.75, 2.8, 'washout1'], // Small low-risk washout intro jump!
-        [8.5, 28.5, 1.35, 3.0, 'dirt'],
-        [8.5, 22.0, 0.85, 3.0, 'dirt'],
-        [4.0, 17.5, 0.25, 3.0, 'dirt'],  // Trail enters Rocky Creek!
-        // Beat 3: Rocky Creek (shallow creek bed, low natural river boulders & log!)
-        [-1.0, 11.5, -1.1, 4.5, 'creek'],
-        [-6.5, 5.0, -1.15, 4.5, 'creek'],
-        [-9.0, -3.0, 0.45, 3.6, 'creekBar'], // Mid-creek mossy gravel bar breather!
-        [-6.5, -12.5, -1.15, 4.5, 'creek'],
-        [-8.0, -21.0, -1.1, 4.2, 'creek'],
-        [-10.5, -27.5, 1.25, 3.2, 'dirt'], // Trail exits creek onto mossy bank!
-        // Beat 4: Woodland Interior (relaxed S-curves, up & down hills, fern hollow footbridge, Mossy Dell!)
-        [-16.5, -34.5, 2.6, 3.1, 'dirt'],
-        [-14.0, -44.0, 4.1, 3.1, 'dirt'],  // Woodland ridge crest
-        [-5.0, -49.5, 3.55, 3.1, 'dirt'],  // Gentle dip East
-        [5.5, -51.5, 3.85, 3.1, 'dirt'],
-        [12.0, -58.0, 4.65, 3.1, 'dirt'],  // Wide East bend at foot of screening ridge
-        [5.0, -66.5, 5.2, 3.0, 'hollow'],  // Fern hollow spanned by Timber Footbridge
-        [-2.5, -72.5, 5.75, 3.1, 'dirt'],
-        [-12.0, -76.0, 6.5, 3.2, 'dirt'],  // Mossy Dell (Optional Discovery branches West!)
-        [-17.5, -83.0, 7.35, 3.1, 'dirt'],
-        [-11.5, -91.0, 8.3, 3.1, 'dirt'],
-        [-3.0, -96.0, 9.25, 3.1, 'dirt'],  // Foot of Rocky Ascent!
-        // Beat 5: Rocky Ascent (craggy switchbacks, washout, cliff ledges, broken boardwalk, rocky cleft!)
-        [5.0, -101.0, 10.65, 3.0, 'rocky'],
-        [11.5, -108.0, 11.95, 3.0, 'rocky'],
-        [11.0, -114.5, 12.75, 3.0, 'rocky'], // Switchback 1 turn West
-        [3.0, -117.5, 13.7, 2.9, 'rocky'],
-        [-6.5, -122.0, 15.1, 2.9, 'rocky'],
-        [-15.5, -127.5, 16.3, 3.4, 'rocky'], // Mid-Ascent Breather Bench!
-        [-15.5, -136.5, 17.5, 3.0, 'rocky'], // Switchback 2 turn North-East
-        [-7.5, -142.5, 18.5, 2.9, 'rocky'],
-        [1.5, -147.5, 19.55, 2.9, 'rocky'],
-        [10.0, -150.8, 20.55, 2.9, 'rocky'],
-        [18.5, -152.0, 21.35, 3.0, 'rocky'],
-        [27.0, -152.0, 21.8, 3.2, 'dirt'],  // Pine-framed ridge crest!
-        // Beat 6: Woodland Camp & Mountain Reveal
-        [36.0, -152.0, 22.0, 4.5, 'dirt'],
-        [46.0, -152.0, 22.0, 8.0, 'dirt'],
-        [54.5, -152.0, 22.0, 5.5, 'dirt'],
+        [-13.5, 65.5, 0.0, 3.1, 'dirt'],
+        [-18.0, 55.0, 0.0, 3.1, 'dirt'],
+        // Stage 2 (0:45-1:15): Winding trail with gentle slopes (Navigation)
+        [-18.5, 45.0, 1.35, 3.0, 'dirt'],
+        [-13.0, 36.5, 2.45, 3.0, 'dirt'], // Gentle knoll crest
+        [-4.5, 32.5, 1.9, 3.0, 'dirt'],   // Gentle downhill East
+        [3.5, 28.5, 1.55, 3.0, 'dirt'],
+        // Stage 3 (1:15-1:45): Small gap in a wooden walkway (Basic jumping)
+        [5.0, 21.5, 1.55, 3.0, 'walkwayDip'],
+        [6.5, 14.5, 1.55, 3.0, 'dirt'],
+        // Stage 4 (1:45-2:15): Uneventful woodland trail (Reinforce movement)
+        [10.5, 5.5, 1.25, 3.1, 'dirt'],
+        [8.0, -3.5, 0.75, 3.1, 'dirt'],
+        [2.0, -10.5, 0.25, 3.1, 'dirt'],  // Trail meets shallow creek!
+        // Stage 5 (2:15-2:45): Shallow creek with stepping stones (Consecutive jumps)
+        [-2.0, -17.5, -1.1, 4.5, 'creek'],
+        [-7.0, -25.0, 0.45, 3.6, 'creekBar'], // Mid-creek mossy gravel bar!
+        [-6.5, -34.5, -1.1, 4.5, 'creek'],
+        [-10.0, -44.0, 1.15, 3.2, 'dirt'], // Trail exits creek onto mossy bank!
+        // Stage 6 (2:45-3:30): Winding trail around rock formations (Spatial awareness)
+        [-16.5, -51.5, 2.2, 3.1, 'dirt'],
+        [-14.5, -61.0, 3.2, 3.1, 'dirt'],  // Loops around Rock Formation 1 (-7, -56)
+        [-5.0, -66.0, 3.9, 3.1, 'dirt'],
+        [6.5, -68.5, 4.6, 3.1, 'dirt'],    // Loops around Rock Formation 2 (1, -60)
+        [11.5, -76.5, 5.3, 3.1, 'dirt'],
+        [2.0, -83.0, 5.8, 3.1, 'dirt'],    // Loops around Rock Formation 3 (-6, -77)
+        [-10.5, -86.5, 6.4, 3.1, 'dirt'],  // Mossy Dell (Optional Discovery branches West!)
+        [-15.5, -94.0, 7.2, 3.1, 'dirt'],  // Loops around Rock Formation 4 (-4, -93)
+        [-5.5, -100.5, 8.1, 3.1, 'dirt'],
+        // Stage 7 (3:30-4:30): Damaged trail requiring a rocky detour (Moderate platforming)
+        [4.5, -105.0, 9.2, 3.0, 'rocky'],  // Landslide blocks straight path -> Detour signpost!
+        [10.5, -112.5, 10.6, 3.0, 'rocky'],
+        [6.5, -119.5, 11.9, 2.9, 'rocky'], // Switchback West across Rocky Notch!
+        [-3.5, -123.5, 13.1, 2.9, 'rocky'],
+        [-13.5, -128.5, 14.3, 3.4, 'rocky'], // Mid-Detour Breather Bench
+        [-13.5, -137.5, 15.4, 3.0, 'rocky'], // Switchback North-East onto Broken Boardwalk!
+        [-5.5, -143.5, 16.4, 2.9, 'rocky'],
+        [3.5, -148.0, 17.3, 2.9, 'rocky'],
+        [12.0, -151.0, 18.0, 2.9, 'rocky'], // Final Rocky Cleft!
+        [20.5, -152.0, 18.5, 3.0, 'dirt'],  // Rejoins intact enclosed woodland trail!
+        // Stage 8 (4:30-5:00): Trail emerging from enclosed woodland (Mountain reveal)
+        [29.0, -152.0, 18.85, 3.3, 'dirt'],
+        [37.0, -152.0, 19.0, 4.5, 'dirt'],
+        [46.0, -152.0, 19.0, 8.0, 'dirt'],
+        [54.5, -152.0, 19.0, 5.5, 'dirt'],
       ];
 
-      // Optional Discovery side spur branching West off Mossy Dell (-12, -76) -> (-25.5, -77.5)
+      // Optional Discovery side spur tucked behind Rock Formation 3 (-10.5, -86.5) -> (-24.5, -84.5)
       this._discoverySpur = [
-        [-12.0, -76.0, 6.5, 2.4],
-        [-19.5, -76.5, 6.9, 2.4],
-        [-25.5, -77.5, 7.1, 4.2],
+        [-10.5, -86.5, 6.4, 2.4],
+        [-18.5, -85.5, 6.7, 2.4],
+        [-24.5, -84.5, 6.9, 4.0],
       ];
 
-      // Natural washout / cleft cuts carved right into the trail spine (low-risk, shallow drops!)
+      // Natural trail dips, walkway wetland dip, and rocky detour cuts (all shallow & low-risk!)
       this._trailCuts = [
-        // Beat 2: Small intro washout (~2.6m jump, shallow 1.0m mossy dip)
-        { x: 3.2, z: 36.4, rx: 1.9, rz: 1.9, depth: 1.25 },
-        // Beat 4: Shallow fern hollow under Timber Footbridge
-        { x: 4.5, z: -66.8, rx: 4.2, rz: 4.2, depth: 2.3 },
-        // Beat 5: Rocky Ascent Washout #1 (~3.4m jump, shallow 1.7m gully)
-        { x: 8.4, z: -104.8, rx: 2.3, rz: 2.3, depth: 1.9 },
-        // Beat 5: Rocky Ascent Cliff Ledge Notch #1 (~3.5m jump, safe mossy slope below)
-        { x: -1.6, z: -119.6, rx: 2.4, rz: 2.4, depth: 2.2 },
-        // Beat 5: Broken Hillside Boardwalk gap (~3.6m jump)
-        { x: -3.0, z: -145.0, rx: 2.5, rz: 2.5, depth: 2.4 },
-        // Beat 5: Final Rocky Cleft (~3.8m jump onto the crest!)
-        { x: 14.2, z: -151.5, rx: 2.6, rz: 2.6, depth: 2.6 },
+        // Stage 3: Low mossy wetland dip under the Wooden Walkway (~1.1m shallow dip)
+        { x: 5.0, z: 21.5, rx: 4.0, rz: 5.2, depth: 1.25 },
+        // Stage 7: Rocky Detour Washout #1 (~3.2m jump, safe 1.7m gully below)
+        { x: 8.2, z: -109.2, rx: 2.2, rz: 2.2, depth: 1.8 },
+        // Stage 7: Rocky Detour Notch #2 (~3.4m jump)
+        { x: 1.5, z: -121.5, rx: 2.3, rz: 2.3, depth: 2.0 },
+        // Stage 7: Broken Hillside Boardwalk gap (~3.5m jump)
+        { x: -1.0, z: -145.8, rx: 2.5, rz: 2.5, depth: 2.2 },
+        // Stage 7: Final Rocky Cleft (~3.8m jump onto intact crest trail)
+        { x: 16.2, z: -151.6, rx: 2.6, rz: 2.6, depth: 2.4 },
       ];
 
       this._initSharedMaterials();
@@ -316,68 +315,76 @@
       this.rimLight = rim;
     }
 
-    // Closest point & interpolated elevation along the winding trail spine (and discovery spur)
+    // Smoothly-blended closest-point & elevation sampler along the winding trail spine (zero bend seams!)
     _sampleTrailSpine(x, z) {
       let bestDist = Infinity;
       let bestY = 0;
       let bestW = 3.0;
       let bestKind = 'dirt';
 
+      let wSum = 0;
+      let ySum = 0;
+      let widthSum = 0;
+
+      const consider = (ax, az, ay, aw, bx, bz, by, bw, kindA, kindB) => {
+        const vx = bx - ax;
+        const vz = bz - az;
+        const lenSq = vx * vx + vz * vz;
+        const t = THREE.MathUtils.clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1);
+        const px = ax + vx * t;
+        const pz = az + vz * t;
+        const d = Math.hypot(x - px, z - pz);
+        const sy = ay + (by - ay) * t;
+        const sw = aw + (bw - aw) * t;
+        if (d < bestDist) {
+          bestDist = d;
+          bestY = sy;
+          bestW = sw;
+          bestKind = t < 0.5 ? kindA : kindB;
+        }
+        // Smooth inverse-power weight blends elevation cleanly across inside bends!
+        const w = 1 / Math.pow(d + 1.2, 6);
+        wSum += w;
+        ySum += sy * w;
+        widthSum += sw * w;
+      };
+
       const spine = this._trailSpine;
       for (let i = 0; i < spine.length - 1; i++) {
         const a = spine[i];
         const b = spine[i + 1];
-        const vx = b[0] - a[0];
-        const vz = b[1] - a[1];
-        const lenSq = vx * vx + vz * vz;
-        const t = THREE.MathUtils.clamp(((x - a[0]) * vx + (z - a[1]) * vz) / lenSq, 0, 1);
-        const px = a[0] + vx * t;
-        const pz = a[1] + vz * t;
-        const d = Math.hypot(x - px, z - pz);
-        if (d < bestDist) {
-          bestDist = d;
-          bestY = a[2] + (b[2] - a[2]) * t;
-          bestW = a[3] + (b[3] - a[3]) * t;
-          bestKind = t < 0.5 ? a[4] : b[4];
-        }
+        consider(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], a[4], b[4]);
       }
 
-      // Also check Optional Discovery spur in Mossy Dell
       const spur = this._discoverySpur;
       for (let i = 0; i < spur.length - 1; i++) {
         const a = spur[i];
         const b = spur[i + 1];
-        const vx = b[0] - a[0];
-        const vz = b[1] - a[1];
-        const lenSq = vx * vx + vz * vz;
-        const t = THREE.MathUtils.clamp(((x - a[0]) * vx + (z - a[1]) * vz) / lenSq, 0, 1);
-        const d = Math.hypot(x - (a[0] + vx * t), z - (a[1] + vz * t));
-        if (d < bestDist) {
-          bestDist = d;
-          bestY = a[2] + (b[2] - a[2]) * t;
-          bestW = a[3] + (b[3] - a[3]) * t;
-          bestKind = 'dirt';
-        }
+        consider(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], 'dirt', 'dirt');
       }
 
-      return { dist: bestDist, y: bestY, width: bestW, kind: bestKind };
+      return {
+        dist: bestDist,
+        y: wSum > 0 ? ySum / wSum : bestY,
+        width: wSum > 0 ? widthSum / wSum : bestW,
+        kind: bestKind,
+      };
     }
 
     distanceToTrail(x, z) {
       return this._sampleTrailSpine(x, z).dist;
     }
 
-    // Distance to the meandering shallow Rocky Creek channel (Beat 3)
+    // Distance to the Stage 5 shallow creek channel (z in [-42, -10])
     _distanceToCreek(x, z) {
       const pts = [
-        [20, 12],
-        [4, 13],
-        [-2, 10],
-        [-7, 4],
-        [-9, -4],
-        [-6, -13],
-        [-8, -22],
-        [-24, -26],
+        [18, -14],
+        [4, -13],
+        [-2, -17],
+        [-7, -25],
+        [-6, -34],
+        [-10, -40],
+        [-24, -44],
       ];
       let minD = Infinity;
       for (let i = 0; i < pts.length - 1; i++) {
@@ -393,7 +400,7 @@
       return minD;
     }
 
-    // Continuous walkable foothill terrain: x in [-42, 62], z in [-176, 116]
+    // Continuous walkable foothill terrain: x in [-42, 58.2], z in [-176, 116]
     // Past x > 58.2 (east of Woodland Camp overlook rail) is a true sheer cliff drop-off (returns null -> abyss)!
     getGrottoGroundHeight(x, z) {
       if (x < -42 || x > 58.2 || z < -176 || z > 116) return null;
@@ -402,11 +409,11 @@
       const baseDist = Math.hypot((x + 8) * 0.9, (z - 88) * 0.9);
       if (baseDist < 12.8) return 0.0;
 
-      // 2. Woodland Camp ridge clearing around (46, -152) at y = 22.0
+      // 2. Woodland Camp ridge clearing around (46, -152) at y = 19.0
       const camp2Dx = (x - 46) / 12.6;
       const camp2Dz = (z + 152) / 10.2;
       const camp2Dist = Math.hypot(camp2Dx, camp2Dz);
-      if (camp2Dist < 0.88) return 22.0;
+      if (camp2Dist < 0.88) return 19.0;
 
       // 3. Sample the continuous winding trail spine!
       const s = this._sampleTrailSpine(x, z);
@@ -420,20 +427,20 @@
         y += bankRise + hillNoise;
       }
 
-      // 4. Carve the shallow Rocky Creek channel (Beat 3: z in [-28, 20])
-      if (z > -29 && z < 21 && x > -26 && x < 24) {
+      // 4. Carve the Stage 5 shallow creek channel (z in [-44, -10])
+      if (z > -45 && z < -9 && x > -26 && x < 22) {
         const creekD = this._distanceToCreek(x, z);
         if (creekD < 9.0) {
-          // Preserve the mid-creek mossy gravel bar around (-9, -3)
-          const barDist = Math.hypot(x + 9.0, z + 3.0);
-          const barKeep = 1 - THREE.MathUtils.smoothstep(barDist, 2.6, 5.2);
+          // Preserve the mid-creek mossy gravel bar around (-7, -25)
+          const barDist = Math.hypot(x + 7.0, z + 25.0);
+          const barKeep = 1 - THREE.MathUtils.smoothstep(barDist, 2.5, 5.0);
           const creekBlend = (1 - THREE.MathUtils.smoothstep(creekD, 3.5, 8.8)) * (1 - barKeep);
           const bedY = -1.2 + Math.sin(x * 0.35 + z * 0.3) * 0.12;
           y = THREE.MathUtils.lerp(y, bedY, creekBlend);
         }
       }
 
-      // 5. Carve natural trail washouts & rocky clefts (short missing trail sections, safe low-risk drops!)
+      // 5. Carve natural trail dips & rocky detour cuts
       for (let i = 0; i < this._trailCuts.length; i++) {
         const cut = this._trailCuts[i];
         const cd = Math.hypot((x - cut.x) / cut.rx, (z - cut.z) / cut.rz);
@@ -449,11 +456,11 @@
 
       if (camp2Dist < 1.32) {
         const camp2Fade = THREE.MathUtils.smoothstep(camp2Dist, 0.88, 1.32);
-        y = THREE.MathUtils.lerp(22.0, y, camp2Fade);
+        y = THREE.MathUtils.lerp(19.0, y, camp2Fade);
       }
 
       // 7. Steep natural valley walls rising around the outer perimeter (pure geography — no invisible walls!)
-      const westLimit = z > -86 && z < -68 ? 29.0 : 24.5;
+      const westLimit = z > -92 && z < -76 ? 29.0 : 24.5;
       const westWall = Math.max(0, -x - westLimit) * 1.45;
       const southWall = z > 100 ? (z - 100) * 1.4 : 0;
       const northWall = z < -162 ? (-162 - z) * 1.45 : 0;
@@ -466,7 +473,7 @@
     }
 
     getWaterLevel(x, z) {
-      if (x < -26 || x > 24 || z < -29 || z > 21) return null;
+      if (x < -26 || x > 22 || z < -45 || z > -9) return null;
       const groundY = this.getGrottoGroundHeight(x, z);
       if (groundY === null || groundY >= this.waterLevel - 0.06) return null;
       return this.waterLevel;
@@ -501,18 +508,16 @@
         const col = new THREE.Color();
         const patch = 0.5 + 0.5 * Math.sin(x * 0.13 + 0.6) * Math.cos(z * 0.11 - 0.3);
         const s = this._sampleTrailSpine(x, z);
-        const inCreek = z > -29 && z < 21 && this._distanceToCreek(x, z) < 6.8 && safeY < 0.25;
-
+        const inCreek = z > -45 && z < -9 && this._distanceToCreek(x, z) < 6.8 && safeY < 0.25;
         if (inCreek) {
           col.lerpColors(cCreekSand, cCragRock, THREE.MathUtils.smoothstep(safeY, -1.1, 0.25));
         } else if (s.dist < s.width * 0.85 && s.kind !== 'creek') {
           const pathCol = s.kind === 'rocky' ? cRockyPath : cWarmPath;
           const edgeBlend = THREE.MathUtils.smoothstep(s.dist, s.width * 0.42, s.width * 0.85);
           col.lerpColors(pathCol, s.kind === 'rocky' ? cCragRock : cSunMeadow, edgeBlend);
-        } else if (z < -95 && z > -152 && x < 24) {
-          // Craggy Rocky Ascent hillside
+        } else if (z < -100 && z > -152 && x < 24) {
           col.lerpColors(cShadeMoss, cCragRock, 0.48 + patch * 0.35);
-        } else if (z > 42 || safeY > 20.5) {
+        } else if (z > 42 || safeY > 17.5) {
           col.lerpColors(cLushGrass, cSunMeadow, patch);
         } else {
           col.lerpColors(cShadeMoss, cLushGrass, patch);
@@ -542,7 +547,7 @@
         this.matCliffSolid
       );
       overlookCliff.scale.set(1.0, 1, 0.88);
-      overlookCliff.position.set(47.2, -7.2, -152.0);
+      overlookCliff.position.set(47.2, -10.2, -152.0);
       overlookCliff.receiveShadow = true;
       overlookCliff.matrixAutoUpdate = false;
       overlookCliff.updateMatrix();
@@ -612,9 +617,9 @@
         `,
       });
 
-      const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(46, 50), this.waterShaderMat);
+      const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(46, 38), this.waterShaderMat);
       creekWater.rotation.x = -Math.PI / 2;
-      creekWater.position.set(-2, this.waterLevel, -4);
+      creekWater.position.set(-4, this.waterLevel, -27);
       creekWater.matrixAutoUpdate = false;
       creekWater.updateMatrix();
       this.scene.add(creekWater);
@@ -622,9 +627,9 @@
       // Smooth river pebbles on the shallow creek bed
       const ramp = this.textures ? this.textures.toonRamp : null;
       const pebbleMat = new THREE.MeshToonMaterial({ color: 0x5c7480, gradientMap: ramp });
-      for (let i = 0; i < 40; i++) {
-        const px = -20 + this.rand() * 34;
-        const pz = -26 + this.rand() * 42;
+      for (let i = 0; i < 36; i++) {
+        const px = -22 + this.rand() * 34;
+        const pz = -42 + this.rand() * 30;
         const py = this.getGrottoGroundHeight(px, pz);
         if (py === null || py > this.waterLevel - 0.1) continue;
         const r = 0.28 + this.rand() * 0.4;
@@ -781,6 +786,17 @@
         [52, -6, -168, 34, 10, 8, 0], // Seals north-east corner of Woodland Camp!
       ];
       for (const [x, by, z, ty, rx, rz, rot] of northSpecs) {
+        this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
+      }
+
+      // Stage 6 Sculpted Rock Formations embedded deep into the valley floor (spatial awareness landmarks!)
+      const rockFormations = [
+        [-6.5, -4, -56.5, 13.5, 4.2, 4.0, 0.3],
+        [1.5, -4, -60.0, 14.5, 3.8, 3.6, -0.4],
+        [-5.5, -4, -76.5, 16.5, 4.4, 4.2, 0.6],
+        [-4.0, -4, -92.5, 17.5, 4.0, 3.8, -0.2],
+      ];
+      for (const [x, by, z, ty, rx, rz, rot] of rockFormations) {
         this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
       }
 
@@ -974,8 +990,23 @@
         }
         fg.add(head);
         fg.position.set((i - 1) * 0.28, 0, i % 2 === 0 ? 0.14 : -0.14);
-        fg.rotation.z = (i - 1) * 0.14;
+        const baseRotZ = (i - 1) * 0.14;
+        fg.rotation.z = baseRotZ;
         group.add(fg);
+
+        this.flowers.push({
+          cluster: group,
+          pivot: fg,
+          baseRotZ,
+          rotX: 0,
+          rotZ: baseRotZ,
+          velX: 0,
+          velZ: 0,
+          // Unique random deflection bias per stem so stems part in varied directions!
+          randBiasX: (this.rand() - 0.5) * 0.9,
+          randBiasZ: (this.rand() - 0.5) * 0.9,
+          phase: this.rand() * Math.PI * 2,
+        });
       }
       group.scale.setScalar(scale);
       return group;
@@ -1104,13 +1135,13 @@
         });
       }
 
-      // Cattails / reeds along the Rocky Creek edges
+      // Cattails / reeds along the Stage 5 shallow creek edges
       const reedMat = new THREE.MeshToonMaterial({ color: 0x489440, gradientMap: this.textures ? this.textures.toonRampSoft : null });
       const tipMat = new THREE.MeshToonMaterial({ color: 0x704128, gradientMap: this.textures ? this.textures.toonRamp : null });
       const stemGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.35, 5);
       const tipGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.32, 6);
       const reedCoords = [
-        [6.5, 11.5], [-8.5, 8.5], [1.5, -2.5], [-13.5, -6.5], [-1.5, -16.5], [-13.5, -21.0],
+        [4.5, -15.5], [-6.5, -18.5], [-2.5, -24.5], [-11.5, -28.0], [-1.5, -35.5], [-13.5, -39.0],
       ];
       for (const [rx, rz] of reedCoords) {
         const res = P.checkHabitat(this, 'reed', rx, rz);
@@ -1671,6 +1702,53 @@
           );
           s.mesh.scale.setScalar(0.8 + t * 1.6);
           s.mesh.material.opacity = (1 - t) * 0.42;
+        }
+      }
+
+      // Springy interactive wildflowers: part out of Ada's way with random scatter and bounce back!
+      if (this.flowers.length > 0 && dt > 0) {
+        const clampedDt = Math.min(dt, 0.05);
+        const stiffness = 78;
+        const damping = 7.2;
+        for (let i = 0; i < this.flowers.length; i++) {
+          const f = this.flowers[i];
+          const sc = f.cluster.scale.x;
+          const wx = f.cluster.position.x + f.pivot.position.x * sc;
+          const wy = f.cluster.position.y;
+          const wz = f.cluster.position.z + f.pivot.position.z * sc;
+
+          // Subtle ambient breeze sway
+          let targetX = Math.sin(time * 1.6 + f.phase) * 0.04;
+          let targetZ = f.baseRotZ + Math.cos(time * 1.4 + f.phase) * 0.04;
+
+          if (playerPos) {
+            const dx = wx - playerPos.x;
+            const dy = Math.abs(wy - playerPos.y);
+            const dz = wz - playerPos.z;
+            const dSq = dx * dx + dz * dz;
+            if (dy < 1.5 && dSq < 1.15 * 1.15) {
+              const dist = Math.sqrt(dSq) || 0.001;
+              const push = Math.pow(1 - dist / 1.15, 0.85);
+              // Combine push-away vector with each stem's random scatter bias
+              let dirX = dx / dist + f.randBiasX;
+              let dirZ = dz / dist + f.randBiasZ;
+              const dLen = Math.hypot(dirX, dirZ) || 1;
+              dirX /= dLen;
+              dirZ /= dLen;
+              const bend = push * 1.05;
+              // Rotate around +X tilts toward +Z; rotate around -Z tilts toward +X
+              targetX += dirZ * bend;
+              targetZ -= dirX * bend;
+            }
+          }
+
+          // Damped harmonic spring for lively bounce-back!
+          f.velX += ((targetX - f.rotX) * stiffness - f.velX * damping) * clampedDt;
+          f.velZ += ((targetZ - f.rotZ) * stiffness - f.velZ * damping) * clampedDt;
+          f.rotX += f.velX * clampedDt;
+          f.rotZ += f.velZ * clampedDt;
+          f.pivot.rotation.x = f.rotX;
+          f.pivot.rotation.z = f.rotZ;
         }
       }
 

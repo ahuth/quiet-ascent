@@ -292,15 +292,15 @@
         }
       }
 
-      // 2. First jumps zone: approaching Beat 2's small trail washout at (3.2, 36.4)
+      // 2. First jumps zone: approaching Stage 3's small gap in the wooden walkway (z = 27..18)
       const nearFirstJumps =
-        this.playerPos.z <= 44.5 &&
-        this.playerPos.z >= 30.0 &&
-        this.playerPos.x >= -6.0 &&
-        this.playerPos.y < 5.0;
+        this.playerPos.z <= 29.0 &&
+        this.playerPos.z >= 17.0 &&
+        this.playerPos.x >= 0.0 &&
+        this.playerPos.y < 4.5;
 
       if (!this.jumpHintDone) {
-        if (this.playerPos.z < 29.0 || this.playerPos.y >= 5.0) {
+        if (this.playerPos.z < 16.0 || this.playerPos.y >= 4.5) {
           this.jumpHintDone = true;
         } else if (nearFirstJumps) {
           this.jumpHintShown = true;
@@ -721,7 +721,7 @@
       }
 
       // 2. Trigger the automatic CINEMATIC MOUNTAIN REVEAL as Ada steps into Woodland Camp clearing!
-      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -138 && this.playerPos.y >= 20.5) {
+      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -138 && this.playerPos.y >= 17.5) {
         this._triggerMountainReveal();
         return;
       }
@@ -1138,14 +1138,16 @@
       // Resolve solid wall & cliff colliders (pure geography, no invisible walls!)
       this._resolveWallCollisions();
 
-      // Natural steep-slope blocking: prevent walking straight up sheer >48 deg hillsides/embankments
+      // Natural steep-slope blocking: prevent walking straight up sheer >54 deg valley walls (uses 0.9m lookahead so trail bends never snag!)
       if (this.grounded && this.playerVel.y <= 0.5) {
-        const nextGround = this.world.getGrottoGroundHeight(this.playerPos.x, this.playerPos.z);
-        const prevGround = this.world.getGrottoGroundHeight(prevX, prevZ);
-        if (nextGround !== null && prevGround !== null) {
-          const stepH = Math.hypot(this.playerPos.x - prevX, this.playerPos.z - prevZ);
-          if (stepH > 0.002 && (nextGround - prevGround) / stepH > 1.12 && nextGround > this.playerPos.y + 0.12) {
-            // Slide along / resist climbing sheer hillside walls naturally
+        const dx = this.playerPos.x - prevX;
+        const dz = this.playerPos.z - prevZ;
+        const stepH = Math.hypot(dx, dz);
+        if (stepH > 0.002) {
+          const look = 0.9;
+          const curG = this.world.getGrottoGroundHeight(prevX, prevZ);
+          const aheadG = this.world.getGrottoGroundHeight(prevX + (dx / stepH) * look, prevZ + (dz / stepH) * look);
+          if (curG !== null && aheadG !== null && (aheadG - curG) / look > 1.38 && aheadG > this.playerPos.y + 0.55) {
             this.playerPos.x = prevX;
             this.playerPos.z = prevZ;
             this.playerVel.x *= 0.25;
@@ -1350,9 +1352,9 @@
         // Show subtle title banner during the panoramic peak moment
         this.ui.showRevealBanner(rc.timer >= 2.2 && rc.timer <= 6.0);
 
-        const posEdgeA = new THREE.Vector3(53.5, 24.8, -155.2);
-        const posEdgeB = new THREE.Vector3(56.8, 26.4, -148.2);
-        const posEdgeHold = new THREE.Vector3(55.2, 25.6, -151.5);
+        const posEdgeA = new THREE.Vector3(53.5, 21.8, -155.2);
+        const posEdgeB = new THREE.Vector3(56.8, 23.4, -148.2);
+        const posEdgeHold = new THREE.Vector3(55.2, 22.6, -151.5);
 
         const lookFoothills = new THREE.Vector3(172, 34, -178);
         const lookMidTrail = new THREE.Vector3(222, 114, -192);
@@ -1558,7 +1560,7 @@
       this._updateDust(dt);
 
       const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44);
-      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 4, this.playerPos.z + 5) / 48, 0, 1);
+      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 6, this.playerPos.z + 27) / 42, 0, 1);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
 

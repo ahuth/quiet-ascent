@@ -257,13 +257,73 @@
     return results;
   }
 
-  // Computes the vertical height needed for a pillar or piling at (x, z, topY) to reach solid ground/bedrock.
+  // Self-grounding pose solver: takes ONLY (x, z) — never a guessed Y!
+  // Refuses steep slopes & underwater spots, and seats the object at the lowest terrain height
+  // across its entire footprint minus `embed`, making floating items and hillside-stuck rocks impossible.
+  function groundPose(world, platforms, x, z, opts = {}) {
+    const r = opts.footprintRadius !== undefined ? opts.footprintRadius : 0.6;
+    const maxSlope = opts.maxSlope !== undefined ? opts.maxSlope : 0.45;
+    const embed = opts.embed !== undefined ? opts.embed : 0.08;
+    const allowPlatforms = opts.allowPlatforms !== false;
+
+    const surf = surfaceAt(world, allowPlatforms ? platforms : null, x, z, opts);
+    if (!surf) return null;
+
+    let minY = surf.y;
+    let maxY = surf.y;
+
+    if (surf.kind === 'terrain' && world && world.getGrottoGroundHeight) {
+      const slope = estimateTerrainSlope(world, x, z, Math.max(1.0, r));
+      if (slope > maxSlope) return null;
+
+      if (r > 0.05) {
+        const offsets = [[r, 0], [-r, 0], [0, r], [0, -r]];
+        for (let i = 0; i < offsets.length; i++) {
+          const hy = world.getGrottoGroundHeight(x + offsets[i][0], z + offsets[i][1]);
+          if (hy === null) return null;
+          if (hy < minY) minY = hy;
+          if (hy > maxY) maxY = hy;
+        }
+      }
+      // Reject extreme uneven creases where one edge of the footprint drops away
+      if (opts.maxFootprintDrop !== undefined && maxY - minY > opts.maxFootprintDrop) {
+        return null;
+      }
+    }
+
+    if (opts.minAboveWater !== undefined && world && world.waterLevel !== undefined) {
+      if (minY < world.waterLevel + opts.minAboveWater) return null;
+    }
+
+    const seatedY = minY - embed;
+    return {
+      ...surf,
+      x,
+      y: seatedY,
+      z,
+      centerY: surf.y,
+      minY,
+      maxY,
+      pos: new THREE.Vector3(x, seatedY, z),
+    };
+  }
+
+  // Computes the vertical height needed for a pillar or piling at (x, z, topY) to reach solid ground/bedrock
+  // across a footprint radius (guarantees zero floating corners on sloped ground!).
   function computeBedrockDepth(world, x, z, topY, opts = {}) {
     const embed = opts.embed !== undefined ? opts.embed : 1.5;
     const minDepth = opts.minDepth !== undefined ? opts.minDepth : 1.0;
     const fallbackBottom = opts.fallbackBottom !== undefined ? opts.fallbackBottom : -5.0;
-    const gy = world && world.getGrottoGroundHeight ? world.getGrottoGroundHeight(x, z) : null;
-    const targetBottom = gy !== null ? gy - embed : fallbackBottom;
+    const r = opts.footprintRadius || 0;
+    let lowest = world && world.getGrottoGroundHeight ? world.getGrottoGroundHeight(x, z) : null;
+    if (r > 0 && world && world.getGrottoGroundHeight) {
+      const pts = [[r, 0], [-r, 0], [0, r], [0, -r]];
+      for (let i = 0; i < pts.length; i++) {
+        const hy = world.getGrottoGroundHeight(x + pts[i][0], z + pts[i][1]);
+        if (hy !== null && (lowest === null || hy < lowest)) lowest = hy;
+      }
+    }
+    const targetBottom = lowest !== null ? lowest - embed : fallbackBottom;
     return Math.max(minDepth, topY - targetBottom);
   }
 
@@ -370,6 +430,7 @@
     pointOnPlatform,
     yawTowards,
     groundPoint,
+    groundPose,
     estimateTerrainSlope,
     checkHabitat,
     scatterInHabitat,
