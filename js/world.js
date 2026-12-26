@@ -71,6 +71,7 @@
       this.underwaterFogColor = new THREE.Color(0x0d5870);
       this.currentFogColor = this.grottoFogColor.clone();
       this.waterLevel = -0.35;
+      this.upperWaterLevel = 10.6;
       this.waterShaderMat = null;
       this.waterfallShaderMat = null;
       this.underwaterPlants = [];
@@ -97,59 +98,50 @@
         // Stage 4 (1:45-2:15): Uneventful woodland trail (Reinforce movement)
         [10.5, 5.5, 1.25, 3.1, 'dirt'],
         [8.0, -3.5, 0.75, 3.1, 'dirt'],
-        [2.0, -10.5, 0.25, 3.1, 'dirt'],  // Trail meets shallow creek!
-        // Stage 5 (2:15-2:45): Shallow creek with stepping stones (Consecutive jumps)
-        [-2.0, -17.5, -1.1, 4.5, 'creek'],
-        [-7.0, -25.0, 0.45, 3.6, 'creekBar'], // Mid-creek mossy gravel bar!
-        [-6.5, -34.5, -1.1, 4.5, 'creek'],
-        [-10.0, -44.0, 1.15, 3.2, 'dirt'], // Trail exits creek onto mossy bank!
+        [2.0, -10.5, 0.35, 3.1, 'dirt'],  // Trail arrives at south bank of perpendicular lower creek!
+        // Stage 5 (2:15-2:45): Perpendicular crossing straight ACROSS shallow creek (Consecutive jumps)
+        [0.0, -18.5, -1.1, 4.8, 'creek'],
+        [-2.0, -27.5, 0.9, 3.2, 'dirt'],  // Exits straight onto north bank!
         // Stage 6 (2:45-3:30): Winding trail around rock formations (Spatial awareness)
-        [-16.5, -51.5, 2.2, 3.1, 'dirt'],
-        [-14.5, -61.0, 3.2, 3.1, 'dirt'],  // Loops around Rock Formation 1 (-7, -56)
-        [-5.0, -66.0, 3.9, 3.1, 'dirt'],
-        [6.5, -68.5, 4.6, 3.1, 'dirt'],    // Loops around Rock Formation 2 (1, -60)
-        [11.5, -76.5, 5.3, 3.1, 'dirt'],
-        [2.0, -83.0, 5.8, 3.1, 'dirt'],    // Loops around Rock Formation 3 (-6, -77)
-        [-10.5, -86.5, 6.4, 3.1, 'dirt'],  // Mossy Dell (Optional Discovery branches West!)
-        [-15.5, -94.0, 7.2, 3.1, 'dirt'],  // Loops around Rock Formation 4 (-4, -93)
-        [-5.5, -100.5, 8.1, 3.1, 'dirt'],
-        // Stage 7 (3:30-4:30): Damaged trail requiring a rocky detour (Moderate platforming)
-        [4.5, -105.0, 9.2, 3.0, 'rocky'],  // Landslide blocks straight path -> Detour signpost!
-        [10.5, -112.5, 10.6, 3.0, 'rocky'],
-        [6.5, -119.5, 11.9, 2.9, 'rocky'], // Switchback West across Rocky Notch!
-        [-3.5, -123.5, 13.1, 2.9, 'rocky'],
-        [-13.5, -128.5, 14.3, 3.4, 'rocky'], // Mid-Detour Breather Bench
-        [-13.5, -137.5, 15.4, 3.0, 'rocky'], // Switchback North-East onto Broken Boardwalk!
-        [-5.5, -143.5, 16.4, 2.9, 'rocky'],
-        [3.5, -148.0, 17.3, 2.9, 'rocky'],
-        [12.0, -151.0, 18.0, 2.9, 'rocky'], // Final Rocky Cleft!
-        [20.5, -152.0, 18.5, 3.0, 'dirt'],  // Rejoins intact enclosed woodland trail!
+        [-10.5, -35.5, 2.0, 3.1, 'dirt'],
+        [-15.5, -45.5, 3.1, 3.1, 'dirt'],
+        [-14.0, -56.5, 4.0, 3.1, 'dirt'],  // Loops around Rock Formation 1 (-6.5, -56.5)
+        [-4.5, -63.0, 4.9, 3.1, 'dirt'],
+        [7.0, -66.5, 5.7, 3.1, 'dirt'],    // Loops around Rock Formation 2 (1.5, -60)
+        [11.5, -75.5, 6.5, 3.1, 'dirt'],
+        [2.0, -82.5, 7.2, 3.1, 'dirt'],    // Loops around Rock Formation 3 (-5.5, -76.5)
+        [-10.5, -86.5, 8.0, 3.1, 'dirt'],  // Mossy Dell (Optional quiet bench discovery branches West!)
+        [-15.5, -94.0, 9.2, 3.1, 'dirt'],  // Loops around Rock Formation 4 (-4, -92.5)
+        [-5.5, -100.5, 10.6, 3.1, 'dirt'], // Climbs smoothly up to the Upper River bank!
+        // Stage 7 (3:30-4:30): Lengthwise Upper River Crossing (Moderate platforming climax!)
+        [2.5, -106.5, 11.2, 3.2, 'dirt'],  // South entry bank of Upper River (water at y = 10.6!)
+        [3.5, -115.0, 9.6, 5.2, 'upperRiver'],
+        [-2.0, -124.5, 9.6, 5.4, 'upperRiver'],
+        [-7.5, -134.5, 9.6, 5.4, 'upperRiver'],
+        [-4.0, -143.5, 13.8, 3.2, 'rocky'], // Exits upper river onto Broken Hillside Boardwalk!
+        [4.5, -148.0, 15.6, 3.0, 'rocky'],
+        [13.5, -151.0, 17.2, 3.0, 'dirt'],
+        [22.0, -152.0, 18.2, 3.1, 'dirt'],
         // Stage 8 (4:30-5:00): Trail emerging from enclosed woodland (Mountain reveal)
-        [29.0, -152.0, 18.85, 3.3, 'dirt'],
-        [37.0, -152.0, 19.0, 4.5, 'dirt'],
+        [30.0, -152.0, 18.75, 3.4, 'dirt'],
+        [37.5, -152.0, 19.0, 4.5, 'dirt'],
         [46.0, -152.0, 19.0, 8.0, 'dirt'],
         [54.5, -152.0, 19.0, 5.5, 'dirt'],
       ];
 
       // Optional Discovery side spur tucked behind Rock Formation 3 (-10.5, -86.5) -> (-24.5, -84.5)
       this._discoverySpur = [
-        [-10.5, -86.5, 6.4, 2.4],
-        [-18.5, -85.5, 6.7, 2.4],
-        [-24.5, -84.5, 6.9, 4.0],
+        [-10.5, -86.5, 8.0, 2.4],
+        [-18.5, -85.5, 8.3, 2.4],
+        [-24.5, -84.5, 8.5, 4.0],
       ];
 
-      // Natural trail dips, walkway wetland dip, and rocky detour cuts (all shallow & low-risk!)
+      // Only natural wetland/boardwalk dips (removed awkward muddy depressions!)
       this._trailCuts = [
-        // Stage 3: Low mossy wetland dip under the Wooden Walkway (~1.1m shallow dip)
+        // Stage 3: Low mossy wetland dip under the Wooden Walkway (~1.2m shallow dip)
         { x: 5.0, z: 21.5, rx: 4.0, rz: 5.2, depth: 1.25 },
-        // Stage 7: Rocky Detour Washout #1 (~3.2m jump, safe 1.7m gully below)
-        { x: 8.2, z: -109.2, rx: 2.2, rz: 2.2, depth: 1.8 },
-        // Stage 7: Rocky Detour Notch #2 (~3.4m jump)
-        { x: 1.5, z: -121.5, rx: 2.3, rz: 2.3, depth: 2.0 },
-        // Stage 7: Broken Hillside Boardwalk gap (~3.5m jump)
-        { x: -1.0, z: -145.8, rx: 2.5, rz: 2.5, depth: 2.2 },
-        // Stage 7: Final Rocky Cleft (~3.8m jump onto intact crest trail)
-        { x: 16.2, z: -151.6, rx: 2.6, rz: 2.6, depth: 2.4 },
+        // Stage 7: Shallow rocky gully under the Broken Hillside Boardwalk gap
+        { x: 0.2, z: -145.8, rx: 2.6, rz: 2.6, depth: 1.8 },
       ];
 
       this._initSharedMaterials();
@@ -375,16 +367,37 @@
       return this._sampleTrailSpine(x, z).dist;
     }
 
-    // Distance to the Stage 5 shallow creek channel (z in [-42, -10])
+    // Distance to the Stage 5 perpendicular lower creek (flows East-West across z ≈ -18.5!)
     _distanceToCreek(x, z) {
       const pts = [
-        [18, -14],
-        [4, -13],
-        [-2, -17],
-        [-7, -25],
-        [-6, -34],
-        [-10, -40],
-        [-24, -44],
+        [-26, -21],
+        [-10, -19.5],
+        [0, -18.5],
+        [10, -17.5],
+        [24, -16],
+      ];
+      let minD = Infinity;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az] = pts[i];
+        const [bx, bz] = pts[i + 1];
+        const vx = bx - ax;
+        const vz = bz - az;
+        const lenSq = vx * vx + vz * vz;
+        const t = THREE.MathUtils.clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1);
+        const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+        if (d < minD) minD = d;
+      }
+      return minD;
+    }
+
+    // Distance to the Stage 7 Upper Mountain River (trail travels LENGTHWISE along it, z in [-140, -108])
+    _distanceToUpperRiver(x, z) {
+      const pts = [
+        [14, -109],
+        [4, -114],
+        [-2, -124.5],
+        [-7.5, -134.5],
+        [-18, -142],
       ];
       let minD = Infinity;
       for (let i = 0; i < pts.length - 1; i++) {
@@ -427,16 +440,23 @@
         y += bankRise + hillNoise;
       }
 
-      // 4. Carve the Stage 5 shallow creek channel (z in [-44, -10])
-      if (z > -45 && z < -9 && x > -26 && x < 22) {
+      // 4a. Carve the Stage 5 perpendicular lower creek (flows E-W across z ≈ -18.5)
+      if (z > -28 && z < -10 && x > -26 && x < 24) {
         const creekD = this._distanceToCreek(x, z);
-        if (creekD < 9.0) {
-          // Preserve the mid-creek mossy gravel bar around (-7, -25)
-          const barDist = Math.hypot(x + 7.0, z + 25.0);
-          const barKeep = 1 - THREE.MathUtils.smoothstep(barDist, 2.5, 5.0);
-          const creekBlend = (1 - THREE.MathUtils.smoothstep(creekD, 3.5, 8.8)) * (1 - barKeep);
+        if (creekD < 8.0) {
+          const creekBlend = 1 - THREE.MathUtils.smoothstep(creekD, 3.4, 7.8);
           const bedY = -1.2 + Math.sin(x * 0.35 + z * 0.3) * 0.12;
           y = THREE.MathUtils.lerp(y, bedY, creekBlend);
+        }
+      }
+
+      // 4b. Carve the Stage 7 Upper Mountain River gorge (lengthwise along z in [-142, -106], water at y = 10.6!)
+      if (z > -143 && z < -106 && x > -22 && x < 18) {
+        const upD = this._distanceToUpperRiver(x, z);
+        if (upD < 9.5) {
+          const upBlend = 1 - THREE.MathUtils.smoothstep(upD, 4.2, 9.2);
+          const bedY = 9.45 + Math.sin(x * 0.32 + z * 0.28) * 0.14;
+          y = THREE.MathUtils.lerp(y, bedY, upBlend);
         }
       }
 
@@ -473,10 +493,17 @@
     }
 
     getWaterLevel(x, z) {
-      if (x < -26 || x > 22 || z < -45 || z > -9) return null;
-      const groundY = this.getGrottoGroundHeight(x, z);
-      if (groundY === null || groundY >= this.waterLevel - 0.06) return null;
-      return this.waterLevel;
+      // Lower perpendicular creek (Stage 5)
+      if (x >= -26 && x <= 24 && z >= -28 && z <= -10) {
+        const groundY = this.getGrottoGroundHeight(x, z);
+        if (groundY !== null && groundY < this.waterLevel - 0.06) return this.waterLevel;
+      }
+      // Upper lengthwise mountain river (Stage 7)
+      if (x >= -22 && x <= 18 && z >= -143 && z <= -106) {
+        const groundY = this.getGrottoGroundHeight(x, z);
+        if (groundY !== null && groundY < this.upperWaterLevel - 0.06) return this.upperWaterLevel;
+      }
+      return null;
     }
 
     _buildFoothillTerrainAndCreek() {
@@ -508,10 +535,11 @@
         const col = new THREE.Color();
         const patch = 0.5 + 0.5 * Math.sin(x * 0.13 + 0.6) * Math.cos(z * 0.11 - 0.3);
         const s = this._sampleTrailSpine(x, z);
-        const inCreek = z > -45 && z < -9 && this._distanceToCreek(x, z) < 6.8 && safeY < 0.25;
-        if (inCreek) {
-          col.lerpColors(cCreekSand, cCragRock, THREE.MathUtils.smoothstep(safeY, -1.1, 0.25));
-        } else if (s.dist < s.width * 0.85 && s.kind !== 'creek') {
+        const inLowerCreek = z > -28 && z < -10 && this._distanceToCreek(x, z) < 6.4 && safeY < 0.25;
+        const inUpperRiver = z > -143 && z < -106 && this._distanceToUpperRiver(x, z) < 7.2 && safeY < 11.2;
+        if (inLowerCreek || inUpperRiver) {
+          col.lerpColors(cCreekSand, cCragRock, 0.45);
+        } else if (s.dist < s.width * 0.85 && s.kind !== 'creek' && s.kind !== 'upperRiver') {
           const pathCol = s.kind === 'rocky' ? cRockyPath : cWarmPath;
           const edgeBlend = THREE.MathUtils.smoothstep(s.dist, s.width * 0.42, s.width * 0.85);
           col.lerpColors(pathCol, s.kind === 'rocky' ? cCragRock : cSunMeadow, edgeBlend);
@@ -617,21 +645,44 @@
         `,
       });
 
-      const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(46, 38), this.waterShaderMat);
+      // Stage 5 lower perpendicular creek water plane
+      const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(50, 18), this.waterShaderMat);
       creekWater.rotation.x = -Math.PI / 2;
-      creekWater.position.set(-4, this.waterLevel, -27);
+      creekWater.position.set(-1, this.waterLevel, -18.5);
       creekWater.matrixAutoUpdate = false;
       creekWater.updateMatrix();
       this.scene.add(creekWater);
 
-      // Smooth river pebbles on the shallow creek bed
+      // Stage 7 Upper Mountain River water plane (lengthwise river gorge at y = 10.6!)
+      const upperWater = new THREE.Mesh(new THREE.PlaneGeometry(38, 38), this.waterShaderMat);
+      upperWater.rotation.x = -Math.PI / 2;
+      upperWater.position.set(-2, this.upperWaterLevel, -124.5);
+      upperWater.matrixAutoUpdate = false;
+      upperWater.updateMatrix();
+      this.scene.add(upperWater);
+
+      // Smooth river pebbles on both creek beds
       const ramp = this.textures ? this.textures.toonRamp : null;
       const pebbleMat = new THREE.MeshToonMaterial({ color: 0x5c7480, gradientMap: ramp });
-      for (let i = 0; i < 36; i++) {
-        const px = -22 + this.rand() * 34;
-        const pz = -42 + this.rand() * 30;
+      for (let i = 0; i < 24; i++) {
+        const px = -22 + this.rand() * 42;
+        const pz = -25 + this.rand() * 13;
         const py = this.getGrottoGroundHeight(px, pz);
         if (py === null || py > this.waterLevel - 0.1) continue;
+        const r = 0.28 + this.rand() * 0.38;
+        const rock = new THREE.Mesh(this.unitDodecaLow, pebbleMat);
+        rock.scale.set(r * 1.35, r * 0.45, r * 1.1);
+        rock.position.set(px, py + 0.08, pz);
+        rock.rotation.y = this.rand() * Math.PI;
+        rock.matrixAutoUpdate = false;
+        rock.updateMatrix();
+        this.scene.add(rock);
+      }
+      for (let i = 0; i < 28; i++) {
+        const px = -16 + this.rand() * 28;
+        const pz = -139 + this.rand() * 30;
+        const py = this.getGrottoGroundHeight(px, pz);
+        if (py === null || py > this.upperWaterLevel - 0.1) continue;
         const r = 0.28 + this.rand() * 0.4;
         const rock = new THREE.Mesh(this.unitDodecaLow, pebbleMat);
         rock.scale.set(r * 1.35, r * 0.45, r * 1.1);
@@ -786,17 +837,6 @@
         [52, -6, -168, 34, 10, 8, 0], // Seals north-east corner of Woodland Camp!
       ];
       for (const [x, by, z, ty, rx, rz, rot] of northSpecs) {
-        this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
-      }
-
-      // Stage 6 Sculpted Rock Formations embedded deep into the valley floor (spatial awareness landmarks!)
-      const rockFormations = [
-        [-6.5, -4, -56.5, 13.5, 4.2, 4.0, 0.3],
-        [1.5, -4, -60.0, 14.5, 3.8, 3.6, -0.4],
-        [-5.5, -4, -76.5, 16.5, 4.4, 4.2, 0.6],
-        [-4.0, -4, -92.5, 17.5, 4.0, 3.8, -0.2],
-      ];
-      for (const [x, by, z, ty, rx, rz, rot] of rockFormations) {
         this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
       }
 
@@ -1135,13 +1175,13 @@
         });
       }
 
-      // Cattails / reeds along the Stage 5 shallow creek edges
+      // Cattails / reeds along the Stage 5 perpendicular creek edges
       const reedMat = new THREE.MeshToonMaterial({ color: 0x489440, gradientMap: this.textures ? this.textures.toonRampSoft : null });
       const tipMat = new THREE.MeshToonMaterial({ color: 0x704128, gradientMap: this.textures ? this.textures.toonRamp : null });
       const stemGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.35, 5);
       const tipGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.32, 6);
       const reedCoords = [
-        [4.5, -15.5], [-6.5, -18.5], [-2.5, -24.5], [-11.5, -28.0], [-1.5, -35.5], [-13.5, -39.0],
+        [6.5, -15.5], [-6.5, -16.5], [4.5, -21.5], [-8.5, -22.0],
       ];
       for (const [rx, rz] of reedCoords) {
         const res = P.checkHabitat(this, 'reed', rx, rz);

@@ -34,7 +34,14 @@
       this.noteCloseBtn = document.getElementById('note-close-btn');
 
       this.mapModal = document.getElementById('map-modal');
+      this.mapLocationTag = document.getElementById('map-location-tag');
+      this.mapElevTag = document.getElementById('map-elev-tag');
+      this.mapYouAreHere = document.getElementById('map-you-are-here');
+      this.mapPinnedNote = document.getElementById('map-pinned-note');
+      this.pinnedNoteTitle = document.getElementById('pinned-note-title');
+      this.pinnedNoteCta = document.getElementById('pinned-note-cta');
       this.mapCloseBtn = document.getElementById('map-close-btn');
+      this.activeMapData = null;
 
       this.helpModal = document.getElementById('help-modal');
       this.helpCloseBtn = document.getElementById('help-close-btn');
@@ -174,7 +181,40 @@
       this.noteOpen = false;
     }
 
-    openMap() {
+    openMap(mapData = null, inputMode = 'keyboard', gamepadType = 'generic') {
+      this.activeMapData = mapData;
+      if (mapData) {
+        if (this.mapLocationTag && mapData.locationTag) {
+          this.mapLocationTag.textContent = mapData.locationTag;
+        }
+        if (this.mapElevTag && mapData.elevTag) {
+          this.mapElevTag.textContent = mapData.elevTag;
+        }
+        if (this.mapYouAreHere && mapData.mapX !== undefined && mapData.mapY !== undefined) {
+          this.mapYouAreHere.setAttribute('transform', `translate(${mapData.mapX}, ${mapData.mapY})`);
+          this.mapYouAreHere.style.display = '';
+        }
+        if (this.mapPinnedNote) {
+          this.mapPinnedNote.classList.remove('pos-bottom-right', 'pos-top-left', 'pos-top-right');
+          if (mapData.note) {
+            const corner = mapData.noteCorner || 'pos-bottom-right';
+            this.mapPinnedNote.classList.add(corner);
+            if (this.pinnedNoteTitle) this.pinnedNoteTitle.textContent = mapData.note.title || 'Climber’s Note';
+            if (this.pinnedNoteCta) {
+              if (inputMode === 'touch') {
+                this.pinnedNoteCta.textContent = 'Tap note to read';
+              } else if (inputMode === 'gamepad') {
+                this.pinnedNoteCta.textContent = `Press ${gamepadType === 'playstation' ? '✕' : 'A'} to read`;
+              } else {
+                this.pinnedNoteCta.textContent = 'Click or Space to read';
+              }
+            }
+            this.mapPinnedNote.classList.remove('hidden');
+          } else {
+            this.mapPinnedNote.classList.add('hidden');
+          }
+        }
+      }
       this.mapModal.classList.remove('hidden');
       this.mapModal.classList.add('visible');
       this.mapOpen = true;

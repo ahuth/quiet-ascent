@@ -545,12 +545,115 @@ html, body {
 }
 
 .map-svg-wrap {
+  position: relative;
   width: 100%;
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid rgba(110, 90, 68, 0.28);
   margin-bottom: 14px;
   box-shadow: inset 0 2px 10px rgba(80, 60, 40, 0.08);
+}
+
+/* Tactile pinned climber's note physically covering part of the Trail Map */
+.map-pinned-note {
+  position: absolute;
+  width: 184px;
+  padding: 20px 14px 13px;
+  background: linear-gradient(165deg, #fffaf0 0%, #f4e6c8 100%);
+  border: 1px solid rgba(128, 102, 74, 0.36);
+  border-radius: 5px;
+  box-shadow: 0 10px 24px rgba(34, 24, 14, 0.34), 0 2px 5px rgba(34, 24, 14, 0.18);
+  color: #2b221a;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  z-index: 4;
+}
+
+.map-pinned-note.hidden {
+  display: none;
+}
+
+.map-pinned-note:hover {
+  box-shadow: 0 14px 30px rgba(34, 24, 14, 0.42), 0 3px 8px rgba(34, 24, 14, 0.22);
+  transform: scale(1.04) rotate(0deg) !important;
+}
+
+.map-pinned-note.pos-bottom-right {
+  right: 22px;
+  bottom: 18px;
+  transform: rotate(-3.5deg);
+}
+
+.map-pinned-note.pos-top-left {
+  left: 22px;
+  top: 18px;
+  transform: rotate(3.2deg);
+}
+
+.map-pinned-note.pos-top-right {
+  right: 22px;
+  top: 18px;
+  transform: rotate(-4deg);
+}
+
+.pinned-tack {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 13px;
+  height: 13px;
+  margin-left: -6.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff8598 0%, #d9445b 65%, #992236 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.pinned-note-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #261d16;
+  text-align: center;
+}
+
+.pinned-note-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px 4px;
+}
+
+.pinned-note-lines span {
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(94, 76, 56, 0.28);
+}
+
+.pinned-note-lines span:nth-child(2) {
+  width: 88%;
+}
+
+.pinned-note-lines span:nth-child(3) {
+  width: 66%;
+}
+
+.pinned-note-cta {
+  margin-top: 2px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(217, 79, 100, 0.13);
+  border: 1px solid rgba(217, 79, 100, 0.34);
+  color: #a62c40;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.02em;
 }
 
 .trail-map-svg {
@@ -570,6 +673,39 @@ html, body {
 .note-footer {
   display: flex;
   justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.primary-btn {
+  padding: 11px 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(180, 60, 70, 0.35);
+  background: #d94f64;
+  color: #fffaf2;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(217, 79, 100, 0.28);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.primary-btn:hover {
+  background: #c43f54;
+  transform: translateY(-1px);
+}
+
+.primary-btn.hidden {
+  display: none;
+}
+
+@keyframes mapHerePulse {
+  0%, 100% { opacity: 0.22; }
+  50% { opacity: 0.52; }
+}
+
+.map-here-pulse {
+  animation: mapHerePulse 2.2s ease-in-out infinite;
 }
 
 .secondary-btn {

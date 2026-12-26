@@ -231,9 +231,21 @@
       }
     }
 
+    _openPinnedNoteFromMap() {
+      const mapData = this.ui.activeMapData;
+      if (!mapData || !mapData.note) return;
+      mapData.read = true;
+      this.ui.closeMap();
+      this.sound.playNoteOpen();
+      this.ui.openNote(mapData.note, this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
+    }
+
     _bindUIEvents() {
       this.ui.noteCloseBtn.addEventListener('click', () => this.ui.closeNote());
       this.ui.mapCloseBtn.addEventListener('click', () => this.ui.closeMap());
+      if (this.ui.mapPinnedNote) {
+        this.ui.mapPinnedNote.addEventListener('click', () => this._openPinnedNoteFromMap());
+      }
       this.ui.helpCloseBtn.addEventListener('click', () => this.ui.closeHelp());
 
       this.ui.btnMute.addEventListener('click', () => {
@@ -676,7 +688,7 @@
 
       this.revealCinematic = {
         timer: 0,
-        duration: 7.6,
+        duration: 3.6,
         startPos: this.camera.position.clone(),
         startLook: startLook,
         startFov: this.currentFov,
@@ -684,7 +696,6 @@
 
       this.sound.playRevealSwell();
       this.ui.hidePrompt();
-      this.ui.setLetterbox(true);
     }
 
     _endRevealCinematic() {
@@ -692,8 +703,8 @@
       this.ui.showRevealBanner(false);
       this.ui.setLetterbox(false);
       // Orient gameplay camera cleanly behind Ada facing the Mountain with a slight skyward gaze
-      this.camYaw = -Math.PI / 2 + 0.18;
-      this.camPitch = -0.16;
+      this.camYaw = -Math.PI / 2 + 0.14;
+      this.camPitch = -0.18;
       this.ui.showToast('Woodland Camp reached. Progress saved.', 3400);
     }
 
@@ -747,7 +758,7 @@
             this.ui.openNote(nearest, this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
           } else if (nearest.type === 'map') {
             this.sound.playNoteOpen();
-            this.ui.openMap();
+            this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
           }
         }
       } else {
@@ -1344,65 +1355,53 @@
     }
 
     _updateCamera(dt) {
-      // 1. Automatic Cinematic Mountain Reveal (from Cloudbreak Overlook's perspective -> pans up & across Mount Quiet -> returns to Ada!)
+      // 1. Subtle, Quick Mountain Reveal: zoom into Ada's head -> pan up Mount Quiet -> smoothly pull back
       if (this.revealCinematic) {
         const rc = this.revealCinematic;
         rc.timer += dt;
 
-        // Show subtle title banner during the panoramic peak moment
-        this.ui.showRevealBanner(rc.timer >= 2.2 && rc.timer <= 6.0);
+        // Subtle title banner during the upward pan
+        this.ui.showRevealBanner(rc.timer >= 1.1 && rc.timer <= 3.1);
 
-        const posEdgeA = new THREE.Vector3(53.5, 21.8, -155.2);
-        const posEdgeB = new THREE.Vector3(56.8, 23.4, -148.2);
-        const posEdgeHold = new THREE.Vector3(55.2, 22.6, -151.5);
+        // Close over-the-head perspective looking out past Ada toward the mountain
+        const headCamStart = this.playerPos.clone().add(new THREE.Vector3(-0.85, 1.56, 0.16));
+        const headCamEnd = this.playerPos.clone().add(new THREE.Vector3(-0.78, 1.64, 0.14));
 
-        const lookFoothills = new THREE.Vector3(172, 34, -178);
-        const lookMidTrail = new THREE.Vector3(222, 114, -192);
-        const lookSummit = new THREE.Vector3(248, 204, -200);
-        const lookFullScale = new THREE.Vector3(236, 120, -198);
+        const lookValley = new THREE.Vector3(178, 38, -180);
+        const lookSummit = new THREE.Vector3(246, 178, -200);
 
-        // Compute Ada's final return gameplay camera position & look target
+        // Compute Ada's seamless return third-person camera position & look target
         const returnAnchor = this.playerPos.clone().add(new THREE.Vector3(0, 1.18, 0));
-        const returnCamPos = returnAnchor.clone().add(new THREE.Vector3(-7.6, 0.55, 1.2));
-        const returnLook = returnAnchor.clone().add(new THREE.Vector3(14, 3.2, -2.5));
+        const returnCamPos = returnAnchor.clone().add(new THREE.Vector3(-7.6, 0.55, 1.0));
+        const returnLook = returnAnchor.clone().add(new THREE.Vector3(14, 3.6, -2.0));
 
         const camPos = new THREE.Vector3();
         const lookPt = new THREE.Vector3();
-        let targetFov = 64;
+        let targetFov = 60;
 
-        if (rc.timer < 1.8) {
-          // Beat 1: Glide smoothly from Ada forward over the campsite to the Overlook edge
-          const u = this._smoothstep01(rc.timer / 1.8);
-          camPos.lerpVectors(rc.startPos, posEdgeA, u);
-          lookPt.lerpVectors(rc.startLook, lookFoothills, u);
-          targetFov = THREE.MathUtils.lerp(rc.startFov, 63, u);
-        } else if (rc.timer < 4.7) {
-          // Beat 2: Sweeping pan ACROSS the campsite edge and UP Mount Quiet's trail to the snow-capped summit!
-          const u = this._smoothstep01((rc.timer - 1.8) / 2.9);
-          camPos.lerpVectors(posEdgeA, posEdgeB, u);
-          if (u < 0.5) {
-            lookPt.lerpVectors(lookFoothills, lookMidTrail, u * 2);
-          } else {
-            lookPt.lerpVectors(lookMidTrail, lookSummit, (u - 0.5) * 2);
-          }
-          targetFov = THREE.MathUtils.lerp(63, 66, u);
-        } else if (rc.timer < 6.0) {
-          // Beat 3: Wide heroic scale hold framing the full mountain & natural zig-zag route
-          const u = this._smoothstep01((rc.timer - 4.7) / 1.3);
-          camPos.lerpVectors(posEdgeB, posEdgeHold, u);
-          lookPt.lerpVectors(lookSummit, lookFullScale, u);
-          targetFov = 66;
+        if (rc.timer < 1.0) {
+          // Beat 1: Quick, smooth zoom right into Ada's head facing the valley
+          const u = this._smoothstep01(rc.timer / 1.0);
+          camPos.lerpVectors(rc.startPos, headCamStart, u);
+          lookPt.lerpVectors(rc.startLook, lookValley, u);
+          targetFov = THREE.MathUtils.lerp(rc.startFov, 56, u);
+        } else if (rc.timer < 2.55) {
+          // Beat 2: Gentle pan upward from the valley floor to Mount Quiet's summit
+          const u = this._smoothstep01((rc.timer - 1.0) / 1.55);
+          camPos.lerpVectors(headCamStart, headCamEnd, u);
+          lookPt.lerpVectors(lookValley, lookSummit, u);
+          targetFov = THREE.MathUtils.lerp(56, 62, u);
         } else {
-          // Beat 4: Smoothly glide back to Ada's third-person camera and return full control
-          const u = this._smoothstep01((rc.timer - 6.0) / 1.6);
-          camPos.lerpVectors(posEdgeHold, returnCamPos, u);
-          lookPt.lerpVectors(lookFullScale, returnLook, u);
-          targetFov = THREE.MathUtils.lerp(66, 62, u);
+          // Beat 3: Smoothly pull back to Ada's third-person camera and return full control
+          const u = this._smoothstep01((rc.timer - 2.55) / 1.05);
+          camPos.lerpVectors(headCamEnd, returnCamPos, u);
+          lookPt.lerpVectors(lookSummit, returnLook, u);
+          targetFov = THREE.MathUtils.lerp(62, 62, u);
         }
 
         this.camera.position.copy(camPos);
         this.camera.lookAt(lookPt);
-        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 6);
+        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 8);
         this.camera.fov = this.currentFov;
         this.camera.updateProjectionMatrix();
 
@@ -1412,7 +1411,7 @@
         return;
       }
 
-      // 3. Free 3D Orbit Camera with Ground-Slide + Skyward Tilt (NEVER clips underground or through walls!)
+      // 3. Free 3D Orbit Camera with Terrain-Aware Boom Pull-In + Ground-Slide (NEVER clips underground!)
       this.camYaw -= this.input.lookX;
       // Allow tilting deeply upward (-0.98 rad ~ 56 deg skyward) to admire the entire mountain!
       this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
@@ -1470,14 +1469,33 @@
         }
       }
 
+      // Terrain-aware boom march: pull camera in before the boom can enter a hillside slope
+      const boomSteps = 8;
+      for (let i = 1; i <= boomSteps; i++) {
+        const d = (desiredDist * i) / boomSteps;
+        const sx = cx + this._boomDir.x * d;
+        const sy = cy + this._boomDir.y * d;
+        const sz = cz + this._boomDir.z * d;
+        const groundY = this.world.getGrottoGroundHeight(sx, sz);
+        if (groundY !== null && sy < groundY + 0.55) {
+          desiredDist = Math.max(1.8, d - 0.45);
+          break;
+        }
+      }
+
       const zoomSpeed = desiredDist < this.currentCamDist ? 18 : 6.5;
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
 
       this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, this.currentCamDist);
 
+      // Unconditional terrain clearance floor + platform clearance so camera can NEVER clip below ground!
+      const terrainAtCam = this.world.getGrottoGroundHeight(this._camPos.x, this._camPos.z);
       const surfaceBelowCam = this._findSurfaceBelow(this._camPos.x, this._camPos.y + 3.0, this._camPos.z);
-      if (surfaceBelowCam !== null && this._camPos.y < surfaceBelowCam + 0.65) {
-        this._camPos.y = surfaceBelowCam + 0.65;
+      let minCamY = -Infinity;
+      if (terrainAtCam !== null) minCamY = Math.max(minCamY, terrainAtCam + 0.65);
+      if (surfaceBelowCam !== null) minCamY = Math.max(minCamY, surfaceBelowCam + 0.65);
+      if (this._camPos.y < minCamY) {
+        this._camPos.y = minCamY;
       }
 
       this._fwdHoriz.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
@@ -1535,7 +1553,9 @@
         this.ui.hideControlHint();
         return; // Freeze 3D rendering while reading a note
       } else if (this.ui.mapOpen) {
-        if (this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
+        if ((this.input.jumpPressed || this.input.respawnPressed) && this.ui.activeMapData && this.ui.activeMapData.note) {
+          this._openPinnedNoteFromMap();
+        } else if (this.input.interactPressed || this.input.cancelPressed) {
           this.ui.closeMap();
         }
         this.ui.hideControlHint();
@@ -1560,7 +1580,9 @@
       this._updateDust(dt);
 
       const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44);
-      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 6, this.playerPos.z + 27) / 42, 0, 1);
+      const lowerBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x, this.playerPos.z + 18.5) / 34, 0, 1);
+      const upperBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z + 124.5) / 36, 0, 1);
+      const brookProx = Math.max(lowerBrook, upperBrook);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
 
