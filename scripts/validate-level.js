@@ -23,10 +23,15 @@
     copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
     clone() { return new Vector3(this.x, this.y, this.z); }
     add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+    addScaledVector(v, s) { this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; return this; }
     sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+    subVectors(a, b) { this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
     lerp(v, t) { this.x += (v.x - this.x) * t; this.y += (v.y - this.y) * t; this.z += (v.z - this.z) * t; return this; }
+    lerpVectors(a, b, t) { this.x = a.x + (b.x - a.x) * t; this.y = a.y + (b.y - a.y) * t; this.z = a.z + (b.z - a.z) * t; return this; }
     length() { return Math.hypot(this.x, this.y, this.z); }
+    lengthSq() { return this.x * this.x + this.y * this.y + this.z * this.z; }
     distanceTo(v) { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
+    dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
     multiplyScalar(s) { this.x *= s; this.y *= s; this.z *= s; return this; }
     normalize() { const l = this.length() || 1; this.x /= l; this.y /= l; this.z /= l; return this; }
     applyAxisAngle(axis, angle) {
@@ -46,6 +51,7 @@
   class Quaternion {
     constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; }
     identity() { this.x = 0; this.y = 0; this.z = 0; this.w = 1; return this; }
+    copy(q) { this.x = q.x; this.y = q.y; this.z = q.z; this.w = q.w; return this; }
     setFromEuler() { return this; }
     setFromAxisAngle() { return this; }
     setFromUnitVectors() { return this; }
@@ -66,8 +72,19 @@
     multiplyScalar() { return this; }
   }
 
-  class Box3 { constructor(min, max) { this.min = min; this.max = max; } }
-  class Frustum {}
+  class Box3 {
+    constructor(min = new Vector3(), max = new Vector3()) { this.min = min; this.max = max; }
+    distanceToPoint(p) {
+      const cx = Math.max(this.min.x, Math.min(this.max.x, p.x));
+      const cy = Math.max(this.min.y, Math.min(this.max.y, p.y));
+      const cz = Math.max(this.min.z, Math.min(this.max.z, p.z));
+      return Math.hypot(p.x - cx, p.y - cy, p.z - cz);
+    }
+  }
+  class Frustum {
+    setFromProjectionMatrix() { return this; }
+    intersectsBox() { return true; }
+  }
 
   class BufferAttribute {
     constructor(arr, itemSize) { this.array = arr; this.itemSize = itemSize; this.count = arr.length / itemSize; }
@@ -101,12 +118,19 @@
     constructor() {
       this.position = new Vector3();
       this.rotation = new Euler();
+      this.quaternion = new Quaternion();
       this.scale = new Vector3(1, 1, 1);
       this.children = [];
       this.visible = true;
       this.matrixAutoUpdate = true;
     }
-    add(...objs) { this.children.push(...objs); return this; }
+    add(...objs) {
+      for (const o of objs) {
+        if (o) { o.parent = this; this.children.push(o); }
+      }
+      return this;
+    }
+    lookAt() {}
     updateMatrix() {}
     updateMatrixWorld() {}
     traverse(fn) { fn(this); for (const c of this.children) if (c && c.traverse) c.traverse(fn); }
@@ -179,9 +203,12 @@
     BackSide: 1,
     AdditiveBlending: 2,
     sRGBEncoding: 3001,
+    LinearMipmapLinearFilter: 1008,
+    LinearFilter: 1006,
   };
 
   globalThis.document = {
+    querySelector() { return null; },
     createElement() {
       return {
         width: 128,
@@ -189,7 +216,13 @@
         getContext() {
           return {
             createRadialGradient() { return { addColorStop() {} }; },
+            createLinearGradient() { return { addColorStop() {} }; },
             fillRect() {},
+            clearRect() {},
+            strokeRect() {},
+            save() {},
+            restore() {},
+            drawImage() {},
           };
         },
       };
