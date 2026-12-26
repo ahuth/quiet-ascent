@@ -287,19 +287,19 @@
         if (this.input.hasLookInput) {
           this.lookHintAccum += Math.abs(this.input.lookX) + Math.abs(this.input.lookY);
         }
-        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 81.5) {
+        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 75.5) {
           this.moveLookHintDone = true;
         }
       }
 
-      // 2. First jumps zone: approaching the brook stepping stones at the end of the trailhead boardwalk
+      // 2. First jumps zone: approaching the woodland creek stepping stones
       const nearFirstJumps =
-        this.playerPos.z <= 45.5 &&
-        this.playerPos.z >= 25.0 &&
+        this.playerPos.z <= 48.0 &&
+        this.playerPos.z >= 27.5 &&
         this.playerPos.y < 3.5;
 
       if (!this.jumpHintDone) {
-        if (this.playerPos.z < 24.0 || this.playerPos.y >= 3.5) {
+        if (this.playerPos.z < 26.5 || this.playerPos.y >= 3.5) {
           this.jumpHintDone = true;
         } else if (nearFirstJumps) {
           this.jumpHintShown = true;
@@ -690,9 +690,10 @@
       this.revealCinematic = null;
       this.ui.showRevealBanner(false);
       this.ui.setLetterbox(false);
-      // Orient gameplay camera cleanly behind Ada facing Mount Quiet with a slight skyward gaze
-      this.camYaw = -Math.PI / 2;
-      this.camPitch = -0.18;
+      // Orient gameplay camera cleanly behind Ada facing the Mountain with a slight skyward gaze
+      this.camYaw = -Math.PI / 2 + 0.18;
+      this.camPitch = -0.16;
+      this.ui.showToast('Woodland Camp reached. Progress saved.', 3400);
     }
 
     _checkCampsitesAndInteractables() {
@@ -707,7 +708,7 @@
             if (camp.id > this.highestCampId) this.highestCampId = camp.id;
             if (!camp.visited) {
               camp.visited = true;
-              if (camp.id !== 3) {
+              if (camp.id !== 1) {
                 this.sound.playCampSave();
                 this.ui.showToast('Campsite reached. Progress saved.', 3200);
               }
@@ -718,8 +719,8 @@
         }
       }
 
-      // 2. Trigger the automatic CINEMATIC MOUNTAIN REVEAL the moment Ada steps into Cloudbreak Overlook!
-      if (!this.revealTriggered && this.playerPos.x >= 45.8 && this.playerPos.y >= 32.5) {
+      // 2. Trigger the automatic CINEMATIC MOUNTAIN REVEAL as Ada steps into Woodland Camp clearing!
+      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -30 && this.playerPos.y >= 14.5) {
         this._triggerMountainReveal();
         return;
       }
@@ -866,9 +867,9 @@
       // Solid wall & platform side-wall collisions work identically in water!
       this._resolveWallCollisions();
 
-      // Keep inside expanded Grotto perimeter
-      this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -19.2, 18.5);
-      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -70.5, 110.5);
+      // Keep inside Section 1 foothill perimeter
+      this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -26.5, 59.0);
+      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -55.0, 104.5);
 
       // Gentle swim strokes & surface splashes
       const hSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
@@ -1138,12 +1139,9 @@
       // Resolve solid wall & low-ceiling colliders (respects Ada's crouched height!)
       this._resolveWallCollisions();
 
-      // Soft grotto perimeter clamping (keeps Ada inside the expanded Grotto cliffs while leaving the Sunburst Cleft open!)
-      const inCleftEntry = this.playerPos.z > -67.2 && this.playerPos.z < -60.8 && this.playerPos.y > 31.0;
-      if (this.playerPos.x < 19.2 && !inCleftEntry) {
-        this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -19.2, 18.5);
-        this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -70.5, 110.5);
-      }
+      // Soft foothill perimeter clamping (keeps Ada within the enclosed woods & Woodland Camp clearing)
+      this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -26.5, 60.5);
+      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -55.0, 104.5);
 
       // Vertical Landing / Ground Check
       const wasGrounded = this.grounded;
@@ -1208,8 +1206,8 @@
         this.stepTimer = 0.12;
       }
 
-      // ONLY auto-respawn on genuinely unrecoverable edge-of-the-world drops (e.g. off Cloudbreak Overlook into the Cloud Sea)!
-      const fellOffWorldEdge = (this.playerPos.x >= 32 && this.playerPos.y < 16.0) || this.playerPos.y < -18.0;
+      // ONLY auto-respawn on genuinely unrecoverable edge drops past the overlook rim
+      const fellOffWorldEdge = (this.playerPos.x >= 59.5 && this.playerPos.y < 6.0) || this.playerPos.y < -15.0;
       if (fellOffWorldEdge) {
         this._triggerRespawn();
         return;
@@ -1341,19 +1339,19 @@
         // Show subtle title banner during the panoramic peak moment
         this.ui.showRevealBanner(rc.timer >= 2.2 && rc.timer <= 6.0);
 
-        const posEdgeA = new THREE.Vector3(69.5, 36.4, -67.8);
-        const posEdgeB = new THREE.Vector3(73.2, 38.0, -60.2);
-        const posEdgeHold = new THREE.Vector3(71.2, 37.2, -63.6);
+        const posEdgeA = new THREE.Vector3(53.5, 18.2, -47.2);
+        const posEdgeB = new THREE.Vector3(56.8, 19.8, -40.2);
+        const posEdgeHold = new THREE.Vector3(55.2, 19.0, -43.5);
 
-        const lookFoothills = new THREE.Vector3(172, 44, -72);
-        const lookMidTrail = new THREE.Vector3(208, 118, -60);
-        const lookSummit = new THREE.Vector3(225, 186, -66);
-        const lookFullScale = new THREE.Vector3(215, 116, -66);
+        const lookFoothills = new THREE.Vector3(170, 26, -70);
+        const lookMidTrail = new THREE.Vector3(220, 105, -82);
+        const lookSummit = new THREE.Vector3(245, 192, -90);
+        const lookFullScale = new THREE.Vector3(235, 112, -88);
 
         // Compute Ada's final return gameplay camera position & look target
         const returnAnchor = this.playerPos.clone().add(new THREE.Vector3(0, 1.18, 0));
-        const returnCamPos = returnAnchor.clone().add(new THREE.Vector3(-7.8, 0.55, 0));
-        const returnLook = returnAnchor.clone().add(new THREE.Vector3(14, 3.2, 0));
+        const returnCamPos = returnAnchor.clone().add(new THREE.Vector3(-7.6, 0.55, 1.2));
+        const returnLook = returnAnchor.clone().add(new THREE.Vector3(14, 3.2, -2.5));
 
         const camPos = new THREE.Vector3();
         const lookPt = new THREE.Vector3();
@@ -1406,8 +1404,8 @@
       // Allow tilting deeply upward (-0.98 rad ~ 56 deg skyward) to admire the entire mountain!
       this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
 
-      // Subtle FOV breath when standing out on Cloudbreak Overlook (58 -> 62 deg)
-      const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 42, 52);
+      // Subtle FOV breath when standing out in Woodland Camp clearing (58 -> 62 deg)
+      const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48);
       const targetFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
         this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 2.6);
@@ -1548,8 +1546,8 @@
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this._updateDust(dt);
 
-      const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 30, 48);
-      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z - 22) / 42, 0, 1);
+      const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44);
+      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 8, this.playerPos.z - 36) / 36, 0, 1);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
 

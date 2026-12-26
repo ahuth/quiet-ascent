@@ -79,10 +79,10 @@
     <div id="map-modal" class="overlay hidden">
       <div class="map-board">
         <div class="map-header">
-          <span class="note-tag">PINEHEAD TRAILHEAD, SECTOR MAP</span>
-          <span class="note-elev">PHASE 1 APPROACH</span>
+          <span class="note-tag">PINEHEAD TRAILHEAD, FOOTHILLS MAP</span>
+          <span class="note-elev">SECTION 1 — BASE TO WOODLAND CAMP</span>
         </div>
-        <h2 class="map-title">Grotto Approach &amp; Beyond</h2>
+        <h2 class="map-title">Foothills Trail &amp; The Mountain Beyond</h2>
         <div class="map-svg-wrap">
           <svg viewBox="0 0 640 340" xmlns="http://www.w3.org/2000/svg" class="trail-map-svg">
             <defs>
@@ -90,78 +90,62 @@
                 <stop offset="0%" stop-color="#f7eedb"/>
                 <stop offset="100%" stop-color="#e8d8b9"/>
               </linearGradient>
-              <linearGradient id="cloudMist" x1="0" y1="0" x2="1" y2="0">
+              <linearGradient id="valleyMist" x1="0" y1="0" x2="1" y2="0">
                 <stop offset="0%" stop-color="#d8cdb6" stop-opacity="0"/>
-                <stop offset="45%" stop-color="#f4efe4" stop-opacity="0.92"/>
-                <stop offset="100%" stop-color="#dce7f0" stop-opacity="0.7"/>
+                <stop offset="40%" stop-color="#eef2ea" stop-opacity="0.72"/>
+                <stop offset="100%" stop-color="#dce7f0" stop-opacity="0.75"/>
               </linearGradient>
             </defs>
 
             <!-- Parchment base -->
             <rect x="0" y="0" width="640" height="340" rx="10" fill="url(#parchmentGrad)"/>
             <!-- Subtle topo contours -->
-            <path d="M25,295 Q110,245 190,275 T360,255" fill="none" stroke="#c8b796" stroke-width="1.3" stroke-dasharray="4 4"/>
+            <path d="M25,295 Q110,255 190,275 T360,255" fill="none" stroke="#c8b796" stroke-width="1.3" stroke-dasharray="4 4"/>
             <path d="M18,220 Q120,185 205,200 T370,175" fill="none" stroke="#c8b796" stroke-width="1.3"/>
             <path d="M35,140 Q150,115 245,130 T390,95" fill="none" stroke="#c8b796" stroke-width="1.3"/>
             <path d="M60,72 Q185,55 310,68" fill="none" stroke="#c8b796" stroke-width="1.3" stroke-dasharray="3 5"/>
 
-            <!-- Grotto Brook -->
-            <path d="M135,318 C142,270 112,240 135,195 C154,158 106,125 96,95" fill="none" stroke="#6aaab8" stroke-width="7" stroke-linecap="round" opacity="0.65"/>
+            <!-- Woodland Creek -->
+            <path d="M55,212 C110,206 168,214 235,198 C275,188 308,184 335,178" fill="none" stroke="#6aaab8" stroke-width="7" stroke-linecap="round" opacity="0.68"/>
+            <text x="206" y="220" fill="#4f7c87" font-size="9.5" font-weight="700" letter-spacing="0.9">WOODLAND CREEK</text>
 
-            <!-- Shaded Grotto Rim Cliffs -->
-            <path d="M355,30 L378,105 L362,190 L386,275 L370,325" fill="none" stroke="#857561" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 6"/>
-            <text x="342" y="295" fill="#7d6d59" font-size="10" font-weight="700" letter-spacing="1.5" transform="rotate(-84 342 295)">EAST GROTTO CLIFFS</text>
+            <!-- Forested East Screening Ridge -->
+            <path d="M278,124 L290,185 L284,252 L292,310" fill="none" stroke="#6f7d61" stroke-width="5" stroke-linecap="round" stroke-dasharray="10 6"/>
+            <text x="266" y="294" fill="#5e6b52" font-size="9.5" font-weight="700" letter-spacing="1.4" transform="rotate(-86 266 294)">PINE SCREENING RIDGE</text>
 
-            <!-- Cloud Chasm + Sketched Mountain Silhouette on the Right -->
-            <rect x="380" y="0" width="260" height="340" fill="url(#cloudMist)"/>
-            <!-- Mountain silhouette -->
-            <path d="M440,320 L488,220 L515,192 L548,118 L572,54 L604,132 L636,245 L640,320 Z" fill="#9ba9b5" opacity="0.45"/>
-            <path d="M548,118 L572,54 L596,114 L578,105 L566,118 L558,108 Z" fill="#ffffff" opacity="0.8"/>
-            <!-- Zig-zag natural ascent route sketched onto the mountain -->
-            <path d="M446,272 L498,255 L482,226 L538,205 L506,174 L568,150 L535,120 L580,96 L568,62" fill="none" stroke="#c95b49" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="round" opacity="0.82"/>
-            <circle cx="572" cy="54" r="4" fill="#c95b49"/>
-            <text x="568" y="38" text-anchor="middle" fill="#525d69" font-size="11" font-weight="700" letter-spacing="1.4">THE SUMMIT (?)</text>
-            <text x="456" y="314" fill="#6f7c88" font-size="10" font-style="italic">Cloud Sea, Uncharted Beyond Cleft</text>
+            <!-- Valley & Mountain Silhouette Beyond Woodland Camp -->
+            <rect x="355" y="0" width="285" height="340" fill="url(#valleyMist)"/>
+            <path d="M415,320 L476,214 L512,184 L548,112 L572,48 L606,128 L638,242 L640,320 Z" fill="#92a3b0" opacity="0.46"/>
+            <path d="M548,112 L572,48 L596,108 L578,99 L566,112 L558,102 Z" fill="#ffffff" opacity="0.82"/>
+            <!-- Future route sketched lightly onto the mountain -->
+            <path d="M342,102 C388,118 424,185 452,218 C482,250 518,225 508,180 C498,142 542,126 562,92 L572,54" fill="none" stroke="#c95b49" stroke-width="1.9" stroke-dasharray="4 5" stroke-linecap="round" opacity="0.65"/>
+            <circle cx="572" cy="48" r="4" fill="#c95b49"/>
+            <text x="568" y="34" text-anchor="middle" fill="#525d69" font-size="11" font-weight="700" letter-spacing="1.4">THE SUMMIT</text>
+            <text x="458" y="314" fill="#5f6f78" font-size="10" font-style="italic">Deeper Woods, Canyon &amp; Alpine Trail Ahead</text>
 
-            <!-- Phase 1 Trail Path (3 escalating tutorial sections -> Overlook) -->
-            <path d="M126,282 C130,248 166,225 170,196 C172,175 110,175 102,146 C96,122 142,118 166,112 C188,106 160,64 214,62 C248,60 264,74 276,92 C286,110 245,135 280,145 C312,154 328,96 368,86 L418,86" fill="none" stroke="#d4624c" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="7 5"/>
+            <!-- Section 1 Trail Path: Base Camp -> Enclosed Woods -> Creek -> Hillside Steps -> Woodland Camp -->
+            <path d="M126,282 C122,252 118,236 128,208 C136,184 122,162 132,138 C142,114 166,92 214,88 C262,84 298,92 342,102" fill="none" stroke="#d4624c" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="7 5"/>
 
             <!-- Base Camp Marker -->
             <g transform="translate(126, 282)">
               <circle r="8" fill="#3a7d6c" stroke="#fff7e8" stroke-width="2.5"/>
               <text x="14" y="4" fill="#2b231c" font-size="12" font-weight="700">Pinehead Base Camp</text>
-              <text x="14" y="18" fill="#6e5e4f" font-size="10">Buildings, Trailhead</text>
+              <text x="14" y="18" fill="#6e5e4f" font-size="10">Foothills Trailhead</text>
             </g>
 
-            <!-- Level 1 Label -->
-            <text x="176" y="218" fill="#4f6d44" font-size="10" font-weight="700" letter-spacing="0.8">1. FOREST GROTTO</text>
-            <text x="176" y="230" fill="#6d6456" font-size="9">Brook, Steps, Waterfall</text>
+            <!-- Enclosed Woods Label -->
+            <text x="148" y="248" fill="#4f6d44" font-size="10" font-weight="700" letter-spacing="0.8">ENCLOSED WOODS</text>
+            <text x="148" y="260" fill="#6d6456" font-size="9">Footpath &amp; Stepping Stones</text>
 
-            <!-- Camp 1 Marker -->
-            <g transform="translate(166, 112)">
-              <circle r="6.5" fill="#e07c45" stroke="#fff7e8" stroke-width="2.2"/>
-              <text x="11" y="4" fill="#2b231c" font-size="10.5" font-weight="700">Camp 1: Mosslight</text>
-            </g>
+            <!-- Hillside Steps Label -->
+            <text x="148" y="144" fill="#7d5c3e" font-size="10" font-weight="700" letter-spacing="0.8">HILLSIDE STEPS</text>
+            <text x="148" y="156" fill="#6d6456" font-size="9">Stone Steps &amp; Fern Gully Log</text>
 
-            <!-- Level 2 Label -->
-            <text x="172" y="44" fill="#7d5c3e" font-size="10" font-weight="700" letter-spacing="0.8">2. HIGH RAVINE</text>
-            <text x="172" y="55" fill="#6d6456" font-size="9">Cedar Arch, Leaps</text>
-
-            <!-- Camp 2 Marker -->
-            <g transform="translate(274, 88)">
-              <circle r="6.5" fill="#e07c45" stroke="#fff7e8" stroke-width="2.2"/>
-              <text x="-8" y="-12" fill="#2b231c" font-size="10.5" font-weight="700">Camp 2: Cedar Crest</text>
-            </g>
-
-            <!-- Level 3 Label -->
-            <text x="242" y="168" fill="#8c4842" font-size="10" font-weight="700" letter-spacing="0.8">3. HIGH CRAGS</text>
-            <text x="242" y="179" fill="#6d6456" font-size="9">Spires, Beams, Cleft</text>
-
-            <!-- Reveal Camp Marker -->
-            <g transform="translate(418, 86)">
+            <!-- Woodland Camp Marker (Section 1 Goal & Reveal) -->
+            <g transform="translate(342, 102)">
               <circle r="7.5" fill="#d94f64" stroke="#fff7e8" stroke-width="2.5"/>
-              <text x="-18" y="24" fill="#2b231c" font-size="11" font-weight="700">Camp 3: Overlook</text>
-              <text x="-18" y="36" fill="#6e5e4f" font-size="9.5">View of the Ascent</text>
+              <text x="-28" y="-15" fill="#2b231c" font-size="11.5" font-weight="700">Woodland Camp</text>
+              <text x="-28" y="-3" fill="#6e5e4f" font-size="9.5">First Ridge — Mountain Reveal</text>
             </g>
 
             <!-- Compass Rose -->
@@ -175,7 +159,7 @@
           </svg>
         </div>
         <p class="map-caption">
-          Follow the coral trail blazes, blossom landmarks, and wooden signposts through the grotto to reach Cloudbreak Overlook.
+          Follow the footpath, wooden signposts, and coral-ribbon cairns through the enclosed foothills to reach Woodland Camp.
         </p>
         <div class="note-footer">
           <button id="map-close-btn" class="secondary-btn">Close Map <span class="btn-hint">(E / A / Esc)</span></button>

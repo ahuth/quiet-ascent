@@ -34,7 +34,7 @@
     w.overlookDensity = 0.0042;
     w.scene.fog.density = w.valleyDensity;
 
-    for (const mat of [w.waterShaderMat, w.waterfallShaderMat]) {
+    for (const mat of [w.waterShaderMat, w.waterfallShaderMat].filter(Boolean)) {
       const u = mat.uniforms;
       u.uDeepColor.value.setHex(0x224565);
       (u.uShallowColor || u.uTopColor).value.setHex(0x649e99);
@@ -130,19 +130,20 @@
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = 0; i < ground.index.count; i += 3) {
       a.fromBufferAttribute(points, ground.index.getX(i));
-      if (Math.abs(a.x) > 19 || a.z < -18 || a.z > 109 || a.y < -0.95) continue;
-      if (Math.abs(a.x) < 3 || (a.z > 84 && Math.abs(a.x) < 6)) continue;
+      if (a.x < -28 || a.x > 56 || a.z < -54 || a.z > 104 || a.y < -0.5) continue;
+      if (Math.hypot(a.x + 10, a.z - 88) < 9.5) continue;
+      if (w.distanceToTrail && w.distanceToTrail(a.x, a.z) < 2.6) continue;
       b.fromBufferAttribute(points, ground.index.getX(i + 1));
       c.fromBufferAttribute(points, ground.index.getX(i + 2));
       const patch = Math.sin(a.x * 0.92 + a.z * 0.36) + Math.cos(a.z * 1.24);
-      if (patch < -0.55 || random() < 0.28) continue;
+      if (patch < -0.55 || random() < 0.34) continue;
       blossom.setHex(random() < 0.55 ? 0xf56146 : 0xffe6a0);
-      for (let j = 0; j < 7; j++) {
+      for (let j = 0; j < 6; j++) {
         const u = Math.sqrt(random()), v = random() * u;
         const x = a.x * (1 - u) + b.x * (u - v) + c.x * v;
         const y = a.y * (1 - u) + b.y * (u - v) + c.y * v;
         const z = a.z * (1 - u) + b.z * (u - v) + c.z * v;
-        if (y < -0.96) continue;
+        if (y < -0.55) continue;
         const height = 0.11 + random() * 0.22 + patch * 0.05;
         const dx = 0.05 * Math.cos(j), dz = 0.05 * Math.sin(j);
         const tip = x + 0.38 * height;
