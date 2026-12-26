@@ -77,13 +77,14 @@ playtest.stepUntil(
   {
     maxTicks: 120,
     minTicks: 1,
-    stopOn: ['landed', 'clambered', 'campsiteReached', 'respawned', 'interactPromptShown', 'modalOpened', 'revealStarted']
+    stopOn: ['airborne', 'landed', 'clambered', 'campsiteReached', 'respawned', 'interactPromptShown', 'modalOpened', 'revealStarted']
   }
 )
 ```
 
 Returns `{ stoppedReason, ticksAdvanced, tickCount, elapsedTime, events, state }`.
-`stopOn` also supports `'stopped'` (grounded with horizontal speed `< 0.05`).
+- `'airborne'` fires only when Ada steps off a ledge *without* jumping (`vy <= 0.5`), so it guards walks without interrupting intentional jumps (which emit `'jumped'`).
+- `stopOn` also supports `'stopped'` (grounded with horizontal speed `< 0.05`).
 
 ### `playtest.stepSequence(segments)`
 Executes an array of `{ input, ticks }` segments back-to-back **without** releasing buttons between segments, then renders once at the end. Ideal for multi-step moves like Slide → Long Jump:
@@ -103,7 +104,9 @@ Returns a compact structured snapshot without advancing time:
 - `camera`: `pos`, `yaw`, `pitch`, `fov`, `forward` (`[fx, fz]`), `right` (`[rx, rz]`)
 - `camp`: `currentId`, `currentName`, `highestId`, `visitedCount`, `totalCamps`
 - `ui`: `modal` (`null | 'note' | 'map' | 'help'`), `modalContent`, `interactPrompt`, `revealCinematic`
-- `nearby`: `interactables`, `campsites`, `platforms` (sorted by distance, each with `pos`, `dist`, `dy`, and `bearingDeg` relative to camera forward where `0°` = straight ahead, `+90°` = right, `-90°` = left)
+- `nearby`: `interactables`, `campsites`, `platforms` (sorted by distance, each with `pos`, `dist`, `dy`, and `bearingDeg` relative to camera forward where `0°` = straight ahead, `+90°` = right, `-90°` = left; platforms also include `size`, `rotationY`, and `edgeDist`, the signed horizontal distance in meters from Ada to the nearest platform rim—negative when standing on it)
+
+> **Camera sign convention:** `bearingDeg` and `lookDeltaX` both use `+ = right`, so `lookDeltaX: bearingDeg * Math.PI / 180` turns the camera directly toward a target. (`camera.yaw` uses Three.js's right-handed `+ = left` convention.)
 
 Pass `{ nearbyRadius: 24 }` to adjust the search radius (default `18`).
 
@@ -118,7 +121,7 @@ console.log(scan.ascii);
 - `radius`: grid half-width in cells (default `8`, max `20`)
 - `step`: meters per cell (default `1.0`)
 - `frame`: `'camera'` (default; top of map = `moveZ: -1`) or `'world'` (top of map = `-Z`)
-- **Legend**: `@` player, `.` level ground, `+` step-up (`+0.45..+2.2m`), `^` high (`>+2.2m`), `-` drop (`-2.5..-0.55m`), `v` cliff (`<-2.5m`), `~` water, `#` wall/obstacle, `' '` void/chasm.
+- **Legend**: `@` player, `.` level ground, `+` step-up (`+0.45..+2.2m`), `^` high (`>+2.2m`), `-` drop (`-2.5..-0.55m`), `v` cliff (`<-2.5m`), `~` water, `=` crouchable overhang (slide/crouch under), `#` solid wall/obstacle, `' '` void/chasm.
 
 ### `playtest.getDiagnostics()`
 Returns detailed internal state for debugging: physics timers (`coyoteTimer`, `jumpBufferTimer`, `crouchGraceTimer`, `slideTimer`, `waterExitLockTimer`, `respawnTimer`), `clamberState`, `revealCinematic`, full lists of all `campsites` and `interactables`, spatial grid counts, and WebGL renderer draw calls/triangles.

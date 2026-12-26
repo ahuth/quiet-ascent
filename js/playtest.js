@@ -8,6 +8,7 @@
   const MAX_TICKS_PER_CALL = 3600; // 60 simulated seconds safety cap
 
   const DEFAULT_STOP_ON = [
+    'airborne',
     'landed',
     'clambered',
     'campsiteReached',
@@ -358,6 +359,8 @@
             surface: plat.surface,
             pos: [r2(plat.position.x), r2(plat.topY), r2(plat.position.z)],
             size: plat.type === 'cylinder' ? [r2(plat.radius * 2), r2(plat.radius * 2)] : [r2(plat.halfW * 2), r2(plat.halfD * 2)],
+            rotationY: r3(plat.rotationY || 0),
+            edgeDist: r2(this._platformEdgeDist(plat, p.x, p.z)),
             dist: r2(dist),
             dy: r2(dy),
             bearingDeg: this._relativeBearingDeg(dx, dz),
@@ -420,11 +423,30 @@
       };
     }
 
-    _isWallAt(x, y, z) {
+    _platformEdgeDist(plat, x, z) {
+      const dx = x - plat.position.x;
+      const dz = z - plat.position.z;
+      if (plat.type === 'cylinder') {
+        return Math.hypot(dx, dz) - plat.radius;
+      }
+      const rot = plat.rotationY || 0;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      const ox = Math.abs(lx) - plat.halfW;
+      const oz = Math.abs(lz) - plat.halfD;
+      if (ox > 0 || oz > 0) {
+        return Math.hypot(Math.max(0, ox), Math.max(0, oz));
+      }
+      return Math.max(ox, oz); // negative inside footprint
+    }
+
+    _isWallAt(x, y, z, maxH = 1.25) {
       const g = this.game;
       const pR = 0.3;
       const pyMin = y + 0.15;
-      const pyMax = y + 1.25;
+      const pyMax = y + maxH;
       const nearbyWalls = g._getNearbyWalls(x, z);
       if (nearbyWalls) {
         for (const w of nearbyWalls) {
@@ -474,15 +496,18 @@
 
           const surfaceY = g._findSurfaceBelow(wx, oy + 3.5, wz);
           const waterY = g.world.getWaterLevel(wx, wz);
-          const blocked = this._isWallAt(wx, oy, wz);
+          const blockedLow = this._isWallAt(wx, oy, wz, 0.68);
+          const overhang = !blockedLow && this._isWallAt(wx, oy, wz, 1.25);
           const dy = surfaceY !== null ? r2(surfaceY - oy) : null;
           const isDeepWater = waterY !== null && (surfaceY === null || waterY - surfaceY > 0.45);
 
           let ch = ' ';
           if (f === 0 && r === 0) {
             ch = '@';
-          } else if (blocked) {
+          } else if (blockedLow) {
             ch = '#';
+          } else if (overhang) {
+            ch = '=';
           } else if (isDeepWater) {
             ch = '~';
           } else if (dy === null) {
@@ -500,7 +525,7 @@
           }
 
           line += ch;
-          rowData.push({ dy, water: isDeepWater, blocked });
+          rowData.push({ dy, water: isDeepWater, blocked: blockedLow, overhang });
         }
         asciiLines.push(line);
         rows.push(rowData);
@@ -514,7 +539,8 @@
         step,
         legend: {
           '@': 'player',
-          '#': 'wall/obstacle',
+          '#': 'solid wall/obstacle',
+          '=': 'crouchable overhang (slide/crouch under)',
           '~': 'water',
           '^': 'high (>+2.2m)',
           '+': 'step-up (+0.45..+2.2m)',
