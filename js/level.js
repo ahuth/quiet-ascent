@@ -55,11 +55,12 @@
       );
 
       this._initMaterials();
-      this._buildBaseCamp();
-      this._buildTrailheadWoodsAndCreek();
-      this._buildMossyWoodsAndSideNook();
-      this._buildHillsideAscent();
-      this._buildWoodlandCamp();
+      this._buildBeat1BaseCamp();
+      this._buildBeat2EnclosedWoodland();
+      this._buildBeat3RockyCreek();
+      this._buildBeat4WoodlandInterior();
+      this._buildBeat5RockyAscent();
+      this._buildBeat6MountainReveal();
       this._flushLevelInstances();
       this._freezeStaticRoots();
     }
@@ -1020,15 +1021,177 @@
       }
     }
 
-    // =========================================================================
-    // 0. PINEHEAD BASE CAMP (Sheltered Foothill Hollow at (-10, 0, 88))
-    // =========================================================================
-    _buildBaseCamp() {
-      const basePos = new THREE.Vector3(-10, 0, 88);
+    // Standalone readable Field Note stand (for optional discoveries off the main trail!)
+    _addStandaloneNote(pos, rotY, noteData) {
+      const stand = new THREE.Group();
+      stand.position.copy(pos);
+      stand.rotation.y = rotY;
 
-      // Ranger Lodge / Cabin at (-18.6, 0, 92.0)
+      const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.6, 8), this.matDarkWood);
+      stump.position.y = 0.3;
+      stump.castShadow = true;
+      stump.receiveShadow = true;
+      stand.add(stump);
+
+      const rest = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.06, 0.62), this.matWood);
+      rest.position.set(0, 0.66, -0.02);
+      rest.rotation.x = 0.42;
+      rest.castShadow = true;
+      stand.add(rest);
+
+      const letterGroup = new THREE.Group();
+      letterGroup.position.set(0, 0.7, 0);
+      letterGroup.rotation.x = 0.42;
+      const paper = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.56), this.matPaper);
+      paper.castShadow = true;
+      letterGroup.add(paper);
+      const waxSeal = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.085, 0.024, 10), this.matCoralCue);
+      waxSeal.position.set(0, 0.024, 0.02);
+      letterGroup.add(waxSeal);
+      stand.add(letterGroup);
+
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.95, 6), this.matDarkWood);
+      post.position.set(0, 0.98, -0.42);
+      post.castShadow = true;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.58), this.matDarkWood);
+      arm.position.set(0, 1.84, -0.16);
+      const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.11, 6), this.matIron);
+      lanternCap.position.set(0, 1.7, 0.06);
+      const lanternGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.22, 6), this.matAmberGlow);
+      lanternGlow.position.set(0, 1.55, 0.06);
+      stand.add(post, arm, lanternCap, lanternGlow);
+
+      this._registerVirtualLight(pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xffcf6e, 1.35, 8.5, 1.4, null);
+      this._addProjectedLanternLight(stand, 0, 1.5, 0.06, 2.2);
+
+      this.scene.add(stand);
+      this.wallColliders.push({
+        type: 'cylinder',
+        cx: pos.x,
+        cz: pos.z,
+        radius: 0.46,
+        minY: pos.y,
+        maxY: pos.y + 2.0,
+      });
+
+      const interactable = {
+        type: 'note',
+        id: noteData.id || `note-extra-${this.interactables.length}`,
+        title: noteData.title,
+        body: noteData.body,
+        signature: noteData.signature || '',
+        position: pos.clone(),
+        mesh: letterGroup,
+        baseY: 0.7,
+        read: false,
+        promptText: 'Read Note',
+        radius: 3.1,
+      };
+      this.interactables.push(interactable);
+
+      for (let s = 0; s < 4; s++) {
+        const mote = new THREE.Mesh(
+          this._sharedMoteGeo,
+          new THREE.MeshBasicMaterial({ color: 0xffe99e, transparent: true, opacity: 0.75 })
+        );
+        this.scene.add(mote);
+        this.noteSparkles.push({ mesh: mote, origin: pos.clone(), offset: s / 4, interactable });
+      }
+    }
+
+    // Natural flat-topped river stepping-stone boulder (low profile, nestled into shallow creek bed — zero columns!)
+    _addRiverBoulder(pos, radius, options = {}) {
+      const resolvedHeight = window.QuietAscent.Placement.computeBedrockDepth(this.world, pos.x, pos.z, pos.y, { minDepth: 1.2 });
+      const group = new THREE.Group();
+      group.position.copy(pos);
+
+      // Irregular faceted river rock body starting cleanly BELOW the 0.14m top cap (zero Z-fighting!)
+      const bodyH = Math.max(0.2, resolvedHeight - 0.14);
+      const rockGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 1.18, bodyH, 9, 2);
+      const rPos = rockGeo.attributes.position;
+      for (let i = 0; i < rPos.count; i++) {
+        const vx = rPos.getX(i);
+        const vy = rPos.getY(i);
+        const vz = rPos.getZ(i);
+        const ang = Math.atan2(vz, vx);
+        const wobble = 1 + Math.sin(ang * 3 + pos.x) * 0.1 + Math.cos(ang * 5 + pos.z) * 0.06;
+        rPos.setXYZ(i, vx * wobble, vy, vz * wobble);
+      }
+      rockGeo.computeVertexNormals();
+      const body = new THREE.Mesh(rockGeo, this.matCarvedStone);
+      body.position.y = -bodyH / 2 - 0.14;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      group.add(body);
+      this.cameraOccluders.push(body);
+
+      // Flat weathered top cap sitting cleanly from y = -0.14 to y = 0.0
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.96, 0.14, 9), this.matWarmStone);
+      top.position.y = -0.07;
+      top.castShadow = true;
+      top.receiveShadow = true;
+      group.add(top);
+      this.cameraOccluders.push(top);
+
+      if (options.blossomAngle !== undefined) {
+        const bx = Math.cos(options.blossomAngle) * (radius * 0.72);
+        const bz = Math.sin(options.blossomAngle) * (radius * 0.72);
+        const bush = this._createBlossomAccent(0.7);
+        bush.position.set(bx, 0, bz);
+        group.add(bush);
+      }
+
+      this.scene.add(group);
+      this._staticRoots.push(group);
+
+      const plat = {
+        type: 'cylinder',
+        mesh: group,
+        position: pos.clone(),
+        radius,
+        topY: pos.y,
+        height: resolvedHeight,
+        surface: 'stone',
+        support: { kind: 'bedrock', bottomY: pos.y - resolvedHeight },
+      };
+      this.platforms.push(plat);
+      return plat;
+    }
+
+    // Weathered trail-retaining timber curb / stone lip marking a natural trail washout edge
+    _addWashoutEdgeMarkers(x, z, yaw) {
+      const y = this.world.getGrottoGroundHeight(x, z);
+      if (y === null) return;
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = yaw;
+      // Low weathered timber beam embedded flush in the dirt at the washout lip
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.24, 0.28), this.matDarkWood);
+      beam.position.y = 0.04;
+      beam.castShadow = true;
+      beam.receiveShadow = true;
+      g.add(beam);
+      // Flanking mossy curb stones
+      for (const sx of [-1.75, 1.75]) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), this.matCliffRock);
+        rock.scale.set(1.2, 0.75, 1.1);
+        rock.position.set(sx, 0.14, 0);
+        rock.castShadow = true;
+        g.add(rock);
+      }
+      this.scene.add(g);
+      this._staticRoots.push(g);
+    }
+
+    // =========================================================================
+    // BEAT 1: BASE CAMP (30-45 sec) — Orientation, Trail Map, First Note, Basic Movement
+    // =========================================================================
+    _buildBeat1BaseCamp() {
+      const basePos = new THREE.Vector3(-8, 0, 88);
+
+      // Ranger Lodge / Cabin at (-16.6, 0, 92.0)
       const cabin = new THREE.Group();
-      cabin.position.set(-18.6, 0, 92.0);
+      cabin.position.set(-16.6, 0, 92.0);
       cabin.rotation.y = 0.48;
 
       const found = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.6, 4.4), this.matCliffRock);
@@ -1127,7 +1290,7 @@
 
       this.wallColliders.push({
         type: 'box',
-        cx: -18.6,
+        cx: -16.6,
         cz: 92.0,
         halfW: 2.9,
         halfD: 2.4,
@@ -1136,9 +1299,9 @@
         maxY: 6.5,
       });
 
-      // Gear Shed at (-1.6, 0, 91.2)
+      // Gear Shed at (0.4, 0, 91.2)
       const shed = new THREE.Group();
-      shed.position.set(-1.6, 0, 91.2);
+      shed.position.set(0.4, 0, 91.2);
       shed.rotation.y = -0.52;
 
       const shedBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.2, 3.0), this.matWood);
@@ -1182,7 +1345,7 @@
       this._staticRoots.push(shed);
       this.wallColliders.push({
         type: 'box',
-        cx: -1.6,
+        cx: 0.4,
         cz: 91.2,
         halfW: 2.15,
         halfD: 1.75,
@@ -1191,8 +1354,8 @@
         maxY: 4.0,
       });
 
-      // Interactive Trail Map Kiosk at (-13.8, 0, 82.0)
-      const mapPos = new THREE.Vector3(-13.8, 0, 82.0);
+      // Interactive Trail Map Kiosk at (-11.8, 0, 82.0)
+      const mapPos = new THREE.Vector3(-11.8, 0, 82.0);
       const kiosk = new THREE.Group();
       kiosk.position.copy(mapPos);
       kiosk.rotation.y = 0.38;
@@ -1272,9 +1435,9 @@
         radius: 3.2,
       });
 
-      // Timber Trailhead Archway at (-10, 0, 75.5) framing the quiet woodland trail ahead
+      // Timber Trailhead Archway at (-8, 0, 75.5) framing the winding woodland trail ahead
       const archGroup = new THREE.Group();
-      archGroup.position.set(-10, 0, 75.5);
+      archGroup.position.set(-8, 0, 75.5);
       for (const sx of [-2.7, 2.7]) {
         const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 4.3, 7), this.matDarkWood);
         pillar.position.set(sx, 2.15, 0);
@@ -1282,7 +1445,7 @@
         archGroup.add(pillar);
         this.wallColliders.push({
           type: 'cylinder',
-          cx: -10 + sx,
+          cx: -8 + sx,
           cz: 75.5,
           radius: 0.32,
           minY: -1,
@@ -1297,18 +1460,18 @@
       const archLantern = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.32, 6), this.matAmberGlow);
       archLantern.position.set(2.3, 3.25, 0);
       archGroup.add(archLantern);
-      this._registerVirtualLight(new THREE.Vector3(-7.7, 3.2, 75.5), 0xffcb78, 0.95, 10, 1.5, null);
+      this._registerVirtualLight(new THREE.Vector3(-5.7, 3.2, 75.5), 0xffcb78, 0.95, 10, 1.5, null);
 
       this.scene.add(archGroup);
       this._staticRoots.push(archGroup);
-      this._addPennantLine(new THREE.Vector3(-12.6, 1.2, 75.5), new THREE.Vector3(-7.4, 1.2, 75.5), 2.7);
+      this._addPennantLine(new THREE.Vector3(-10.6, 1.2, 75.5), new THREE.Vector3(-5.4, 1.2, 75.5), 2.7);
 
       // Wildflowers framing Base Camp
       const flowerSpots = [
-        [-14.8, 79.2, 0xef6c84],
-        [-5.1, 78.8, 0xf28c5c],
-        [-4.2, 87.5, 0xef6c84],
-        [-16.0, 86.0, 0xf2b84b],
+        [-12.8, 79.2, 0xef6c84],
+        [-3.1, 78.8, 0xf28c5c],
+        [-2.2, 87.5, 0xef6c84],
+        [-14.0, 86.0, 0xf2b84b],
       ];
       for (const [fx, fz, col] of flowerSpots) {
         const fl = this.world.createFlowerCluster(col, 1.15);
@@ -1325,201 +1488,196 @@
         tentOffset: null,
         fireOffset: new THREE.Vector3(2.8, 0, -2.2),
         noteOffset: new THREE.Vector3(3.6, 0, -6.0),
-        spawnPos: new THREE.Vector3(-10, 0.08, 92.0),
+        spawnPos: new THREE.Vector3(-8, 0.08, 92.0),
         triggerRadius: 9.0,
         note: {
           title: 'Trailhead Register',
           body:
-            'The foothills trail to Woodland Camp is freshly cleared and well marked—follow the dirt path, wooden signposts, and coral-ribbon cairns through the woods.\n\nYou will not catch sight of the mountain down here in the trees. Take your time, enjoy the walk, and wait for the clearing at the top of the first ridge.',
+            'The foothills trail to Woodland Camp winds through the trees, across the rocky creek, and up the northern switchbacks. Follow the dirt footpath, wooden signposts, and coral-ribbon cairns.\n\nYou will not catch sight of the mountain down here in the woods. Take your time, enjoy the walk, and wait for the clearing at the top of the ridge.',
           signature: '- Pinehead Warden',
         },
       });
     }
 
     // =========================================================================
-    // 1 & 2. ENCLOSED WOODLAND WALK -> WOODLAND CREEK CROSSING (Jump Tutorial)
+    // BEAT 2: ENCLOSED WOODLAND (45-60 sec) — Winding trail up & down hills, camera control, 1 low-risk washout jump
     // =========================================================================
-    _buildTrailheadWoodsAndCreek() {
-      // Quiet sunlit footpath through the woods (z = 75 -> 46): just walking, birds, cairn & signpost!
-      this._placeCairnAtTerrain(-13.6, 62.0, true);
-      this._placeSignpostAtTerrain(-7.6, 54.5, new THREE.Vector3(-8.6, 0.35, 44.5));
+    _buildBeat2EnclosedWoodland() {
+      // Trail signs & cairns guiding Ada around the wooded knoll (West -> Up -> East -> Down!)
+      this._placeCairnAtTerrain(-11.8, 70.5, true);
+      this._placeSignpostAtTerrain(-21.8, 56.0, new THREE.Vector3(-18.0, 3.25, 48.5));
+      this._placeCairnAtTerrain(-16.0, 46.5, true);
+      this._placeSignpostAtTerrain(-7.0, 45.2, new THREE.Vector3(3.2, 1.8, 36.4));
+
+      // Natural washout #1: a single missing trail section at (3.2, 36.4) with low-risk 1.2m drop below!
+      this._addWashoutEdgeMarkers(1.2, 38.4, -0.78);
+      this._addWashoutEdgeMarkers(5.4, 34.2, -0.78);
+
+      // Trail continues downhill around a bend right to the edge of Rocky Creek
+      this._placeSignpostAtTerrain(10.5, 25.0, new THREE.Vector3(4.0, 0.25, 17.5));
 
       const woodsFlowers = [
-        [-14.2, 68.5, 0xf2b84b],
-        [-6.5, 64.0, 0xef6c84],
-        [-14.5, 51.0, 0xf28c5c],
+        [-17.2, 62.5, 0xf2b84b],
+        [-20.5, 51.0, 0xef6c84],
+        [-4.5, 42.8, 0xf28c5c],
+        [7.2, 29.0, 0xf2b84b],
       ];
       for (const [fx, fz, col] of woodsFlowers) {
         const fy = this.world.getGrottoGroundHeight(fx, fz);
         if (fy !== null) {
           const fl = this.world.createFlowerCluster(col, 1.05);
-          fl.position.set(fx, fy, fz);
+          fl.position.set(fx, fy - 0.04, fz);
           this.scene.add(fl);
         }
-      }
-
-      // South Creek Bank Timber Landing (gentle entry to the stepping stones)
-      const southLanding = this._addBoxPlatform(new THREE.Vector3(-8.6, 0.35, 44.5), 4.0, 0.45, 4.4, 0.14, 'wood');
-      this._addTimberSupports(southLanding, { dropHeight: 'auto' });
-
-      // 3 wide, forgiving creek crossings (2 mossy stones + 1 cut cedar stump) — gentle first jumps!
-      const stone1 = this._addGrassPlatform(new THREE.Vector3(-7.4, 0.48, 39.2), 2.1, 'auto', { blossomAngle: 0.7 });
-      this._placeSignpostOn(southLanding, { u: 0.76, v: -0.78 }, stone1);
-
-      this._addCedarStump(new THREE.Vector3(-5.0, 0.72, 34.4), 2.15, 'auto');
-      this.world.spawnBird(new THREE.Vector3(-5.8, 0.74, 35.0));
-
-      this._addGrassPlatform(new THREE.Vector3(-7.6, 0.96, 29.6), 2.1, 'auto', { blossomAngle: 2.4 });
-
-      // North Creek Bank Timber Landing leading smoothly back onto the dirt woodland trail
-      const northLanding = this._addBoxPlatform(new THREE.Vector3(-9.0, 0.88, 24.4), 4.0, 0.45, 4.4, -0.14, 'wood');
-      this._addTimberSupports(northLanding, { dropHeight: 'auto' });
-      this._placeCairnOn(northLanding, { u: -0.76, v: 0.7 }, false);
-    }
-
-    // =========================================================================
-    // 3. QUIET MOSSY WOODS & OPTIONAL SIDE CURIOSITY NOOK ("Space to Breathe")
-    // =========================================================================
-    _buildMossyWoodsAndSideNook() {
-      // Gentle uphill dirt footpath through sunlit broadleaf trees (z = 22 -> -3)
-      this._placeSignpostAtTerrain(-7.6, 13.5, new THREE.Vector3(-8.2, 3.8, -2.5));
-      this._placeCairnAtTerrain(-13.4, 3.5, true);
-
-      // Optional off-trail curiosity nook to the West at (-17.5, z = 10): mossy clearing with bench & wildflowers
-      const nookY = this.world.getGrottoGroundHeight(-17.5, 10.0);
-      if (nookY !== null) {
-        this._addBench(new THREE.Vector3(-17.5, nookY, 10.0), 0.35);
-        this._placeCairnAtTerrain(-16.0, 12.2, true);
-        const fl = this.world.createFlowerCluster(0xef6c84, 1.2);
-        fl.position.set(-18.8, nookY, 11.4);
-        this.scene.add(fl);
       }
     }
 
     // =========================================================================
-    // 4. HILLSIDE STONE STEPS, FERN GULLY LOG CROSSING & TIMBER TRAIL STAIRS
+    // BEAT 3: ROCKY CREEK (45-60 sec) — Trail goes through shallow creek via low natural river boulders & fallen log!
     // =========================================================================
-    _buildHillsideAscent() {
-      // Built carved-stone trail steps climbing the mossy hillside bank (each step dy = +1.0m, super reversible!)
-      const step1 = this._addBoxPlatform(new THREE.Vector3(-7.8, 4.5, -5.8), 3.6, 'auto', 3.0, 0.06, 'stone');
-      const step2 = this._addBoxPlatform(new THREE.Vector3(-7.5, 5.5, -10.2), 3.6, 'auto', 3.0, 0.04, 'stone');
-      const step3 = this._addBoxPlatform(new THREE.Vector3(-7.2, 6.5, -14.6), 3.6, 'auto', 3.0, -0.04, 'stone');
-      const step4 = this._addBoxPlatform(new THREE.Vector3(-6.8, 7.5, -19.0), 3.6, 'auto', 3.0, -0.06, 'stone');
-      this._placeSignpostAtTerrain(-11.2, -3.5, step1);
+    _buildBeat3RockyCreek() {
+      // Signpost on the dry south bank pointing across the low river stepping stones
+      this._placeSignpostAtTerrain(7.8, 20.5, new THREE.Vector3(0.5, 0.3, 13.0));
 
-      // Mid-hill Woodland Terrace (spacious breather clearing before the fern gully)
-      const midTerrace = this._addGrassPlatform(new THREE.Vector3(-6.5, 8.2, -24.0), 4.6, 'auto', {
-        blossomAngle: 2.3,
-        blossomScale: 1.0,
-      });
-      this._placeCairnOn(midTerrace, { angle: 2.6, rFrac: 0.65 }, true);
+      // Low, flat natural river boulders nestled just above the sparkling water (y = 0.25 .. 0.75)
+      this._addRiverBoulder(new THREE.Vector3(0.6, 0.3, 13.2), 2.1, { blossomAngle: 0.7 });
+      this._addRiverBoulder(new THREE.Vector3(-4.2, 0.55, 8.2), 2.0, { blossomAngle: 2.4 });
+      this._addRiverBoulder(new THREE.Vector3(-7.6, 0.45, 2.6), 2.0);
 
-      // Hewn Fallen-Log Crossing spanning the shallow mossy fern gully (z = -27.5 -> -35.5)
-      const logBridge = this._addLogCrossing(new THREE.Vector3(-4.6, 8.75, -31.5), 2.8, 8.8, -0.24);
-      this._placeSignpostOn(midTerrace, { angle: -0.7, rFrac: 0.72 }, logBridge);
+      // Natural Mid-Creek Mossy Gravel Bar (carved into the terrain itself at (-9, -3, 0.45)!)
+      this._placeCairnAtTerrain(-10.4, -2.5, true);
+      this._placeSignpostAtTerrain(-7.6, -4.6, new THREE.Vector3(-6.8, 0.75, -12.5));
 
-      // Upper Foothill Terrace leading into the Whispering Pine Switchback (Eastward turn!)
-      const t1 = this._addGrassPlatform(new THREE.Vector3(-1.4, 9.6, -38.4), 3.4, 'auto', { blossomAngle: 2.1 });
-      this._placeSignpostOn(t1, { angle: -2.2, rFrac: 0.72 }, new THREE.Vector3(11.5, 10.6, -47.0));
+      // Weathered Fallen Cedar Log crossing anchored cleanly on mossy river-rock piers in the creek bed
+      const creekLog = this._addLogCrossing(new THREE.Vector3(-6.8, 0.65, -11.5), 2.1, 8.6, 0.16);
+      this._addTimberSupports(creekLog, { dropHeight: 'auto' });
 
-      // Turn 3: Whispering Pine Switchback (Eastward dirt trail to the base of the East Screening Ridge, then NW!)
-      this._placeCairnAtTerrain(6.0, -40.5, true);
-      this._placeSignpostAtTerrain(12.2, -47.2, new THREE.Vector3(2.0, 11.4, -56.5));
+      // Final wider-gap river stepping stones leading smoothly back onto the mossy north bank trail!
+      this._addRiverBoulder(new THREE.Vector3(-7.8, 0.95, -19.2), 2.0, { blossomAngle: -0.6 });
+      this._addRiverBoulder(new THREE.Vector3(-9.6, 1.15, -24.4), 2.05, { blossomAngle: 2.2 });
+      this._placeCairnAtTerrain(-14.5, -31.5, false);
+    }
 
-      const switchFlowers = [
-        [8.5, -45.5, 0xf2b84b],
-        [4.5, -44.0, 0xef6c84],
-      ];
-      for (const [fx, fz, col] of switchFlowers) {
-        const fy = this.world.getGrottoGroundHeight(fx, fz);
-        if (fy !== null) {
-          const fl = this.world.createFlowerCluster(col, 1.05);
-          fl.position.set(fx, fy, fz);
-          this.scene.add(fl);
-        }
-      }
+    // =========================================================================
+    // BEAT 4: WOODLAND INTERIOR (45-60 sec) — Relaxed twists & turns, up & down hills, footbridge & optional discovery
+    // =========================================================================
+    _buildBeat4WoodlandInterior() {
+      // Twisting woodland trail: West over ridge -> dip East -> wide East bend -> Timber Footbridge -> Mossy Dell!
+      this._placeSignpostAtTerrain(-16.5, -36.5, new THREE.Vector3(-14.0, 4.1, -44.0));
+      this._placeCairnAtTerrain(-12.2, -45.5, true);
+      this._placeSignpostAtTerrain(13.5, -58.5, new THREE.Vector3(4.5, 5.25, -66.8));
 
-      // Turn 4: Timber Footbridge spanning the rocky ravine dip -> Mossy Dell!
-      const footbridge = this._addBoxPlatform(new THREE.Vector3(2.0, 11.25, -56.5), 3.2, 0.45, 11.2, 0.78, 'wood');
+      // Sturdy Timber Footbridge spanning the shallow mossy fern hollow (flush with the trail on both ends!)
+      const footbridge = this._addBoxPlatform(new THREE.Vector3(4.5, 5.3, -66.8), 3.4, 0.45, 11.4, 0.85, 'wood');
       this._addTimberSupports(footbridge, { dropHeight: 'auto' });
 
-      this._placeCairnAtTerrain(-6.5, -63.5, false);
-      this._placeSignpostAtTerrain(-10.8, -68.0, new THREE.Vector3(-13.8, 13.1, -75.0));
+      // Mossy Dell & Pine Corridor leading toward the Rocky Ascent
+      this._placeCairnAtTerrain(-10.5, -74.0, false);
+      this._placeSignpostAtTerrain(-14.2, -78.2, new THREE.Vector3(-17.5, 7.35, -83.0));
+      this._placeSignpostAtTerrain(-13.2, -90.0, new THREE.Vector3(-3.0, 9.25, -96.0));
 
-      // Second optional off-trail curiosity nook in Mossy Dell at (-19.5, -64.5)
-      const dellNookY = this.world.getGrottoGroundHeight(-19.5, -64.5);
-      if (dellNookY !== null) {
-        this._addBench(new THREE.Vector3(-19.5, dellNookY, -64.5), 0.55);
-        this._placeCairnAtTerrain(-17.8, -62.5, true);
-        const fl = this.world.createFlowerCluster(0xf28c5c, 1.15);
-        fl.position.set(-20.4, dellNookY, -63.2);
-        this.scene.add(fl);
+      const interiorFlowers = [
+        [-15.0, -40.5, 0xf2b84b],
+        [9.5, -55.0, 0xef6c84],
+        [-8.5, -75.0, 0xf28c5c],
+        [-15.5, -86.0, 0xf2b84b],
+      ];
+      for (const [fx, fz, col] of interiorFlowers) {
+        const fy = this.world.getGrottoGroundHeight(fx, fz);
+        if (fy !== null) {
+          const fl = this.world.createFlowerCluster(col, 1.1);
+          fl.position.set(fx, fy - 0.04, fz);
+          this.scene.add(fl);
+        }
       }
 
-      // Turn 5: West Rim Terraces & Carved Stone Steps climbing North to the High Pine Glade (dy = +1.0m each)
-      const wr1 = this._addGrassPlatform(new THREE.Vector3(-13.8, 13.2, -75.0), 3.0, 'auto', { blossomAngle: 2.5 });
-      const wr2 = this._addBoxPlatform(new THREE.Vector3(-13.2, 14.2, -80.2), 3.4, 'auto', 2.9, 0.12, 'stone');
-      const wr3 = this._addGrassPlatform(new THREE.Vector3(-12.2, 15.2, -85.4), 3.0, 'auto', { blossomAngle: -0.6 });
-      const wr4 = this._addBoxPlatform(new THREE.Vector3(-11.4, 16.2, -90.4), 3.4, 'auto', 2.9, 0.14, 'stone');
-      const wr5 = this._addGrassPlatform(new THREE.Vector3(-10.8, 17.2, -95.2), 3.1, 'auto', { blossomAngle: 2.2 });
-
-      // High Pine Glade (-10, 17.8, -101): peaceful breather clearing before the final ridge shoulder!
-      const gladeY = this.world.getGrottoGroundHeight(-10.0, -101.0);
-      if (gladeY !== null) {
-        const gladeTree = this.world.createBroadleafTree(0.92, true);
-        gladeTree.position.set(-14.6, gladeY, -102.5);
-        this.scene.add(gladeTree);
+      // SMALL OPTIONAL DISCOVERY: Old Surveyor's Clearing off the Mossy Dell at (-25.5, -77.5)
+      const discY = this.world.getGrottoGroundHeight(-25.5, -77.5);
+      if (discY !== null) {
+        const discBlossom = this.world.createBroadleafTree(0.88, true);
+        discBlossom.position.set(-28.2, discY - 0.15, -79.2);
+        this.scene.add(discBlossom);
         this.wallColliders.push({
           type: 'cylinder',
-          cx: -14.6,
-          cz: -102.5,
-          radius: 0.52,
-          minY: gladeY,
-          maxY: gladeY + 4.2,
+          cx: -28.2,
+          cz: -79.2,
+          radius: 0.5,
+          minY: discY - 0.5,
+          maxY: discY + 4.0,
         });
-        this._placeCairnAtTerrain(-6.2, -99.5, true);
-        this._placeSignpostAtTerrain(-6.8, -104.5, new THREE.Vector3(5.0, 19.6, -115.5));
-        const fl = this.world.createFlowerCluster(0xef6c84, 1.15);
-        fl.position.set(-12.5, gladeY, -104.0);
-        this.scene.add(fl);
+
+        this._addBench(new THREE.Vector3(-25.8, discY, -75.6), 0.72);
+        this._placeCairnAtTerrain(-23.2, -75.2, true);
+        this._addStandaloneNote(new THREE.Vector3(-25.2, discY, -79.4), 0.35, {
+          id: 'note-discovery-surveyor',
+          title: 'Surveyor’s Margin Note',
+          body:
+            'Built this quiet bench off the main trail while charting the lower foothills. Most hikers push straight up the rocky switchbacks ahead, but if you pause here in the dell you can hear the creek echoing up through the pines.\n\nWatch your footing on the upper ridge—several sections of the old trail and boardwalk have washed out, though every drop lands safely on the slope below.',
+          signature: '- M. Vance, Foothills Survey',
+        });
+
+        const fl1 = this.world.createFlowerCluster(0xef6c84, 1.2);
+        fl1.position.set(-26.8, discY - 0.04, -76.8);
+        const fl2 = this.world.createFlowerCluster(0xf2b84b, 1.15);
+        fl2.position.set(-23.6, discY - 0.04, -78.8);
+        this.scene.add(fl1, fl2);
       }
-
-      // Turn 6: Ridge Shoulder dirt path -> Stone threshold step & Stepped Timber Walkways climbing East into Woodland Camp!
-      const walkStep = this._addBoxPlatform(new THREE.Vector3(12.6, 20.1, -118.0), 3.4, 'auto', 3.4, 0, 'stone');
-      this._placeSignpostAtTerrain(9.6, -114.8, walkStep);
-
-      const walk1 = this._addBoxPlatform(new THREE.Vector3(18.0, 21.1, -118.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
-      this._addTimberSupports(walk1, { dropHeight: 'auto' });
-
-      const walk2 = this._addBoxPlatform(new THREE.Vector3(25.2, 22.0, -118.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
-      this._addTimberSupports(walk2, { dropHeight: 'auto' });
-
-      const walk3 = this._addBoxPlatform(new THREE.Vector3(32.4, 22.8, -118.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
-      this._addTimberSupports(walk3, { dropHeight: 'auto' });
-
-      return [step2, step3, step4, wr1, wr2, wr3, wr4, wr5];
     }
 
     // =========================================================================
-    // 5. WOODLAND CAMP (First Woodland Campsite + Mountain Reveal!)
+    // BEAT 5: ROCKY ASCENT (60-90 sec) — Craggy switchback trail with natural washouts, broken boardwalk & rocky cleft!
     // =========================================================================
-    _buildWoodlandCamp() {
-      const y = 23.4;
-      const campCenter = new THREE.Vector3(45.5, y, -118.0);
+    _buildBeat5RockyAscent() {
+      // Switchback 1: Eastward rocky climb -> Rocky Washout #1 at (8.4, -104.8) (~3.4m jump, shallow 1.9m mossy dip!)
+      this._placeSignpostAtTerrain(-1.2, -97.5, new THREE.Vector3(8.4, 11.4, -104.8));
+      this._addWashoutEdgeMarkers(6.6, -102.8, -0.76);
+      this._addWashoutEdgeMarkers(10.2, -106.8, -0.76);
 
-      // Stone overlook terrace right at the Eastern rim of the ridge clearing (y + 0.1)
-      this._addBoxPlatform(new THREE.Vector3(55.8, y + 0.1, -118.0), 4.0, 'auto', 9.0, 0, 'stone');
+      // Switchback 1 Turn West at (11.0, -114.5)
+      this._placeCairnAtTerrain(12.8, -113.8, true);
+      this._placeSignpostAtTerrain(9.5, -116.2, new THREE.Vector3(-1.6, 14.4, -119.6));
+
+      // Switchback 2: Natural Cliff-Ledge Rock Notch at (-1.6, -119.6) (~3.5m jump between flush stone trail slabs!)
+      this._addWashoutEdgeMarkers(0.6, -118.5, 1.12);
+      this._addWashoutEdgeMarkers(-4.0, -120.7, 1.12);
+
+      // Mid-Ascent Breather Bench at (-15.5, -127.5) — walkable rocky terrace turning North-East!
+      this._placeCairnAtTerrain(-17.8, -126.8, true);
+      this._placeSignpostAtTerrain(-16.2, -133.5, new THREE.Vector3(-3.0, 19.0, -145.0));
+
+      // Switchback 3: Broken Hillside Timber Boardwalk spanning the (-3.0, -145.0) gully (~3.6m jump from plank to plank!)
+      const bwSouth = this._addBoxPlatform(new THREE.Vector3(-7.6, 18.75, -142.4), 3.0, 0.45, 5.8, -1.04, 'wood');
+      this._addTimberSupports(bwSouth, { dropHeight: 'auto' });
+
+      const bwNorth = this._addBoxPlatform(new THREE.Vector3(1.4, 19.7, -147.4), 3.0, 0.45, 5.8, -1.04, 'wood');
+      this._addTimberSupports(bwNorth, { dropHeight: 'auto' });
+
+      // Final Rocky Cleft Jump at (14.2, -151.5) (~3.8m leap onto the pine-framed ridge crest!)
+      this._addWashoutEdgeMarkers(11.6, -151.2, 1.44);
+      this._addWashoutEdgeMarkers(16.8, -151.8, 1.44);
+      this._placeCairnAtTerrain(21.5, -150.2, false);
+    }
+
+    // =========================================================================
+    // BEAT 6: MOUNTAIN REVEAL (20-30 sec) — Emerge into Woodland Camp & Expansive View
+    // =========================================================================
+    _buildBeat6MountainReveal() {
+      const y = 22.0;
+      const campCenter = new THREE.Vector3(45.5, y, -152.0);
+
+      // Stone overlook terrace right at the Eastern cliff rim (x = 55.6, sheer drop past x = 58.2!)
+      this._addBoxPlatform(new THREE.Vector3(55.4, y + 0.1, -152.0), 4.2, 'auto', 9.4, 0, 'stone');
 
       // Rustic Wooden Lookout Railing & Bench facing East-Northeast toward the revealed Mountain!
       const railGroup = new THREE.Group();
-      railGroup.position.set(57.4, y + 0.1, -118.0);
-      for (const rz of [-3.4, -1.15, 1.15, 3.4]) {
+      railGroup.position.set(57.2, y + 0.1, -152.0);
+      for (const rz of [-3.6, -1.2, 1.2, 3.6]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 1.15, 6), this.matDarkWood);
         post.position.set(0, 0.57, rz);
         post.castShadow = true;
         railGroup.add(post);
       }
-      const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 7.2), this.matWood);
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 7.6), this.matWood);
       topRail.position.set(0, 1.08, 0);
       topRail.castShadow = true;
       const midRail = topRail.clone();
@@ -1530,46 +1688,61 @@
 
       this.wallColliders.push({
         type: 'box',
-        cx: 57.4,
-        cz: -118.0,
+        cx: 57.2,
+        cz: -152.0,
         halfW: 0.16,
-        halfD: 3.65,
+        halfD: 3.85,
         rotY: 0,
         minY: y,
         maxY: y + 1.4,
       });
 
-      this._addBench(new THREE.Vector3(55.4, y + 0.1, -118.0), 0);
+      // Natural rocky outcrop boulders flanking BOTH ends of the lookout railing (seals the rim organically!)
+      for (const sz of [-5.8, 5.8]) {
+        const outcrop = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 0), this.matCliffRock);
+        outcrop.scale.set(1.2, 1.1, 1.25);
+        outcrop.position.set(56.4, y + 1.4, -152.0 + sz);
+        outcrop.castShadow = true;
+        outcrop.receiveShadow = true;
+        this.scene.add(outcrop);
+        this.cameraOccluders.push(outcrop);
+        this.wallColliders.push({
+          type: 'cylinder',
+          cx: 56.4,
+          cz: -152.0 + sz,
+          radius: 2.7,
+          minY: y - 1.0,
+          maxY: y + 4.5,
+        });
+      }
 
-      // Blossom tree & pennant string welcoming Ada to the first woodland camp
+      this._addBench(new THREE.Vector3(55.0, y + 0.1, -152.0), 0);
+
       const blossomTree = this.world.createBroadleafTree(0.95, true);
-      blossomTree.position.set(38.0, y, -123.5);
+      blossomTree.position.set(38.0, y - 0.1, -157.5);
       this.scene.add(blossomTree);
       this.wallColliders.push({
         type: 'cylinder',
         cx: 38.0,
-        cz: -123.5,
+        cz: -157.5,
         radius: 0.55,
-        minY: y,
+        minY: y - 0.5,
         maxY: y + 4.4,
       });
 
-      this._addPennantLine(new THREE.Vector3(38.5, y, -112.0), new THREE.Vector3(49.5, y, -112.0), 3.0);
+      this._addPennantLine(new THREE.Vector3(38.5, y, -146.0), new THREE.Vector3(49.5, y, -146.0), 3.0);
 
-      this._placeCairnAtTerrain(51.5, -123.2, true);
+      this._placeCairnAtTerrain(51.2, -157.2, true);
+      this._placeSignpostAtTerrain(50.8, -145.5, new THREE.Vector3(64, y, -140));
 
-      // Signpost pointing onward along the trail spur toward Section 2 (Woodland 1)
-      this._placeSignpostAtTerrain(51.0, -111.2, new THREE.Vector3(64, y, -106));
-
-      // Wildflowers dotting the clearing rim
       const campFlowers = [
-        [40.5, -113.5, 0xef6c84],
-        [52.2, -114.2, 0xf2b84b],
-        [49.0, -123.5, 0xf28c5c],
+        [40.5, -147.5, 0xef6c84],
+        [52.0, -148.2, 0xf2b84b],
+        [49.0, -157.5, 0xf28c5c],
       ];
       for (const [fx, fz, col] of campFlowers) {
         const fl = this.world.createFlowerCluster(col, 1.1);
-        fl.position.set(fx, y, fz);
+        fl.position.set(fx, y - 0.04, fz);
         this.scene.add(fl);
       }
 
@@ -1583,7 +1756,7 @@
         tentMat: this.matTentWarm,
         fireOffset: new THREE.Vector3(-0.5, 0, -1.0),
         noteOffset: new THREE.Vector3(3.4, 0, -3.2),
-        spawnPos: new THREE.Vector3(39.0, y + 0.08, -118.0),
+        spawnPos: new THREE.Vector3(39.0, y + 0.08, -152.0),
         triggerRadius: 11.5,
         note: {
           title: 'First Sight of the Peak',

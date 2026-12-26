@@ -137,24 +137,33 @@
 
   // Typed asset habitat & grounding rules enforced at build/load time.
   const ASSET_RULES = {
-    broadleafTree: { grounded: true, minAboveWater: 0.2, maxSlope: 0.65, minSpacing: 3.0 },
-    bush: { grounded: true, minAboveWater: 0.1, maxSlope: 0.85, minSpacing: 1.1 },
-    boulder: { grounded: true, minAboveWater: -1.6, maxSlope: 1.25, minSpacing: 1.3 },
-    reed: { grounded: true, minAboveWater: -0.65, maxAboveWater: 0.9, maxSlope: 0.95 },
+    broadleafTree: { grounded: true, minAboveWater: 0.2, maxSlope: 0.48, minSpacing: 3.0 },
+    bush: { grounded: true, minAboveWater: 0.1, maxSlope: 0.5, minSpacing: 1.1 },
+    boulder: { grounded: true, minAboveWater: -1.6, maxSlope: 0.42, minSpacing: 1.3 },
+    reed: { grounded: true, minAboveWater: -0.65, maxAboveWater: 0.9, maxSlope: 0.75 },
     signpost: { grounded: true, minAboveWater: 0.05 },
     cairn: { grounded: true, minAboveWater: 0.05 },
   };
 
-  function estimateTerrainSlope(world, x, z, step = 0.6) {
+  function estimateTerrainSlope(world, x, z, step = 1.2) {
     if (!world || !world.getGrottoGroundHeight) return 0;
-    const hL = world.getGrottoGroundHeight(x - step, z);
-    const hR = world.getGrottoGroundHeight(x + step, z);
-    const hD = world.getGrottoGroundHeight(x, z - step);
-    const hU = world.getGrottoGroundHeight(x, z + step);
-    if (hL === null || hR === null || hD === null || hU === null) return Infinity;
-    const gx = (hR - hL) / (2 * step);
-    const gz = (hU - hD) / (2 * step);
-    return Math.hypot(gx, gz);
+    const hC = world.getGrottoGroundHeight(x, z);
+    if (hC === null) return Infinity;
+    const offsets = [
+      [step, 0], [-step, 0], [0, step], [0, -step],
+      [step * 0.7, step * 0.7], [-step * 0.7, step * 0.7],
+      [step * 0.7, -step * 0.7], [-step * 0.7, -step * 0.7],
+    ];
+    let maxSlope = 0;
+    for (let i = 0; i < offsets.length; i++) {
+      const [ox, oz] = offsets[i];
+      const hN = world.getGrottoGroundHeight(x + ox, z + oz);
+      if (hN === null) return Infinity;
+      const dist = Math.hypot(ox, oz);
+      const s = Math.abs(hN - hC) / dist;
+      if (s > maxSlope) maxSlope = s;
+    }
+    return maxSlope;
   }
 
   // Validates whether (x, z) satisfies the habitat constraints for assetType.

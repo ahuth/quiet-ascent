@@ -130,9 +130,9 @@
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = 0; i < ground.index.count; i += 3) {
       a.fromBufferAttribute(points, ground.index.getX(i));
-      if (a.x < -28 || a.x > 56 || a.z < -129 || a.z > 104 || a.y < -0.5) continue;
-      if (Math.hypot(a.x + 10, a.z - 88) < 9.5) continue;
-      if (w.distanceToTrail && w.distanceToTrail(a.x, a.z) < 2.6) continue;
+      if (a.x < -30 || a.x > 56 || a.z < -164 || a.z > 102 || a.y < -0.2) continue;
+      if (Math.hypot(a.x + 8, a.z - 88) < 9.5) continue;
+      if (w.distanceToTrail && w.distanceToTrail(a.x, a.z) < 2.9) continue;
       b.fromBufferAttribute(points, ground.index.getX(i + 1));
       c.fromBufferAttribute(points, ground.index.getX(i + 2));
       const patch = Math.sin(a.x * 0.92 + a.z * 0.36) + Math.cos(a.z * 1.24);

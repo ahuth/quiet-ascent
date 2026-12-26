@@ -292,14 +292,15 @@
         }
       }
 
-      // 2. First jumps zone: approaching the woodland creek stepping stones
+      // 2. First jumps zone: approaching Beat 2's small trail washout at (3.2, 36.4)
       const nearFirstJumps =
-        this.playerPos.z <= 48.0 &&
-        this.playerPos.z >= 27.5 &&
-        this.playerPos.y < 3.5;
+        this.playerPos.z <= 44.5 &&
+        this.playerPos.z >= 30.0 &&
+        this.playerPos.x >= -6.0 &&
+        this.playerPos.y < 5.0;
 
       if (!this.jumpHintDone) {
-        if (this.playerPos.z < 26.5 || this.playerPos.y >= 3.5) {
+        if (this.playerPos.z < 29.0 || this.playerPos.y >= 5.0) {
           this.jumpHintDone = true;
         } else if (nearFirstJumps) {
           this.jumpHintShown = true;
@@ -720,7 +721,7 @@
       }
 
       // 2. Trigger the automatic CINEMATIC MOUNTAIN REVEAL as Ada steps into Woodland Camp clearing!
-      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -102 && this.playerPos.y >= 22.0) {
+      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -138 && this.playerPos.y >= 20.5) {
         this._triggerMountainReveal();
         return;
       }
@@ -866,10 +867,6 @@
 
       // Solid wall & platform side-wall collisions work identically in water!
       this._resolveWallCollisions();
-
-      // Keep inside Section 1 foothill perimeter
-      this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -26.5, 59.0);
-      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -129.0, 104.5);
 
       // Gentle swim strokes & surface splashes
       const hSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
@@ -1131,17 +1128,31 @@
       if (this.playerVel.y < -30) this.playerVel.y = -30;
 
       // Integrate position
+      const prevX = this.playerPos.x;
       const prevY = this.playerPos.y;
+      const prevZ = this.playerPos.z;
       this.playerPos.x += this.playerVel.x * dt;
       this.playerPos.z += this.playerVel.z * dt;
       this.playerPos.y += this.playerVel.y * dt;
 
-      // Resolve solid wall & low-ceiling colliders (respects Ada's crouched height!)
+      // Resolve solid wall & cliff colliders (pure geography, no invisible walls!)
       this._resolveWallCollisions();
 
-      // Soft foothill perimeter clamping (keeps Ada within the enclosed woods & Woodland Camp clearing)
-      this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -26.5, 60.5);
-      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -129.0, 104.5);
+      // Natural steep-slope blocking: prevent walking straight up sheer >48 deg hillsides/embankments
+      if (this.grounded && this.playerVel.y <= 0.5) {
+        const nextGround = this.world.getGrottoGroundHeight(this.playerPos.x, this.playerPos.z);
+        const prevGround = this.world.getGrottoGroundHeight(prevX, prevZ);
+        if (nextGround !== null && prevGround !== null) {
+          const stepH = Math.hypot(this.playerPos.x - prevX, this.playerPos.z - prevZ);
+          if (stepH > 0.002 && (nextGround - prevGround) / stepH > 1.12 && nextGround > this.playerPos.y + 0.12) {
+            // Slide along / resist climbing sheer hillside walls naturally
+            this.playerPos.x = prevX;
+            this.playerPos.z = prevZ;
+            this.playerVel.x *= 0.25;
+            this.playerVel.z *= 0.25;
+          }
+        }
+      }
 
       // Vertical Landing / Ground Check
       const wasGrounded = this.grounded;
@@ -1206,8 +1217,8 @@
         this.stepTimer = 0.12;
       }
 
-      // ONLY auto-respawn on genuinely unrecoverable edge drops past the overlook rim
-      const fellOffWorldEdge = (this.playerPos.x >= 59.5 && this.playerPos.y < 6.0) || this.playerPos.y < -15.0;
+      // Gentle respawn only if Ada leaps off the sheer Woodland Camp cliff overlook into the valley below
+      const fellOffWorldEdge = (this.playerPos.x >= 58.2 && this.playerPos.y < 14.0) || this.playerPos.y < -15.0;
       if (fellOffWorldEdge) {
         this._triggerRespawn();
         return;
@@ -1339,14 +1350,14 @@
         // Show subtle title banner during the panoramic peak moment
         this.ui.showRevealBanner(rc.timer >= 2.2 && rc.timer <= 6.0);
 
-        const posEdgeA = new THREE.Vector3(53.5, 26.2, -121.2);
-        const posEdgeB = new THREE.Vector3(56.8, 27.8, -114.2);
-        const posEdgeHold = new THREE.Vector3(55.2, 27.0, -117.5);
+        const posEdgeA = new THREE.Vector3(53.5, 24.8, -155.2);
+        const posEdgeB = new THREE.Vector3(56.8, 26.4, -148.2);
+        const posEdgeHold = new THREE.Vector3(55.2, 25.6, -151.5);
 
-        const lookFoothills = new THREE.Vector3(170, 34, -142);
-        const lookMidTrail = new THREE.Vector3(220, 112, -154);
-        const lookSummit = new THREE.Vector3(245, 198, -162);
-        const lookFullScale = new THREE.Vector3(235, 120, -160);
+        const lookFoothills = new THREE.Vector3(172, 34, -178);
+        const lookMidTrail = new THREE.Vector3(222, 114, -192);
+        const lookSummit = new THREE.Vector3(248, 204, -200);
+        const lookFullScale = new THREE.Vector3(236, 120, -198);
 
         // Compute Ada's final return gameplay camera position & look target
         const returnAnchor = this.playerPos.clone().add(new THREE.Vector3(0, 1.18, 0));
@@ -1547,7 +1558,7 @@
       this._updateDust(dt);
 
       const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44);
-      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 8, this.playerPos.z - 36) / 36, 0, 1);
+      const brookProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 4, this.playerPos.z + 5) / 48, 0, 1);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
 
