@@ -84,6 +84,7 @@
       this.groundSurface = 'grass';
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
+      this.normalJumpUpgradeTimer = 0;
       this.stepTimer = 0;
 
       // Crouch, Slide, Long Jump, Ledge Clamber & Swimming / Crouch-Dive state
@@ -347,7 +348,7 @@
         }
       } else if (!this.jumpHintDone && nearFirstJumps) {
         this.ui.showControlHint([
-          { key: isTouch ? 'Swipe Up Left' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
+          { key: isTouch ? 'Release Left' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
         ]);
       } else {
         this.ui.hideControlHint();
@@ -631,6 +632,7 @@
       this.groundSurface = 'grass';
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
+      this.normalJumpUpgradeTimer = 0;
       this.stepTimer = 0;
 
       this.isCrouching = false;
@@ -1083,6 +1085,31 @@
         this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
       }
 
+      if (this.normalJumpUpgradeTimer > 0) {
+        this.normalJumpUpgradeTimer = Math.max(0, this.normalJumpUpgradeTimer - dt);
+      }
+
+      // Upgrade a just-launched normal jump into a Long Jump on mobile double-tap
+      if (this.input.longJumpPressed && this.normalJumpUpgradeTimer > 0 && !this.isLongJumping && this._hasStandingHeadroom()) {
+        const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+        const launchDir =
+          inputMag > 0.15
+            ? inputDir.clone()
+            : horizSpeed > 0.5
+            ? new THREE.Vector3(this.playerVel.x / horizSpeed, 0, this.playerVel.z / horizSpeed)
+            : new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+        this.playerVel.x = launchDir.x * 12.8;
+        this.playerVel.z = launchDir.z * 12.8;
+        this.playerVel.y = Math.max(this.playerVel.y * 0.8, 7.6);
+        this.playerYaw = Math.atan2(launchDir.x, launchDir.z);
+        this.isLongJumping = true;
+        this.normalJumpUpgradeTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.ada.triggerSquash(1.3);
+        this.sound.playLongJump();
+        this._spawnDust(this.playerPos, 6, 2.2);
+      }
+
       // Execute Jump OR Long Jump (from either Crouch OR Slide!)
       if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
         const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
@@ -1119,6 +1146,7 @@
           this.grounded = false;
           this.coyoteTimer = 0;
           this.jumpBufferTimer = 0;
+          this.normalJumpUpgradeTimer = 0.24;
           this.ada.triggerSquash(1.24);
           this.sound.playJump();
           this._spawnDust(this.playerPos, 3, 1.3);
