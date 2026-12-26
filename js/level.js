@@ -166,6 +166,98 @@
 
       // Procedural soft warm golden light-pool texture projected onto the ground under key lanterns
       this.lightPoolTex = this._createLightPoolTexture();
+      this.trailMapTex = this._createTrailMapTexture();
+    }
+
+    _createTrailMapTexture() {
+      const w = 1280;
+      const h = 680;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+
+      // Warm parchment fallback while SVG rasterizes
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#e5d2ae');
+      grad.addColorStop(1, '#cfb689');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.encoding = THREE.sRGBEncoding;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      if (this.textures && this.textures.renderer && this.textures.renderer.capabilities) {
+        tex.anisotropy = Math.min(8, this.textures.renderer.capabilities.getMaxAnisotropy());
+      }
+
+      const svgEl = typeof document !== 'undefined' && document.querySelector('#map-modal .trail-map-svg');
+      if (svgEl && typeof XMLSerializer !== 'undefined') {
+        const clone = svgEl.cloneNode(true);
+        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        clone.setAttribute('width', String(w));
+        clone.setAttribute('height', String(h));
+        clone.setAttribute(
+          'style',
+          'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;'
+        );
+
+        // Make the 3D board version richer & bolder so it reads clearly from walking distance
+        const parchmentStops = clone.querySelectorAll('#parchmentGrad stop');
+        if (parchmentStops.length >= 2) {
+          parchmentStops[0].setAttribute('stop-color', '#e6d3b0');
+          parchmentStops[1].setAttribute('stop-color', '#cfb78c');
+        }
+        clone.querySelectorAll('path').forEach((p) => {
+          const sw = parseFloat(p.getAttribute('stroke-width'));
+          if (!Number.isNaN(sw) && sw > 0) {
+            p.setAttribute('stroke-width', String(Math.min(12, Math.max(2.6, sw * 1.9))));
+          }
+          const op = parseFloat(p.getAttribute('opacity'));
+          if (!Number.isNaN(op) && op < 0.85) {
+            p.setAttribute('opacity', String(Math.min(0.92, op + 0.25)));
+          }
+          if (p.getAttribute('stroke') === '#c8b796') {
+            p.setAttribute('stroke', '#9e8964');
+          }
+          if (p.getAttribute('fill') === '#9ba9b5') {
+            p.setAttribute('fill', '#667787');
+          }
+        });
+        clone.querySelectorAll('circle').forEach((c) => {
+          const r = parseFloat(c.getAttribute('r'));
+          if (!Number.isNaN(r) && r > 0 && r < 14) {
+            c.setAttribute('r', String(r * 1.35));
+          }
+        });
+        clone.querySelectorAll('text').forEach((t) => {
+          t.setAttribute('font-weight', '700');
+          const fill = t.getAttribute('fill');
+          if (fill === '#6e5e4f' || fill === '#6d6456' || fill === '#7d6d59' || fill === '#6f7c88') {
+            t.setAttribute('fill', '#3f342a');
+          }
+        });
+
+        const svgMarkup = new XMLSerializer().serializeToString(clone);
+        const img = new Image();
+        img.onload = () => {
+          ctx.clearRect(0, 0, w, h);
+          ctx.save();
+          if ('filter' in ctx) {
+            ctx.filter = 'contrast(1.22) saturate(1.28) brightness(0.95)';
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          ctx.restore();
+          ctx.strokeStyle = 'rgba(62, 46, 32, 0.35)';
+          ctx.lineWidth = 10;
+          ctx.strokeRect(5, 5, w - 10, h - 10);
+          tex.needsUpdate = true;
+        };
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
+      }
+
+      return tex;
     }
 
     _createLightPoolTexture() {
@@ -186,7 +278,7 @@
     }
 
     // Projects a soft glowing warm pool onto the ground + gentle volumetric light cone from a lantern
-    _addProjectedLanternLight(parentGroup, lanternX, lanternY, lanternZ, radius = 2.4) {
+    _addProjectedLanternLight(parentGroup, lanternX, lanternY, lanternZ, radius = 2.4, beamOpacity = 0.12) {
       // Soft glowing pool on the ground surface (y = 0.045 in parent local space)
       const poolGeo = new THREE.CircleGeometry(radius, 28);
       poolGeo.rotateX(-Math.PI / 2);
@@ -207,7 +299,7 @@
       const beamMat = new THREE.MeshBasicMaterial({
         color: 0xffe291,
         transparent: true,
-        opacity: 0.12,
+        opacity: beamOpacity,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
@@ -220,7 +312,7 @@
         poolMat,
         beamMat,
         basePoolOpacity: 0.85,
-        baseBeamOpacity: 0.12,
+        baseBeamOpacity: beamOpacity,
         phase: this.lightPools.length * 1.6,
       });
     }
@@ -1364,20 +1456,21 @@
         post.castShadow = true;
         kiosk.add(post);
       }
-      const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.25, 0.14), this.matDarkWood);
+      const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.16, 0.14), this.matDarkWood);
       boardFrame.position.set(0, 1.48, 0);
       boardFrame.castShadow = true;
       kiosk.add(boardFrame);
 
-      const mapPanel = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.02, 0.03), this.matPaper);
+      const mapFrontMat = new THREE.MeshBasicMaterial({
+        color: 0xe6dccb,
+        map: this.trailMapTex,
+      });
+      const mapPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.76, 0.935, 0.03),
+        [this.matPaper, this.matPaper, this.matPaper, this.matPaper, mapFrontMat, this.matPaper]
+      );
       mapPanel.position.set(0, 1.48, 0.09);
       kiosk.add(mapPanel);
-
-      // Tiny coral trail line painted cleanly onto the front of the 3D map board (never poking through the back!)
-      const mapTrail = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.02), this.matCoralCue);
-      mapTrail.position.set(-0.08, 1.46, 0.115);
-      mapTrail.rotation.z = 0.35;
-      kiosk.add(mapTrail);
 
       const kioskRoof = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.16, 0.95), this.matRoof);
       kioskRoof.position.set(0, 2.38, 0);
@@ -1399,7 +1492,7 @@
         .add(mapPos);
       this._registerVirtualLight(mapLightWorld, 0xffcf6e, 1.5, 9.5, 1.4, null);
 
-      this._addProjectedLanternLight(kiosk, 0, 1.92, 0.66, 2.85);
+      this._addProjectedLanternLight(kiosk, 0, 1.92, 0.66, 2.85, 0.03);
 
       // Fluttering coral trail streamer on the Trail Map post so it draws the eye immediately from Base Camp spawn
       const mapRibbonGeo = new THREE.PlaneGeometry(0.72, 0.22);
