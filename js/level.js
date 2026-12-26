@@ -1418,39 +1418,101 @@
       const logBridge = this._addLogCrossing(new THREE.Vector3(-4.6, 8.75, -31.5), 2.8, 8.8, -0.24);
       this._placeSignpostOn(midTerrace, { angle: -0.7, rFrac: 0.72 }, logBridge);
 
-      // Upper Foothill Grass Terraces curving East around the northern shoulder of the screening ridge
-      const t1 = this._addGrassPlatform(new THREE.Vector3(-1.4, 9.65, -38.4), 3.4, 'auto', { blossomAngle: 2.1 });
-      const t2 = this._addGrassPlatform(new THREE.Vector3(3.8, 10.65, -42.4), 3.1, 'auto', { blossomAngle: -1.1 });
-      const t3 = this._addGrassPlatform(new THREE.Vector3(9.4, 11.65, -44.0), 3.1, 'auto', { blossomAngle: 1.4 });
-      this._placeSignpostOn(t1, { angle: -2.5, rFrac: 0.68 }, t2);
+      // Upper Foothill Terrace leading into the Whispering Pine Switchback (Eastward turn!)
+      const t1 = this._addGrassPlatform(new THREE.Vector3(-1.4, 9.6, -38.4), 3.4, 'auto', { blossomAngle: 2.1 });
+      this._placeSignpostOn(t1, { angle: -2.2, rFrac: 0.72 }, new THREE.Vector3(11.5, 10.6, -47.0));
 
-      // Well-maintained stepped Timber Trail Walkways climbing gently up into Woodland Camp (dy = +1.0m each)
-      const walk1 = this._addBoxPlatform(new THREE.Vector3(16.0, 12.6, -44.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
+      // Turn 3: Whispering Pine Switchback (Eastward dirt trail to the base of the East Screening Ridge, then NW!)
+      this._placeCairnAtTerrain(6.0, -40.5, true);
+      this._placeSignpostAtTerrain(12.2, -47.2, new THREE.Vector3(2.0, 11.4, -56.5));
+
+      const switchFlowers = [
+        [8.5, -45.5, 0xf2b84b],
+        [4.5, -44.0, 0xef6c84],
+      ];
+      for (const [fx, fz, col] of switchFlowers) {
+        const fy = this.world.getGrottoGroundHeight(fx, fz);
+        if (fy !== null) {
+          const fl = this.world.createFlowerCluster(col, 1.05);
+          fl.position.set(fx, fy, fz);
+          this.scene.add(fl);
+        }
+      }
+
+      // Turn 4: Timber Footbridge spanning the rocky ravine dip -> Mossy Dell!
+      const footbridge = this._addBoxPlatform(new THREE.Vector3(2.0, 11.25, -56.5), 3.2, 0.45, 11.2, 0.78, 'wood');
+      this._addTimberSupports(footbridge, { dropHeight: 'auto' });
+
+      this._placeCairnAtTerrain(-6.5, -63.5, false);
+      this._placeSignpostAtTerrain(-10.8, -68.0, new THREE.Vector3(-13.8, 13.1, -75.0));
+
+      // Second optional off-trail curiosity nook in Mossy Dell at (-19.5, -64.5)
+      const dellNookY = this.world.getGrottoGroundHeight(-19.5, -64.5);
+      if (dellNookY !== null) {
+        this._addBench(new THREE.Vector3(-19.5, dellNookY, -64.5), 0.55);
+        this._placeCairnAtTerrain(-17.8, -62.5, true);
+        const fl = this.world.createFlowerCluster(0xf28c5c, 1.15);
+        fl.position.set(-20.4, dellNookY, -63.2);
+        this.scene.add(fl);
+      }
+
+      // Turn 5: West Rim Terraces & Carved Stone Steps climbing North to the High Pine Glade (dy = +1.0m each)
+      const wr1 = this._addGrassPlatform(new THREE.Vector3(-13.8, 13.2, -75.0), 3.0, 'auto', { blossomAngle: 2.5 });
+      const wr2 = this._addBoxPlatform(new THREE.Vector3(-13.2, 14.2, -80.2), 3.4, 'auto', 2.9, 0.12, 'stone');
+      const wr3 = this._addGrassPlatform(new THREE.Vector3(-12.2, 15.2, -85.4), 3.0, 'auto', { blossomAngle: -0.6 });
+      const wr4 = this._addBoxPlatform(new THREE.Vector3(-11.4, 16.2, -90.4), 3.4, 'auto', 2.9, 0.14, 'stone');
+      const wr5 = this._addGrassPlatform(new THREE.Vector3(-10.8, 17.2, -95.2), 3.1, 'auto', { blossomAngle: 2.2 });
+
+      // High Pine Glade (-10, 17.8, -101): peaceful breather clearing before the final ridge shoulder!
+      const gladeY = this.world.getGrottoGroundHeight(-10.0, -101.0);
+      if (gladeY !== null) {
+        const gladeTree = this.world.createBroadleafTree(0.92, true);
+        gladeTree.position.set(-14.6, gladeY, -102.5);
+        this.scene.add(gladeTree);
+        this.wallColliders.push({
+          type: 'cylinder',
+          cx: -14.6,
+          cz: -102.5,
+          radius: 0.52,
+          minY: gladeY,
+          maxY: gladeY + 4.2,
+        });
+        this._placeCairnAtTerrain(-6.2, -99.5, true);
+        this._placeSignpostAtTerrain(-6.8, -104.5, new THREE.Vector3(5.0, 19.6, -115.5));
+        const fl = this.world.createFlowerCluster(0xef6c84, 1.15);
+        fl.position.set(-12.5, gladeY, -104.0);
+        this.scene.add(fl);
+      }
+
+      // Turn 6: Ridge Shoulder dirt path -> Stone threshold step & Stepped Timber Walkways climbing East into Woodland Camp!
+      const walkStep = this._addBoxPlatform(new THREE.Vector3(12.6, 20.1, -118.0), 3.4, 'auto', 3.4, 0, 'stone');
+      this._placeSignpostAtTerrain(9.6, -114.8, walkStep);
+
+      const walk1 = this._addBoxPlatform(new THREE.Vector3(18.0, 21.1, -118.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
       this._addTimberSupports(walk1, { dropHeight: 'auto' });
 
-      const walk2 = this._addBoxPlatform(new THREE.Vector3(23.2, 13.6, -44.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
+      const walk2 = this._addBoxPlatform(new THREE.Vector3(25.2, 22.0, -118.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
       this._addTimberSupports(walk2, { dropHeight: 'auto' });
 
-      const walk3 = this._addBoxPlatform(new THREE.Vector3(30.4, 14.6, -44.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
+      const walk3 = this._addBoxPlatform(new THREE.Vector3(32.4, 22.8, -118.0), 3.6, 0.45, 7.2, Math.PI / 2, 'wood');
       this._addTimberSupports(walk3, { dropHeight: 'auto' });
 
-      // Suppress unused-variable warnings while keeping step refs clear
-      return [step2, step3, step4, t3];
+      return [step2, step3, step4, wr1, wr2, wr3, wr4, wr5];
     }
 
     // =========================================================================
     // 5. WOODLAND CAMP (First Woodland Campsite + Mountain Reveal!)
     // =========================================================================
     _buildWoodlandCamp() {
-      const y = 15.4;
-      const campCenter = new THREE.Vector3(45.5, y, -44.0);
+      const y = 23.4;
+      const campCenter = new THREE.Vector3(45.5, y, -118.0);
 
       // Stone overlook terrace right at the Eastern rim of the ridge clearing (y + 0.1)
-      this._addBoxPlatform(new THREE.Vector3(55.8, y + 0.1, -44.0), 4.0, 'auto', 9.0, 0, 'stone');
+      this._addBoxPlatform(new THREE.Vector3(55.8, y + 0.1, -118.0), 4.0, 'auto', 9.0, 0, 'stone');
 
       // Rustic Wooden Lookout Railing & Bench facing East-Northeast toward the revealed Mountain!
       const railGroup = new THREE.Group();
-      railGroup.position.set(57.4, y + 0.1, -44.0);
+      railGroup.position.set(57.4, y + 0.1, -118.0);
       for (const rz of [-3.4, -1.15, 1.15, 3.4]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 1.15, 6), this.matDarkWood);
         post.position.set(0, 0.57, rz);
@@ -1469,7 +1531,7 @@
       this.wallColliders.push({
         type: 'box',
         cx: 57.4,
-        cz: -44.0,
+        cz: -118.0,
         halfW: 0.16,
         halfD: 3.65,
         rotY: 0,
@@ -1477,33 +1539,33 @@
         maxY: y + 1.4,
       });
 
-      this._addBench(new THREE.Vector3(55.4, y + 0.1, -44.0), 0);
+      this._addBench(new THREE.Vector3(55.4, y + 0.1, -118.0), 0);
 
       // Blossom tree & pennant string welcoming Ada to the first woodland camp
       const blossomTree = this.world.createBroadleafTree(0.95, true);
-      blossomTree.position.set(38.0, y, -49.5);
+      blossomTree.position.set(38.0, y, -123.5);
       this.scene.add(blossomTree);
       this.wallColliders.push({
         type: 'cylinder',
         cx: 38.0,
-        cz: -49.5,
+        cz: -123.5,
         radius: 0.55,
         minY: y,
         maxY: y + 4.4,
       });
 
-      this._addPennantLine(new THREE.Vector3(38.5, y, -38.0), new THREE.Vector3(49.5, y, -38.0), 3.0);
+      this._addPennantLine(new THREE.Vector3(38.5, y, -112.0), new THREE.Vector3(49.5, y, -112.0), 3.0);
 
-      this._placeCairnAtTerrain(51.5, -49.2, true);
+      this._placeCairnAtTerrain(51.5, -123.2, true);
 
       // Signpost pointing onward along the trail spur toward Section 2 (Woodland 1)
-      this._placeSignpostAtTerrain(51.0, -37.2, new THREE.Vector3(64, y, -32));
+      this._placeSignpostAtTerrain(51.0, -111.2, new THREE.Vector3(64, y, -106));
 
       // Wildflowers dotting the clearing rim
       const campFlowers = [
-        [40.5, -39.5, 0xef6c84],
-        [52.2, -40.2, 0xf2b84b],
-        [49.0, -49.5, 0xf28c5c],
+        [40.5, -113.5, 0xef6c84],
+        [52.2, -114.2, 0xf2b84b],
+        [49.0, -123.5, 0xf28c5c],
       ];
       for (const [fx, fz, col] of campFlowers) {
         const fl = this.world.createFlowerCluster(col, 1.1);
@@ -1521,7 +1583,7 @@
         tentMat: this.matTentWarm,
         fireOffset: new THREE.Vector3(-0.5, 0, -1.0),
         noteOffset: new THREE.Vector3(3.4, 0, -3.2),
-        spawnPos: new THREE.Vector3(39.0, y + 0.08, -44.0),
+        spawnPos: new THREE.Vector3(39.0, y + 0.08, -118.0),
         triggerRadius: 11.5,
         note: {
           title: 'First Sight of the Peak',

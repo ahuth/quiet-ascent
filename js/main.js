@@ -720,7 +720,7 @@
       }
 
       // 2. Trigger the automatic CINEMATIC MOUNTAIN REVEAL as Ada steps into Woodland Camp clearing!
-      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -30 && this.playerPos.y >= 14.5) {
+      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -102 && this.playerPos.y >= 22.0) {
         this._triggerMountainReveal();
         return;
       }
@@ -869,7 +869,7 @@
 
       // Keep inside Section 1 foothill perimeter
       this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -26.5, 59.0);
-      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -55.0, 104.5);
+      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -129.0, 104.5);
 
       // Gentle swim strokes & surface splashes
       const hSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
@@ -1141,7 +1141,7 @@
 
       // Soft foothill perimeter clamping (keeps Ada within the enclosed woods & Woodland Camp clearing)
       this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -26.5, 60.5);
-      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -55.0, 104.5);
+      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -129.0, 104.5);
 
       // Vertical Landing / Ground Check
       const wasGrounded = this.grounded;
@@ -1339,14 +1339,14 @@
         // Show subtle title banner during the panoramic peak moment
         this.ui.showRevealBanner(rc.timer >= 2.2 && rc.timer <= 6.0);
 
-        const posEdgeA = new THREE.Vector3(53.5, 18.2, -47.2);
-        const posEdgeB = new THREE.Vector3(56.8, 19.8, -40.2);
-        const posEdgeHold = new THREE.Vector3(55.2, 19.0, -43.5);
+        const posEdgeA = new THREE.Vector3(53.5, 26.2, -121.2);
+        const posEdgeB = new THREE.Vector3(56.8, 27.8, -114.2);
+        const posEdgeHold = new THREE.Vector3(55.2, 27.0, -117.5);
 
-        const lookFoothills = new THREE.Vector3(170, 26, -70);
-        const lookMidTrail = new THREE.Vector3(220, 105, -82);
-        const lookSummit = new THREE.Vector3(245, 192, -90);
-        const lookFullScale = new THREE.Vector3(235, 112, -88);
+        const lookFoothills = new THREE.Vector3(170, 34, -142);
+        const lookMidTrail = new THREE.Vector3(220, 112, -154);
+        const lookSummit = new THREE.Vector3(245, 198, -162);
+        const lookFullScale = new THREE.Vector3(235, 120, -160);
 
         // Compute Ada's final return gameplay camera position & look target
         const returnAnchor = this.playerPos.clone().add(new THREE.Vector3(0, 1.18, 0));

@@ -130,7 +130,7 @@
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = 0; i < ground.index.count; i += 3) {
       a.fromBufferAttribute(points, ground.index.getX(i));
-      if (a.x < -28 || a.x > 56 || a.z < -54 || a.z > 104 || a.y < -0.5) continue;
+      if (a.x < -28 || a.x > 56 || a.z < -129 || a.z > 104 || a.y < -0.5) continue;
       if (Math.hypot(a.x + 10, a.z - 88) < 9.5) continue;
       if (w.distanceToTrail && w.distanceToTrail(a.x, a.z) < 2.6) continue;
       b.fromBufferAttribute(points, ground.index.getX(i + 1));
