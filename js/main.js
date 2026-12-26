@@ -11,11 +11,16 @@
         if ('enabled' in THREE.ColorManagement) THREE.ColorManagement.enabled = true;
       }
 
+      const urlParams = new URLSearchParams(location.search);
+      const ptParam = urlParams.get('playtest');
+      this.playtestMode = ptParam === 'true' || ptParam === '1';
+
       this.canvas = document.getElementById('game-canvas');
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         antialias: true,
         powerPreference: 'default',
+        preserveDrawingBuffer: this.playtestMode,
       });
       // Cap DPR at 1.25 for crisp visuals with much lower Retina pixel fill-rate & heat
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
@@ -56,6 +61,7 @@
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
       this.respawning = false;
+      this.respawnTimer = 0;
       this.revealTriggered = false;
       this.revealCinematic = null; // { timer, duration, startPos, startLook, startFov }
 
@@ -142,7 +148,7 @@
       // Place Ada at Base Camp and start directly in gameplay
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
-      this.input.allowPointerLock = true;
+      this.input.allowPointerLock = !this.playtestMode;
       this.camYaw = 0.0;
       this.camPitch = 0.2;
 
@@ -158,7 +164,16 @@
         }
       });
 
-      this._loop();
+      if (this.playtestMode) {
+        this.input.setVirtualMode(true);
+        this.renderCurrentFrame();
+        if (QA.PlaytestController) {
+          this.playtest = new QA.PlaytestController(this);
+          window.playtest = this.playtest;
+        }
+      } else {
+        this._loop();
+      }
     }
 
     _initDustPool() {
@@ -533,25 +548,114 @@
     _triggerRespawn() {
       if (this.respawning) return;
       this.respawning = true;
+      this.respawnTimer = 0.32;
       this.clamberState = null;
       this.isLongJumping = false;
       this.sound.playRespawn();
       this.ui.setFade(true);
+    }
 
-      setTimeout(() => {
-        this.playerPos.copy(this.currentCamp.spawnPos);
-        this.playerVel.set(0, 0, 0);
-        this.grounded = true;
-        this.isCrouching = false;
-        this.isSliding = false;
-        this.inWater = false;
-        this.isDiving = false;
-        this.diveBreath = 1.0;
-        this.diveExhausted = false;
-        this.ada.group.position.copy(this.playerPos);
-        this.ui.setFade(false);
-        this.respawning = false;
-      }, 320);
+    _completeRespawn() {
+      this.playerPos.copy(this.currentCamp.spawnPos);
+      this.playerVel.set(0, 0, 0);
+      this.grounded = true;
+      this.isCrouching = false;
+      this.isSliding = false;
+      this.inWater = false;
+      this.isDiving = false;
+      this.diveBreath = 1.0;
+      this.diveExhausted = false;
+      this.ada.group.position.copy(this.playerPos);
+      this.ui.setFade(false);
+      this.respawning = false;
+      this.respawnTimer = 0;
+    }
+
+    resetToCamp(campIndex = 0) {
+      const camps = this.level.campsites;
+      const idx = Math.max(0, Math.min(camps.length - 1, Math.floor(campIndex || 0)));
+      const camp = camps[idx];
+
+      // Close any open modals & clear overlays
+      if (this.ui.noteOpen) this.ui.closeNote();
+      if (this.ui.mapOpen) this.ui.closeMap();
+      if (this.ui.helpOpen) this.ui.closeHelp();
+      this.ui.setFade(false);
+      this.ui.setLetterbox(false);
+      this.ui.showRevealBanner(false);
+      this.ui.hidePrompt();
+      this.ui.hideControlHint();
+
+      this.currentCamp = camp;
+      if (idx === 0) {
+        this.highestCampId = 0;
+        this.elapsedTime = 0;
+        this.revealTriggered = false;
+        this.moveHintAccum = 0;
+        this.lookHintAccum = 0;
+        this.moveLookHintDone = false;
+        this.jumpHintShown = false;
+        this.jumpHintDone = false;
+        this.jumpHintDismissTimer = 0;
+        for (const c of camps) c.visited = c.id === 0;
+        for (const it of this.level.interactables) {
+          if (it.type === 'note') it.read = false;
+        }
+      } else {
+        camp.visited = true;
+        if (camp.id > this.highestCampId) this.highestCampId = camp.id;
+      }
+
+      this.respawning = false;
+      this.respawnTimer = 0;
+      this.revealCinematic = null;
+      this.hasInteractPrompt = false;
+
+      this.playerPos.copy(camp.spawnPos);
+      this.playerVel.set(0, 0, 0);
+      this.playerYaw = Math.PI;
+      this.grounded = true;
+      this.groundSurface = 'grass';
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.stepTimer = 0;
+
+      this.isCrouching = false;
+      this.isSliding = false;
+      this.slideTimer = 0;
+      this.slideDustTimer = 0;
+      this.crouchGraceTimer = 0;
+      this.isLongJumping = false;
+      this.clamberState = null;
+
+      this.inWater = false;
+      this.isDiving = false;
+      this.diveBreath = 1.0;
+      this.diveExhausted = false;
+      this.swimStrokeTimer = 0;
+      this.bubbleTimer = 0;
+      this.waterExitLockTimer = 0;
+
+      this.camYaw = 0.0;
+      this.camPitch = 0.2;
+      this.currentCamDist = this.camDist;
+      this.currentFov = 58;
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+      this.camLookTarget.copy(this.playerPos).add(new THREE.Vector3(0, 1.18, 0));
+
+      this.input.resetVirtualInput();
+      this.renderCurrentFrame();
+    }
+
+    renderCurrentFrame() {
+      this._syncAdaVisuals(0);
+      this._updateCamera(0);
+      const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
+      const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
+      this.world.update(0, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
+      this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
+      this.renderer.render(this.scene, this.camera);
     }
 
     _triggerMountainReveal() {
@@ -1378,19 +1482,7 @@
       this.camera.lookAt(this._finalLook);
     }
 
-    _loop() {
-      requestAnimationFrame(() => this._loop());
-
-      // Pause all simulation & rendering when tab is hidden
-      if (document.hidden) return;
-
-      const now = performance.now();
-      const elapsedMs = now - this.lastFrameTime;
-      // Cap at 60 FPS so 120Hz ProMotion displays don't double CPU/GPU heat
-      if (elapsedMs < 15.5) return;
-
-      const dt = Math.min(0.05, elapsedMs / 1000);
-      this.lastFrameTime = now;
+    _step(dt, render = true) {
       this.elapsedTime += dt;
 
       this.input.poll(dt);
@@ -1398,6 +1490,14 @@
       // Unlock Web Audio on first gamepad activity as well
       if (!this.sound.initialized && this.input.lastInputMode === 'gamepad' && (Math.hypot(this.input.moveX, this.input.moveZ) > 0.1 || this.input.hasLookInput || this.input.jumpPressed)) {
         this.sound.init();
+      }
+
+      // Advance dt-driven respawn timer
+      if (this.respawning) {
+        this.respawnTimer -= dt;
+        if (this.respawnTimer <= 0) {
+          this._completeRespawn();
+        }
       }
 
       // Global shortcuts (Mute / Help)
@@ -1453,7 +1553,26 @@
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
 
-      this.renderer.render(this.scene, this.camera);
+      if (render) {
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+
+    _loop() {
+      requestAnimationFrame(() => this._loop());
+
+      // Pause all simulation & rendering when tab is hidden
+      if (document.hidden) return;
+
+      const now = performance.now();
+      const elapsedMs = now - this.lastFrameTime;
+      // Cap at 60 FPS so 120Hz ProMotion displays don't double CPU/GPU heat
+      if (elapsedMs < 15.5) return;
+
+      const dt = Math.min(0.05, elapsedMs / 1000);
+      this.lastFrameTime = now;
+
+      this._step(dt, true);
     }
 
     _showValidationBanner(errors) {

@@ -63,7 +63,73 @@
 
       this.onGamepadChange = null;
 
+      // Virtual controller state (used only when playtest mode is enabled)
+      this.virtualMode = false;
+      this.virtualState = this._emptyVirtualState();
+      this._prevVirtual = {
+        jump: false,
+        crouch: false,
+        interact: false,
+        respawn: false,
+        cancel: false,
+        help: false,
+        mute: false,
+      };
+
       this._bindEvents();
+    }
+
+    _emptyVirtualState() {
+      return {
+        moveX: 0,
+        moveZ: 0,
+        lookX: 0,
+        lookY: 0,
+        lookDeltaX: 0,
+        lookDeltaY: 0,
+        jump: false,
+        crouch: false,
+        interact: false,
+        respawn: false,
+        cancel: false,
+        help: false,
+        mute: false,
+      };
+    }
+
+    setVirtualMode(enabled) {
+      this.virtualMode = !!enabled;
+      this.resetVirtualInput();
+      if (this.virtualMode) {
+        this.allowPointerLock = false;
+        this.lastInputMode = 'keyboard';
+      }
+    }
+
+    resetVirtualInput() {
+      this.virtualState = this._emptyVirtualState();
+      for (const k in this._prevVirtual) {
+        this._prevVirtual[k] = false;
+      }
+    }
+
+    setVirtualInput(input = {}) {
+      const s = this.virtualState;
+      const clamp1 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+      const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+      s.moveX = clamp1(input.moveX);
+      s.moveZ = clamp1(input.moveZ);
+      s.lookX = clamp1(input.lookX);
+      s.lookY = clamp1(input.lookY);
+      s.lookDeltaX = finite(input.lookDeltaX);
+      s.lookDeltaY = finite(input.lookDeltaY);
+      s.jump = !!input.jump;
+      s.crouch = !!input.crouch;
+      s.interact = !!input.interact;
+      s.respawn = !!input.respawn;
+      s.cancel = !!input.cancel;
+      s.help = !!input.help;
+      s.mute = !!input.mute;
     }
 
     _bindEvents() {
@@ -353,6 +419,49 @@
     }
 
     poll(dt) {
+      if (this.virtualMode) {
+        const s = this.virtualState;
+        const p = this._prevVirtual;
+
+        let mx = s.moveX;
+        let mz = s.moveZ;
+        const mLen = Math.hypot(mx, mz);
+        if (mLen > 1) {
+          mx /= mLen;
+          mz /= mLen;
+        }
+        this.moveX = mx;
+        this.moveZ = mz;
+
+        const lookSpeed = 2.6 * dt;
+        const lx = s.lookX * lookSpeed + s.lookDeltaX;
+        const ly = s.lookY * lookSpeed * 0.82 + s.lookDeltaY;
+        s.lookDeltaX = 0;
+        s.lookDeltaY = 0;
+        this.lookX = lx;
+        this.lookY = ly;
+        this.hasLookInput = Math.abs(lx) > 0.0004 || Math.abs(ly) > 0.0004;
+
+        this.jumpHeld = s.jump;
+        this.jumpPressed = s.jump && !p.jump;
+        this.crouchHeld = s.crouch;
+        this.crouchPressed = s.crouch && !p.crouch;
+        this.interactPressed = s.interact && !p.interact;
+        this.respawnPressed = s.respawn && !p.respawn;
+        this.cancelPressed = s.cancel && !p.cancel;
+        this.helpPressed = s.help && !p.help;
+        this.mutePressed = s.mute && !p.mute;
+
+        p.jump = s.jump;
+        p.crouch = s.crouch;
+        p.interact = s.interact;
+        p.respawn = s.respawn;
+        p.cancel = s.cancel;
+        p.help = s.help;
+        p.mute = s.mute;
+        return;
+      }
+
       // 1. Keyboard movement
       let kbX = 0;
       let kbZ = 0;
