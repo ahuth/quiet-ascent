@@ -50,7 +50,7 @@ html, body {
   cursor: grabbing;
 }
 
-/* Initial loading veil */
+/* Initial story & loading screen */
 #loading-screen {
   position: absolute;
   inset: 0;
@@ -58,9 +58,14 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 34%, #4f415a 0%, #2a2b42 48%, #171c2b 100%);
+  background: radial-gradient(circle at 50% 30%, #443957 0%, #23253b 52%, #131724 100%);
   opacity: 1;
-  transition: opacity 0.42s ease;
+  transition: opacity 0.65s ease;
+  cursor: default;
+}
+
+#loading-screen.ready {
+  cursor: pointer;
 }
 
 #loading-screen.fade-out {
@@ -76,46 +81,78 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 24px 32px;
+  gap: 20px;
+  max-width: 520px;
+  width: calc(100% - 40px);
+  padding: 28px 24px;
   text-align: center;
 }
 
-.loading-ridge {
-  width: 144px;
-  height: 46px;
-  opacity: 0.92;
+.loading-art-frame {
+  width: min(420px, 100%);
+  border-radius: 12px;
+  padding: 4px;
+  background: linear-gradient(160deg, rgba(255, 232, 198, 0.24), rgba(215, 134, 145, 0.08));
+  box-shadow: 0 22px 54px rgba(8, 10, 18, 0.55);
 }
 
-.loading-title {
-  font-size: 1.55rem;
+.loading-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 9px;
+}
+
+.loading-kicker {
+  font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.28em;
   text-transform: uppercase;
+  color: rgba(245, 185, 110, 0.82);
+  margin-top: 2px;
+}
+
+.loading-quote {
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  font-size: clamp(1.08rem, 2.5vw, 1.32rem);
+  line-height: 1.6;
+  font-style: italic;
   color: #f8efe0;
+  max-width: 34ch;
+  text-shadow: 0 2px 14px rgba(10, 12, 22, 0.45);
 }
 
-.loading-bar-track {
-  width: min(240px, 64vw);
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(255, 246, 232, 0.14);
-  overflow: hidden;
-}
-
-.loading-bar-fill {
-  width: 12%;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ec7b5e 0%, #f5b96e 100%);
-  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+.loading-footer {
+  margin-top: 8px;
+  min-height: 1.6em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .loading-status {
-  font-size: 0.82rem;
-  letter-spacing: 0.04em;
-  color: rgba(247, 239, 224, 0.72);
-  min-height: 1.1em;
+  font-size: 0.84rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(247, 239, 224, 0.56);
+  transition: color 0.35s ease, opacity 0.35s ease;
+  animation: loadingBreath 2.2s ease-in-out infinite;
+}
+
+#loading-screen.ready .loading-status {
+  color: #f7e6c4;
+  letter-spacing: 0.14em;
+  animation: promptPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes loadingBreath {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 0.86; }
+}
+
+@keyframes promptPulse {
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 1; }
 }
 
 /* Soft fade overlay for gentle respawn */

@@ -11,18 +11,104 @@
   <div id="game-container">
     <canvas id="game-canvas"></canvas>
 
-    <!-- Initial loading veil (visible immediately at first paint, fades out once frame 1 is ready) -->
-    <div id="loading-screen" role="status" aria-live="polite" aria-label="Loading Quiet Ascent">
+    <!-- Initial story & loading screen (visible immediately at first paint, waits for any input once ready) -->
+    <div id="loading-screen" role="dialog" aria-modal="true" aria-label="Quiet Ascent">
       <div class="loading-inner">
-        <svg class="loading-ridge" viewBox="0 0 180 56" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path d="M6 50 L44 24 L68 36 L104 10 L138 32 L156 22 L174 50 Z" fill="none" stroke="rgba(245, 185, 110, 0.78)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-          <path d="M104 10 L96 22 L103 20 L110 25 Z" fill="rgba(255, 240, 214, 0.55)"/>
-        </svg>
-        <h1 class="loading-title">Quiet Ascent</h1>
-        <div class="loading-bar-track" aria-hidden="true">
-          <div id="loading-bar-fill" class="loading-bar-fill"></div>
+        <div class="loading-art-frame" aria-hidden="true">
+          <svg class="loading-art" viewBox="0 0 420 210" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="introSky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#2c3157"/>
+                <stop offset="46%" stop-color="#765678"/>
+                <stop offset="78%" stop-color="#d78691"/>
+                <stop offset="100%" stop-color="#ffcd89"/>
+              </linearGradient>
+              <radialGradient id="introSunGlow" cx="62%" cy="68%" r="42%">
+                <stop offset="0%" stop-color="#fff4cc" stop-opacity="0.92"/>
+                <stop offset="32%" stop-color="#ffcf86" stop-opacity="0.46"/>
+                <stop offset="100%" stop-color="#d78691" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="introPeakLight" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#f5e6df"/>
+                <stop offset="45%" stop-color="#9b8ba8"/>
+                <stop offset="100%" stop-color="#4e4b6d"/>
+              </linearGradient>
+              <linearGradient id="introMist" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#f2b8a2" stop-opacity="0"/>
+                <stop offset="100%" stop-color="#f2b8a2" stop-opacity="0.34"/>
+              </linearGradient>
+              <clipPath id="introFrameClip">
+                <rect x="0" y="0" width="420" height="210" rx="10"/>
+              </clipPath>
+            </defs>
+
+            <g clip-path="url(#introFrameClip)">
+              <!-- Late-summer twilight sky -->
+              <rect width="420" height="210" fill="url(#introSky)"/>
+              <rect width="420" height="210" fill="url(#introSunGlow)"/>
+
+              <!-- Subtle twilight stars & low sun -->
+              <g fill="#fff6e2" opacity="0.55">
+                <circle cx="52" cy="28" r="1"/>
+                <circle cx="118" cy="18" r="0.85"/>
+                <circle cx="194" cy="34" r="0.8"/>
+                <circle cx="332" cy="24" r="1.05"/>
+                <circle cx="378" cy="44" r="0.8"/>
+              </g>
+              <circle cx="262" cy="134" r="18" fill="#fff1c4" opacity="0.82"/>
+
+              <!-- Soft high alpine clouds -->
+              <path d="M58 68 Q78 58 98 66 Q116 60 132 69 Q110 74 72 73 Z" fill="#f7cfc1" opacity="0.28"/>
+              <path d="M294 56 Q318 46 344 54 Q362 50 378 58 Q350 63 306 61 Z" fill="#f7cfc1" opacity="0.24"/>
+
+              <!-- Far mountain range -->
+              <path d="M-10 156 L58 112 L106 126 L168 92 L226 128 L294 108 L356 126 L430 102 L430 210 L-10 210 Z" fill="#685678" opacity="0.62"/>
+
+              <!-- Pinehead Summit massif (hero peak) -->
+              <path d="M116 174 L176 112 L212 88 L244 46 L278 86 L316 118 L374 176 Z" fill="url(#introPeakLight)"/>
+              <!-- Shaded eastern slope of the summit -->
+              <path d="M244 46 L262 84 L254 114 L276 146 L266 176 L374 176 L316 118 L278 86 Z" fill="#3a3958" opacity="0.58"/>
+              <!-- Snowcap facets catching warm twilight -->
+              <path d="M244 46 L224 73 L235 71 L243 82 L252 69 L264 74 Z" fill="#fff5e6" opacity="0.9"/>
+              <path d="M244 46 L252 69 L264 74 L256 60 Z" fill="#d9c6d6" opacity="0.72"/>
+
+              <!-- Valley haze -->
+              <rect x="0" y="114" width="420" height="62" fill="url(#introMist)"/>
+
+              <!-- Midground forested foothills & subtle winding trail -->
+              <path d="M-10 166 Q66 138 144 156 T304 158 Q364 144 430 162 L430 210 L-10 210 Z" fill="#32384c"/>
+              <path d="M196 210 C206 192 224 186 216 174 C210 164 232 158 242 150" fill="none" stroke="#e4b180" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="1 0" opacity="0.52"/>
+
+              <!-- Foreground woodland ridge & pine silhouettes -->
+              <path d="M-10 184 Q78 168 164 188 Q254 202 340 176 Q384 166 430 178 L430 210 L-10 210 Z" fill="#1a2030"/>
+              <g fill="#151b28">
+                <!-- Left pines -->
+                <path d="M18 192 L28 148 L38 192 Z M21 174 L28 140 L35 174 Z"/>
+                <path d="M44 196 L56 138 L68 196 Z M48 174 L56 128 L64 174 Z"/>
+                <path d="M74 198 L83 158 L92 198 Z"/>
+                <path d="M102 204 L110 169 L118 204 Z"/>
+                <!-- Right pines -->
+                <path d="M312 202 L321 162 L330 202 Z"/>
+                <path d="M338 198 L350 144 L362 198 Z M342 176 L350 134 L358 176 Z"/>
+                <path d="M368 196 L382 132 L396 196 Z M372 170 L382 122 L392 170 Z"/>
+                <path d="M398 194 L408 152 L418 194 Z"/>
+              </g>
+
+              <!-- Tiny warm campfire ember down in Base Camp -->
+              <circle cx="195" cy="193" r="6" fill="#ffad5c" opacity="0.22"/>
+              <circle cx="195" cy="193" r="1.8" fill="#ffe29c" opacity="0.9"/>
+            </g>
+          </svg>
         </div>
-        <p id="loading-status" class="loading-status">Loading trail…</p>
+
+        <span class="loading-kicker">Quiet Ascent</span>
+        <blockquote class="loading-quote">
+          Need to clear my head. Thinking I’ll push myself and try for the summit for the first time today.
+        </blockquote>
+
+        <div class="loading-footer">
+          <p id="loading-status" class="loading-status">Preparing the trail…</p>
+        </div>
       </div>
     </div>
 

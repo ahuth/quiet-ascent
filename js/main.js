@@ -51,8 +51,8 @@
       this.input = new QA.InputManager(this.canvas);
       this.ui = new QA.UIManager();
       this.loadingScreen = document.getElementById('loading-screen');
-      this.loadingBarFill = document.getElementById('loading-bar-fill');
       this.loadingStatus = document.getElementById('loading-status');
+      this._awaitingContinue = false;
 
       // Game progression & Woodland Camp view
       this.elapsedTime = 0;
@@ -132,7 +132,7 @@
       this._baseTarget = new THREE.Vector3();
       this._fwdHoriz = new THREE.Vector3();
 
-      this.input.allowPointerLock = !this.playtestMode;
+      this.input.allowPointerLock = false;
 
       this._bindUIEvents();
       this._bindAudioUnlock();
@@ -164,9 +164,9 @@
       }
     }
 
-    _setLoadingProgress(pct, label) {
-      if (this.loadingBarFill) this.loadingBarFill.style.width = `${pct}%`;
+    _setLoadingStatus(label, ready = false) {
       if (this.loadingStatus && label) this.loadingStatus.textContent = label;
+      if (this.loadingScreen) this.loadingScreen.classList.toggle('ready', !!ready);
     }
 
     _hideLoadingScreen(immediate = false) {
@@ -178,7 +178,73 @@
       this.loadingScreen.classList.add('fade-out');
       setTimeout(() => {
         if (this.loadingScreen) this.loadingScreen.classList.add('hidden');
-      }, 450);
+      }, 680);
+    }
+
+    _waitForAnyInputToStart() {
+      this._awaitingContinue = true;
+      this._setLoadingStatus('Press any button to continue', true);
+
+      let gpPollId = 0;
+      const initialGpPressed = new Set();
+      const readGamepads = () => (navigator.getGamepads ? navigator.getGamepads() : []);
+      for (const gp of readGamepads()) {
+        if (!gp) continue;
+        gp.buttons.forEach((b, idx) => {
+          if (b && b.pressed) initialGpPressed.add(`${gp.index}:${idx}`);
+        });
+      }
+
+      const beginGame = (e) => {
+        if (!this._awaitingContinue) return;
+        if (e && e.type === 'keydown' && e.repeat) return;
+        if (e) {
+          if (e.type === 'keydown' && (e.code === 'Space' || e.code === 'Enter')) {
+            e.preventDefault();
+          }
+          e.stopPropagation();
+        }
+        this._awaitingContinue = false;
+        window.removeEventListener('keydown', beginGame, true);
+        window.removeEventListener('pointerdown', beginGame, true);
+        if (gpPollId) cancelAnimationFrame(gpPollId);
+
+        // Unlock audio on this user gesture and consume the continue press so Ada doesn't jump/interact
+        this.sound.init();
+        if (e && e.type === 'keydown' && e.code) {
+          this.input.prevKeys[e.code] = true;
+        }
+        this.input.jumpPressed = false;
+        this.input.interactPressed = false;
+        this.input.allowPointerLock = !this.playtestMode;
+
+        this.lastFrameTime = performance.now();
+        this._hideLoadingScreen(false);
+        this._loop();
+      };
+
+      const pollGamepad = () => {
+        if (!this._awaitingContinue) return;
+        for (const gp of readGamepads()) {
+          if (!gp) continue;
+          for (let i = 0; i < gp.buttons.length; i++) {
+            const key = `${gp.index}:${i}`;
+            const pressed = !!(gp.buttons[i] && gp.buttons[i].pressed);
+            if (!pressed) {
+              initialGpPressed.delete(key);
+            } else if (!initialGpPressed.has(key)) {
+              this.input.prevGpButtons[i] = true;
+              beginGame();
+              return;
+            }
+          }
+        }
+        gpPollId = requestAnimationFrame(pollGamepad);
+      };
+
+      window.addEventListener('keydown', beginGame, true);
+      window.addEventListener('pointerdown', beginGame, true);
+      gpPollId = requestAnimationFrame(pollGamepad);
     }
 
     _initTexturesAndWorld() {
@@ -234,31 +300,24 @@
     _startStagedInit() {
       const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
       (async () => {
-        this._setLoadingProgress(24, 'Shaping the valley…');
         await nextFrame();
         this._initTexturesAndWorld();
 
-        this._setLoadingProgress(56, 'Building the trail…');
         await nextFrame();
         this._initLevel();
 
-        this._setLoadingProgress(82, 'Lighting the foothills…');
         await nextFrame();
         this._initEveningAndAda();
         this._finishWorldSetup();
 
-        this._setLoadingProgress(95, 'Preparing the view…');
         await nextFrame();
-        // Compile WebGL shaders & render the initial shadow map behind the loading veil
+        // Compile WebGL shaders & render the initial shadow map behind the story screen
         this.renderCurrentFrame();
 
-        this._setLoadingProgress(100, 'Ready');
-        this.lastFrameTime = performance.now();
-        this._hideLoadingScreen(false);
-        this._loop();
-
-        // Run dev invariant check right after the first interactive frame
+        // Run dev invariant check in the background while the player reads the opening note
         setTimeout(() => this._runLevelValidation(), 0);
+
+        this._waitForAnyInputToStart();
       })();
     }
 
