@@ -189,7 +189,11 @@
           this.mapYouAreHere.style.display = '';
         }
         if (this.mapPinnedNote) {
-          if (mapData.note) {
+          if (mapData.note && mapData.notePin) {
+            const { x, y, rot } = mapData.notePin;
+            this.mapPinnedNote.style.left = `${100 * x / 640}%`;
+            this.mapPinnedNote.style.top = `${100 * y / 340}%`;
+            this.mapPinnedNote.style.transform = `translate(-50%, -50%) rotate(${rot}rad)`;
             if (this.pinnedNoteTitle) this.pinnedNoteTitle.textContent = mapData.note.title || 'Climber’s Note';
             if (this.pinnedNoteCta) {
               if (inputMode === 'touch') {

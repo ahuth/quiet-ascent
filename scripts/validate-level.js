@@ -333,6 +333,7 @@
   }
   const ui = Object.assign(Object.create(QA.UIManager.prototype), {
     mapModal: { classList: { add() {}, remove() {} } }, _releasePointerLock() {},
+    mapPinnedNote: { style: {}, classList: { add() {}, remove() {} } },
     mapYouAreHere: { style: {}, setAttribute(key, value) { this[key] = value; } },
   });
   for (const camp of [...level.campsites, level.campsites[0]]) {
@@ -342,6 +343,18 @@
       continue;
     }
     ui.openMap(board);
+    if (board.note) {
+      const paper = board.mesh.parent.children.find(child => child.name === 'pinned-note');
+      const style = ui.mapPinnedNote.style;
+      // Project the physical paper back through the framed SVG viewport.
+      const x = 320 + paper.position.x * 1280 / 1.76 * 340 / 553;
+      const y = 170 + ((1.48 - paper.position.y) * 680 / 0.935 - 43.5) * 340 / 553;
+      if (!(Math.abs(parseFloat(style.left) * 6.4 - x) < 1e-6 &&
+            Math.abs(parseFloat(style.top) * 3.4 - y) < 1e-6 &&
+            style.transform.includes(`rotate(${-paper.rotation.z}rad)`))) {
+        errors.push(`Pinned note differs from kiosk at ${camp.name}`);
+      }
+    }
     if (ui.mapYouAreHere.transform !== board.markerTransform) errors.push(`Wrong marker at ${camp.name}`);
   }
 

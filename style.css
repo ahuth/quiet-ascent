@@ -734,14 +734,17 @@ html, body {
   background: #d7e1c9;
 }
 
-/* Keep the note accessible without covering either route. */
+/* Match the kiosk paper in the map's 640 × 340 coordinate space. */
 .map-pinned-note {
-  position: relative;
-  align-self: center;
-  width: min(100%, 210px);
-  padding: 20px 14px 13px;
+  position: absolute;
+  box-sizing: border-box;
+  width: calc(100% * 110 / 640);
+  height: calc(100% * 132 / 340);
+  container-type: inline-size;
+  padding: 5% 1% 1%;
+  justify-content: space-evenly;
   background: linear-gradient(165deg, #fffaf0 0%, #f4e6c8 100%);
-  border: 1px solid rgba(128, 102, 74, 0.36);
+  border: 0;
   border-radius: 5px;
   box-shadow: 0 10px 24px rgba(34, 24, 14, 0.34), 0 2px 5px rgba(34, 24, 14, 0.18);
   color: #2b221a;
@@ -749,8 +752,8 @@ html, body {
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  gap: 0;
+  transition: box-shadow 0.18s ease;
   z-index: 4;
 }
 
@@ -760,24 +763,23 @@ html, body {
 
 .map-pinned-note:hover {
   box-shadow: 0 14px 30px rgba(34, 24, 14, 0.42), 0 3px 8px rgba(34, 24, 14, 0.22);
-  transform: scale(1.04) rotate(0deg) !important;
 }
 
 .pinned-tack {
   position: absolute;
-  top: 7px;
+  top: 12.5%;
   left: 50%;
-  width: 13px;
-  height: 13px;
-  margin-left: -6.5px;
+  width: 14%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #ff8598 0%, #d9445b 65%, #992236 100%);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1cqw 4cqw rgba(0, 0, 0, 0.35);
 }
 
 .pinned-note-title {
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 13.5px;
+  font-size: 13cqw;
   font-weight: 700;
   line-height: 1.25;
   color: #261d16;
@@ -787,13 +789,13 @@ html, body {
 .pinned-note-lines {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 2px 4px;
+  gap: 3cqw;
+  padding: 1cqw 4cqw;
 }
 
 .pinned-note-lines span {
   display: block;
-  height: 2px;
+  height: 1.5cqw;
   border-radius: 2px;
   background: rgba(94, 76, 56, 0.28);
 }
@@ -808,15 +810,19 @@ html, body {
 
 .pinned-note-cta {
   margin-top: 2px;
-  padding: 5px 8px;
+  padding: 3cqw 4cqw;
   border-radius: 999px;
   background: rgba(217, 79, 100, 0.13);
   border: 1px solid rgba(217, 79, 100, 0.34);
   color: #a62c40;
-  font-size: 11px;
+  font-size: 11cqw;
   font-weight: 700;
   text-align: center;
   letter-spacing: 0.02em;
+}
+
+@container (max-width: 85px) {
+  .pinned-note-lines { display: none; }
 }
 
 .trail-map-svg {

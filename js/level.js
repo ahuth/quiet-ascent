@@ -9,6 +9,10 @@
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
+  // Fit the 640 × 340 SVG inside the sign below its header.
+  const mapFrame = { x: 22, y: 107, width: 1236, height: 553 };
+  const mapScale = Math.min(mapFrame.width / 640, mapFrame.height / 340);
+
   class Phase1Level {
     constructor(scene, world, textures) {
       this.scene = scene;
@@ -299,8 +303,8 @@
         const hereEl = clone.querySelector('#map-you-are-here');
         hereEl.setAttribute('transform', markerTransform);
         clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-        clone.setAttribute('width', '1236');
-        clone.setAttribute('height', '556');
+        clone.setAttribute('width', mapFrame.width);
+        clone.setAttribute('height', mapFrame.height);
         clone.setAttribute(
           'style',
           'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;'
@@ -313,10 +317,7 @@
           drawSignChrome();
 
           // Draw crisp topographic map framed inside the sign body
-          const mapX = 22;
-          const mapY = 107;
-          const mapW = w - 44;
-          const mapH = h - 127;
+          const { x: mapX, y: mapY, width: mapW, height: mapH } = mapFrame;
           ctx.save();
           if ('filter' in ctx) {
             ctx.filter = 'contrast(1.06) saturate(1.1)';
@@ -1141,27 +1142,28 @@
       // Visibly pinned climber's note stuck to a unique spot on the front of the 3D map board!
       let pinnedNoteGroup = null;
       if (note) {
-        const px = notePin && notePin.x !== undefined ? notePin.x : 0.55;
-        const py = notePin && notePin.y !== undefined ? notePin.y : -0.2;
-        const prot = notePin && notePin.rot !== undefined ? notePin.rot : -0.1;
-
+        // Note centers and dimensions use SVG units, with Y increasing down.
+        const units = 1.76 / 1280;
+        const px = mapFrame.x + mapFrame.width / 2 + (notePin.x - 320) * mapScale;
+        const py = mapFrame.y + mapFrame.height / 2 + (notePin.y - 170) * mapScale;
         pinnedNoteGroup = new THREE.Group();
-        pinnedNoteGroup.position.set(px, 1.48 + py, 0.118);
-        pinnedNoteGroup.rotation.z = prot;
-
-        const paper = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 0.014), this.matPaper);
+        pinnedNoteGroup.name = 'pinned-note';
+        pinnedNoteGroup.position.set((px - 640) * units, 1.48 + (340 - py) * units, 0.118);
+        pinnedNoteGroup.rotation.z = -notePin.rot;
+        const scale = units * mapScale;
+        const paper = new THREE.Mesh(new THREE.BoxGeometry(110 * scale, 132 * scale, 0.014), this.matPaper);
         paper.castShadow = true;
         pinnedNoteGroup.add(paper);
 
         for (let l = 0; l < 3; l++) {
-          const line = new THREE.Mesh(new THREE.BoxGeometry(0.22 - (l === 2 ? 0.06 : 0), 0.018, 0.004), this.matDarkWood);
-          line.position.set(-0.01, 0.06 - l * 0.075, 0.009);
+          const line = new THREE.Mesh(new THREE.BoxGeometry((l === 2 ? 52 : 76) * scale, 0.018, 0.004), this.matDarkWood);
+          line.position.set(-0.01, (20 - l * 22) * scale, 0.009);
           pinnedNoteGroup.add(line);
         }
 
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.024, 10), this.matCoralCue);
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(7 * scale, 8 * scale, 0.024, 10), this.matCoralCue);
         pin.rotation.x = Math.PI / 2;
-        pin.position.set(0, 0.155, 0.014);
+        pin.position.set(0, 49.5 * scale, 0.014);
         pinnedNoteGroup.add(pin);
 
         kiosk.add(pinnedNoteGroup);
@@ -1190,6 +1192,7 @@
         elevTag: elevTag || 'SECTION 1',
         markerTransform,
         note: note || null,
+        notePin,
         read: false,
         position: kioskWorldPos.clone(),
         mesh: mapPanel,
@@ -1483,7 +1486,7 @@
         rotY: 0.38,
         locationTag: 'PINEHEAD BASE CAMP — FOOTHILLS TRAILHEAD',
         elevTag: 'TRAILHEAD',
-        notePin: { x: 0.56, y: -0.22, rot: -0.1 },
+        notePin: { x: 535, y: 260, rot: 0.1 },
         note: {
           title: 'Trailhead Register',
           body:
@@ -1761,7 +1764,7 @@
         rotY: -0.55,
         locationTag: 'WOODLAND CAMP — FIRST RIDGE OVERLOOK',
         elevTag: 'FIRST RIDGE',
-        notePin: { x: 0.54, y: 0.22, rot: -0.14 },
+        notePin: { x: 530, y: 80, rot: 0.14 },
         note: {
           title: 'First Sight of the Peak',
           body:
@@ -2052,7 +2055,7 @@
       this._addTrailMapBoard({
         id: 'trail-map-slate', pos: new V(24, 27, -433), rotY: -0.85,
         locationTag: 'SLATE CAMP — ABOVE ALDER FEN', elevTag: 'SLATE RIDGE',
-        notePin: { x: -0.54, y: -0.18, rot: 0.12 },
+        notePin: { x: 67, y: 215, rot: -0.12 },
         note: {
           title: 'Above the Alders',
           body: 'I came up here with wet socks and a pocket full of alder cones. I hung the socks by the fire. The cones opened in the warmth.\n\nThere are tiny winged seeds all through my bedroll now.',
