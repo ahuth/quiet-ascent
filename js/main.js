@@ -743,7 +743,7 @@
         this.jumpHintDismissTimer = 0;
         for (const c of camps) c.visited = c.id === 0;
         for (const it of this.level.interactables) {
-          if (it.type === 'note') it.read = false;
+          if (it.type === 'map' && it.note) it.read = false;
         }
       } else {
         camp.visited = true;
@@ -840,11 +840,7 @@
         this.hasInteractPrompt = true;
         this.ui.showPrompt(nearest.promptText, this.input.lastInputMode, this.input.gamepadType);
         if (this.input.interactPressed) {
-          if (nearest.type === 'note') {
-            nearest.read = true;
-            this.sound.playNoteOpen();
-            this.ui.openNote(nearest, this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
-          } else if (nearest.type === 'map') {
+          if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
           }

@@ -895,7 +895,7 @@
     }
 
     _addCampsiteFurnishings(cfg) {
-      const { id, name, elevationLabel, pos, tentOffset, tentRot, tentMat, fireOffset, noteOffset, note, spawnPos, triggerRadius } = cfg;
+      const { id, name, elevationLabel, pos, tentOffset, tentRot, tentMat, fireOffset, spawnPos, triggerRadius } = cfg;
 
       const campGroup = new THREE.Group();
       campGroup.position.copy(pos);
@@ -1019,117 +1019,6 @@
           offset: i / 6,
           speed: 0.24 + (i % 3) * 0.05,
         });
-      }
-
-      if (note && noteOffset) {
-        const noteStand = new THREE.Group();
-        noteStand.position.set(noteOffset.x, 0, noteOffset.z);
-        noteStand.rotation.y = Math.atan2(-noteOffset.x, -noteOffset.z);
-
-        const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.62, 8), this.matDarkWood);
-        stump.position.y = 0.31;
-        stump.castShadow = true;
-        stump.receiveShadow = true;
-        noteStand.add(stump);
-
-        const rest = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.66), this.matWood);
-        rest.position.set(0, 0.68, -0.02);
-        rest.rotation.x = 0.44;
-        rest.castShadow = true;
-        noteStand.add(rest);
-
-        const letterGroup = new THREE.Group();
-        letterGroup.position.set(0, 0.72, 0.0);
-        letterGroup.rotation.x = 0.44;
-
-        const paper = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.035, 0.58), this.matPaper);
-        paper.castShadow = true;
-        letterGroup.add(paper);
-
-        const waxSeal = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.025, 10), this.matCoralCue);
-        waxSeal.position.set(0, 0.024, 0.02);
-        letterGroup.add(waxSeal);
-
-        const ribbonBand = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.015, 0.055), this.matCoralCue);
-        ribbonBand.position.set(0, 0.016, 0.02);
-        letterGroup.add(ribbonBand);
-
-        noteStand.add(letterGroup);
-
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.085, 2.05, 6), this.matDarkWood);
-        post.position.set(0, 1.02, -0.44);
-        post.castShadow = true;
-        noteStand.add(post);
-
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.62), this.matDarkWood);
-        arm.position.set(0, 1.92, -0.18);
-        arm.castShadow = true;
-        noteStand.add(arm);
-
-        const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 6), this.matIron);
-        lanternCap.position.set(0, 1.78, 0.06);
-        const lanternGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.24, 6), this.matAmberGlow);
-        lanternGlow.position.set(0, 1.62, 0.06);
-        noteStand.add(lanternCap, lanternGlow);
-
-        const lanternWorldPos = pos.clone().add(noteOffset).add(new THREE.Vector3(0, 1.45, 0));
-        this._registerVirtualLight(lanternWorldPos, 0xffcf6e, 1.45, 8.5, 1.4, null);
-        this._addProjectedLanternLight(noteStand, 0, 1.56, 0.06, 2.35);
-
-        const streamerGeo = new THREE.PlaneGeometry(0.75, 0.22);
-        streamerGeo.translate(0.375, 0, 0);
-        const streamer = new THREE.Mesh(
-          streamerGeo,
-          new THREE.MeshToonMaterial({
-            color: 0xf24764,
-            emissive: 0x5c1120,
-            emissiveIntensity: 0.35,
-            side: THREE.DoubleSide,
-            gradientMap: this.textures ? this.textures.toonRampSoft : null,
-          })
-        );
-        streamer.position.set(0, 1.88, -0.44);
-        streamer.rotation.y = 0.4;
-        noteStand.add(streamer);
-        this.pennants.push({ mesh: streamer, phase: id * 1.3 + 0.5 });
-
-        campGroup.add(noteStand);
-
-        this.wallColliders.push({
-          type: 'cylinder',
-          cx: pos.x + noteOffset.x,
-          cz: pos.z + noteOffset.z,
-          radius: 0.48,
-          minY: pos.y,
-          maxY: pos.y + 2.1,
-        });
-
-        const interactable = {
-          type: 'note',
-          id: `note-${id}`,
-          campTag: name.toUpperCase(),
-          elevationLabel: elevationLabel || '',
-          title: note.title,
-          body: note.body,
-          signature: note.signature,
-          position: pos.clone().add(noteOffset),
-          mesh: letterGroup,
-          baseY: 0.72,
-          read: false,
-          promptText: 'Read Note',
-          radius: 3.1,
-        };
-        this.interactables.push(interactable);
-
-        const noteWorld = pos.clone().add(noteOffset);
-        for (let s = 0; s < 4; s++) {
-          const mote = new THREE.Mesh(
-            this._sharedMoteGeo,
-            new THREE.MeshBasicMaterial({ color: 0xffe99e, transparent: true, opacity: 0.75 })
-          );
-          this.scene.add(mote);
-          this.noteSparkles.push({ mesh: mote, origin: noteWorld.clone(), offset: s / 4, interactable });
-        }
       }
 
       this.scene.add(campGroup);
@@ -1653,10 +1542,8 @@
         pos: basePos,
         tentOffset: null,
         fireOffset: new THREE.Vector3(2.8, 0, -2.2),
-        noteOffset: null,
         spawnPos: new THREE.Vector3(-8, 0.08, 92.0),
         triggerRadius: 9.0,
-        note: null,
       });
     }
 
@@ -1892,10 +1779,8 @@
         tentRot: 0.45,
         tentMat: this.matTentWarm,
         fireOffset: new THREE.Vector3(-0.5, 0, -1.0),
-        noteOffset: null,
         spawnPos: new THREE.Vector3(39.0, y + 0.08, -152.0),
         triggerRadius: 11.5,
-        note: null,
       });
     }
 
@@ -2167,17 +2052,18 @@
       this._addTrailMapBoard({
         id: 'trail-map-slate', pos: new V(24, 27, -433), rotY: -0.85,
         locationTag: 'SLATE CAMP — ABOVE ALDER FEN', elevTag: 'SLATE RIDGE',
-      });
-      this._addCampsiteFurnishings({
-        id: 2, name: 'Slate Camp', elevationLabel: 'Above Alder Fen',
-        pos: new V(19, 27, -433), spawnPos: new V(22, 27.08, -430), triggerRadius: 7,
-        tentOffset: new V(-4, 0, -3), tentRot: 0.75, tentMat: this.matTentTeal,
-        fireOffset: new V(0, 0, -1), noteOffset: new V(3, 0, -3),
+        notePin: { x: -0.54, y: -0.18, rot: 0.12 },
         note: {
           title: 'Above the Alders',
           body: 'I came up here with wet socks and a pocket full of alder cones. I hung the socks by the fire. The cones opened in the warmth.\n\nThere are tiny winged seeds all through my bedroll now.',
           signature: '- Arlo',
         },
+      });
+      this._addCampsiteFurnishings({
+        id: 2, name: 'Slate Camp', elevationLabel: 'Above Alder Fen',
+        pos: new V(19, 27, -433), spawnPos: new V(22, 27.08, -430), triggerRadius: 7,
+        tentOffset: new V(-4, 0, -3), tentRot: 0.75, tentMat: this.matTentTeal,
+        fireOffset: new V(0, 0, -1),
       });
     }
 
@@ -2251,13 +2137,6 @@
         );
         sm.mesh.scale.setScalar(0.65 + t * 1.85);
         sm.mesh.material.opacity = (1 - t) * 0.4;
-      }
-
-      for (const item of this.interactables) {
-        if (item.type === 'note' && item.mesh) {
-          const base = item.baseY !== undefined ? item.baseY : 0.72;
-          item.mesh.position.y = base + Math.sin(time * 2.4) * (item.read ? 0.004 : 0.016);
-        }
       }
 
       for (const sp of this.noteSparkles) {
