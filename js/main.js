@@ -102,6 +102,7 @@
       this.isSliding = false;
       this.slideTimer = 0;
       this.slideDustTimer = 0;
+      this.onTerrain = true;
       this.crouchGraceTimer = 0; // Allows tap-crouch + jump Long Jump smoothly!
       this.isLongJumping = false;
       this.clamberState = null; // { startPos, endPos, timer, duration }
@@ -987,26 +988,29 @@
 
       // Trigger a crisp forward SLIDE if running and Crouch is pressed!
       if (this.grounded && !this.isSliding && this.input.crouchPressed && currentHorizSpeed >= 4.2) {
-        this.isSliding = true;
-        this.isCrouching = true;
-        this.slideTimer = 0;
-        this.slideDustTimer = 0;
-        const slideDir =
-          inputMag > 0.15
-            ? inputDir.clone()
-            : new THREE.Vector3(this.playerVel.x / currentHorizSpeed, 0, this.playerVel.z / currentHorizSpeed);
-        const burstSpeed = Math.max(9.8, currentHorizSpeed * 1.2);
-        this.playerVel.x = slideDir.x * burstSpeed;
-        this.playerVel.z = slideDir.z * burstSpeed;
-        this.playerYaw = Math.atan2(slideDir.x, slideDir.z);
-        this.ada.triggerSquash(0.76);
-        this.sound.playSlide(this.groundSurface);
-        this._spawnDust(this.playerPos, 5, 1.8);
+        this._startSlide(inputDir, inputMag, false);
       }
 
-      // Update active Slide decay or exit
+      // Compute directional terrain slope along Ada's velocity (+ = uphill, 0 = flat/platform, - = downhill)
+      let slideDirSlope = 0;
+      if (this.isSliding && this.grounded && this.onTerrain && this.world && this.world.getTerrainGradient) {
+        const spd = Math.hypot(this.playerVel.x, this.playerVel.z);
+        if (spd > 0.25) {
+          const grad = this.world.getTerrainGradient(this.playerPos.x, this.playerPos.z, 0.65);
+          if (grad) {
+            slideDirSlope = (this.playerVel.x * grad.gx + this.playerVel.z * grad.gz) / spd;
+          }
+        }
+      }
+
+      // Update active Slide decay or exit (downhill lasts longer than flat, flat lasts longer than uphill)
       if (this.isSliding) {
-        this.slideTimer += dt;
+        // Scale slide timer rate by terrain slope: downhill stretches duration, uphill shortens it
+        const slopeTimerRate =
+          slideDirSlope < -0.06
+            ? Math.max(0.18, 1 + slideDirSlope * 2.5)
+            : 1 + Math.max(0, slideDirSlope) * 1.45;
+        this.slideTimer += dt * slopeTimerRate;
         const spd = Math.hypot(this.playerVel.x, this.playerVel.z);
         const underLowRoof = !this._hasStandingHeadroom();
 
@@ -1046,17 +1050,21 @@
 
       // Horizontal acceleration (preserves forward burst cleanly during a Slide or Long Jump!)
       if (this.isSliding && this.grounded) {
-        // Smooth momentum slide with gentle friction + subtle steering
+        // Smooth momentum slide: downhill reduces friction (or gently accelerates on steep slopes), uphill brakes faster
         const spd = Math.hypot(this.playerVel.x, this.playerVel.z);
         if (spd > 0.01) {
           const underLowRoof = !this._hasStandingHeadroom();
-          const friction = underLowRoof ? 3.2 : 6.2;
-          const newSpd = Math.max(0, spd - friction * dt);
+          const baseFriction = underLowRoof ? 3.2 : 6.2;
+          const slopeNetDecel =
+            slideDirSlope < 0
+              ? baseFriction + slideDirSlope * 16.5 // downhill: less friction, can gently accelerate on steep hills
+              : baseFriction + slideDirSlope * 18.0; // uphill: extra gravity drag
+          const newSpd = Math.min(13.8, Math.max(0, spd - slopeNetDecel * dt));
           const scale = newSpd / spd;
           this.playerVel.x *= scale;
           this.playerVel.z *= scale;
         }
-        // Subtle steering so Ada can curve cleanly under arches
+        // Subtle steering so Ada can curve cleanly under arches and along downhill trails
         this.playerVel.x += inputDir.x * inputMag * 5.0 * dt;
         this.playerVel.z += inputDir.z * inputMag * 5.0 * dt;
         const curSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
@@ -1194,6 +1202,7 @@
 
       let landedY = null;
       let landedSurface = 'grass';
+      let landedOnTerrain = false;
 
       const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
       if (nearbyPlats) {
@@ -1212,20 +1221,35 @@
 
       // Check Grotto meadow floor (only inside the Grotto; returns null over Cloud Sea!)
       const grottoY = this.world.getGrottoGroundHeight(this.playerPos.x, this.playerPos.z);
-      if (grottoY !== null && this.playerPos.y <= grottoY + 0.06 && (landedY === null || grottoY > landedY)) {
-        landedY = grottoY;
-        landedSurface = 'grass';
+      if (grottoY !== null) {
+        // Never snap Ada back to the ground while she is actively launching upward (playerVel.y > 0.8),
+        // which previously cancelled Long Jumps on frame 1 on high-refresh displays or uphill slopes!
+        const grottoSnap = wasGrounded ? 0.24 : 0.06;
+        if (this.playerVel.y <= 0.8 && this.playerPos.y <= grottoY + grottoSnap && (landedY === null || grottoY > landedY)) {
+          landedY = grottoY;
+          landedSurface = 'grass';
+          landedOnTerrain = true;
+        } else if (this.playerVel.y > 0.8 && this.playerPos.y < grottoY) {
+          // Jumping up a steep slope: keep Ada above the terrain surface without killing her upward jump velocity
+          this.playerPos.y = grottoY;
+        }
       }
 
       if (landedY !== null) {
         const impact = -this.playerVel.y;
+        const wasLongJumping = this.isLongJumping;
         this.playerPos.y = landedY;
         this.playerVel.y = 0;
         this.grounded = true;
         this.isLongJumping = false;
         this.groundSurface = landedSurface;
+        this.onTerrain = landedOnTerrain;
 
-        if (!wasGrounded && impact > 3.2) {
+        // Land directly into a sleek Slide if holding Crouch/Shift after a Jump or Long Jump!
+        const landHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+        if (!wasGrounded && this.input.crouchHeld && (wasLongJumping || landHorizSpeed >= 2.8 || inputMag > 0.25)) {
+          this._startSlide(inputDir, inputMag, true);
+        } else if (!wasGrounded && impact > 3.2) {
           this.ada.triggerSquash(Math.max(0.74, 1 - impact * 0.017));
           this.sound.playLand(impact);
           this._spawnDust(this.playerPos, 4, 1.5);
@@ -1266,6 +1290,29 @@
 
       this._syncAdaVisuals(dt);
       this._checkCampsitesAndInteractables();
+    }
+
+    _startSlide(inputDir, inputMag, fromAir = false) {
+      const currentHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+      this.isSliding = true;
+      this.isCrouching = true;
+      this.slideTimer = 0;
+      this.slideDustTimer = 0;
+      const slideDir =
+        inputMag > 0.15
+          ? inputDir.clone()
+          : currentHorizSpeed > 0.5
+          ? new THREE.Vector3(this.playerVel.x / currentHorizSpeed, 0, this.playerVel.z / currentHorizSpeed)
+          : new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+      const burstSpeed = fromAir
+        ? Math.max(9.8, Math.min(13.2, currentHorizSpeed * 1.05))
+        : Math.max(9.8, currentHorizSpeed * 1.2);
+      this.playerVel.x = slideDir.x * burstSpeed;
+      this.playerVel.z = slideDir.z * burstSpeed;
+      this.playerYaw = Math.atan2(slideDir.x, slideDir.z);
+      this.ada.triggerSquash(0.76);
+      this.sound.playSlide(this.groundSurface);
+      this._spawnDust(this.playerPos, 5, 1.8);
     }
 
     _syncAdaVisuals(dt) {
