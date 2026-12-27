@@ -25,7 +25,7 @@
       this.prevGpButtons = [];
       this.lastInputMode = 'keyboard'; // 'keyboard' | 'gamepad' | 'touch'
 
-      // Touch state (Left: hold = forward, release = jump, double-tap = long jump, swipe down = slide; Right: accelerated swipe look)
+      // Touch state (Left: hold = forward, slow/standing drag down = back up, swipe up = jump, flick down = slide/dive, down->up = long jump; Right: accelerated swipe look)
       this.touchMoveTouch = null;
       this.touchRightTouch = null;
       this.touchMoveX = 0;
@@ -39,8 +39,9 @@
       this.touchCrouchHeld = false;
       this.touchCrouchJustPressed = false;
       this._touchCrouchReleaseNext = false;
-      this._lastLeftEndTime = 0;
       this._touchInteractQueued = false;
+      this.playerHorizSpeed = 0;
+      this.playerInWater = false;
 
       this._stickBaseEl = document.getElementById('touch-stick-base');
       this._stickKnobEl = document.getElementById('touch-stick-knob');
@@ -217,6 +218,11 @@
       this._touchInteractQueued = true;
     }
 
+    setPlayerContext(horizSpeed, inWater) {
+      this.playerHorizSpeed = horizSpeed || 0;
+      this.playerInWater = !!inWater;
+    }
+
     _resetTouchState() {
       this.touchMoveTouch = null;
       this.touchRightTouch = null;
@@ -231,7 +237,6 @@
       this.touchCrouchHeld = false;
       this.touchCrouchJustPressed = false;
       this._touchCrouchReleaseNext = false;
-      this._lastLeftEndTime = 0;
       if (this._stickBaseEl) this._stickBaseEl.classList.remove('active');
     }
 
@@ -261,8 +266,16 @@
     }
 
     _bindTouchEvents() {
-      const SWIPE_THRESHOLD = 28;
-      const DOUBLE_TAP_WINDOW_MS = 280;
+      const SWIPE_UP_THRESHOLD = 26;
+      const SWIPE_DOWN_THRESHOLD = 26;
+      const BACK_THRESHOLD = 22;
+      const LONG_JUMP_UP_THRESHOLD = 24;
+      const HOLD_INTENT_DELAY_MS = 75;
+      const FLICK_MIN_VEL = 0.2; // px/ms (200 px/s)
+      const FLICK_MAX_MS = 190;
+      const SLIDE_MIN_SPEED = 3.8;
+
+      this._touchHoldIntentDelayMs = HOLD_INTENT_DELAY_MS;
 
       this.canvas.addEventListener(
         'touchstart',
@@ -275,27 +288,27 @@
           for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
             if (t.clientX < halfW && !this.touchMoveTouch) {
-              // Left side: hold = move forward, release = jump, double-tap = long jump, swipe down = slide
-              const isDoubleTap = now - this._lastLeftEndTime < DOUBLE_TAP_WINDOW_MS;
+              // Left side: brief intent window so dragging down from rest backs up cleanly without lunging forward,
+              // and flicking up from rest jumps in place cleanly.
               this.touchMoveTouch = {
                 id: t.identifier,
+                startY: t.clientY,
                 anchorY: t.clientY,
                 curY: t.clientY,
+                lastMoveY: t.clientY,
                 maxY: t.clientY,
-                state: isDoubleTap ? 'longjump' : 'run', // 'run' | 'crouch' | 'longjump'
+                minY: t.clientY,
+                startTime: now,
+                lastMoveTime: now,
+                strokeStartY: t.clientY,
+                strokeStartTime: now,
+                stateTime: now,
+                jumpCooldownUntil: 0,
+                hadForward: false,
+                state: 'pending', // 'pending' | 'run' | 'back' | 'slide' | 'after_jump'
               };
               this.touchMoveX = 0;
-              this.touchMoveZ = -1;
-
-              if (isDoubleTap) {
-                this._lastLeftEndTime = 0;
-                this.touchLongJumpJustPressed = true;
-                this.touchJumpJustPressed = true;
-                this.touchJumpHoldTimer = 0.24;
-                this.touchCrouchHeld = true;
-                this._touchCrouchReleaseNext = true;
-                this._showTouchRipple(t.clientX, t.clientY, false);
-              }
+              this.touchMoveZ = 0;
             } else if (t.clientX >= halfW && !this.touchRightTouch) {
               // Right side: direct swipe look with progressive distance acceleration (no continuous hold spin)
               this.touchRightTouch = {
@@ -315,37 +328,175 @@
         (e) => {
           e.preventDefault();
           this.lastInputMode = 'touch';
+          const now = performance.now();
 
           for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
 
             if (this.touchMoveTouch && t.identifier === this.touchMoveTouch.id) {
               const mt = this.touchMoveTouch;
+              const prevY = mt.curY;
+              const prevMoveTime = mt.lastMoveTime;
+              const stepDy = t.clientY - prevY;
               mt.curY = t.clientY;
-              this.touchMoveX = 0;
-              this.touchMoveZ = -1;
+              mt.lastMoveY = prevY;
+              mt.lastMoveTime = now;
 
-              if (mt.state === 'run') {
-                if (mt.curY - mt.anchorY > SWIPE_THRESHOLD) {
-                  // Swipe Down -> Slide / Crouch / Dive
-                  mt.state = 'crouch';
-                  mt.maxY = mt.curY;
-                  this.touchCrouchHeld = true;
-                  this.touchCrouchJustPressed = true;
-                  this._touchCrouchReleaseNext = false;
-                  this._showTouchRipple(t.clientX, t.clientY, true);
+              if (mt.state === 'pending') {
+                if (mt.anchorY - mt.curY >= SWIPE_UP_THRESHOLD) {
+                  // Standing swipe up -> Jump in place
+                  mt.state = 'after_jump';
+                  mt.minY = mt.curY;
+                  mt.stateTime = now;
+                  mt.hadForward = false;
+                  mt.jumpCooldownUntil = now + 260;
+                  this.touchMoveX = 0;
+                  this.touchMoveZ = 0;
+                  this.touchJumpJustPressed = true;
+                  this.touchJumpHoldTimer = 0.22;
+                  this._showTouchRipple(t.clientX, t.clientY, false);
+                } else if (mt.curY - mt.anchorY >= BACK_THRESHOLD) {
+                  // Drag down from rest -> Dive in water, or Back Up on land
+                  if (this.playerInWater) {
+                    mt.state = 'slide';
+                    mt.maxY = mt.curY;
+                    mt.stateTime = now;
+                    this.touchMoveX = 0;
+                    this.touchMoveZ = -1;
+                    this.touchCrouchHeld = true;
+                    this.touchCrouchJustPressed = true;
+                    this._touchCrouchReleaseNext = false;
+                    this._showTouchRipple(t.clientX, t.clientY, true);
+                  } else {
+                    mt.state = 'back';
+                    mt.maxY = mt.curY;
+                    mt.stateTime = now;
+                    this.touchMoveX = 0;
+                    this.touchMoveZ = 1;
+                    this.touchCrouchHeld = false;
+                  }
+                } else if (now - mt.startTime >= HOLD_INTENT_DELAY_MS) {
+                  mt.state = 'run';
+                  mt.anchorY = mt.curY;
+                  mt.strokeStartY = mt.curY;
+                  mt.strokeStartTime = now;
+                  this.touchMoveX = 0;
+                  this.touchMoveZ = -1;
                 }
-              } else if (mt.state === 'crouch') {
+              } else if (mt.state === 'run') {
+                this.touchMoveX = 0;
+                this.touchMoveZ = -1;
+
+                // Track stroke start cleanly when starting a fresh vertical motion from neutral
+                if (now - prevMoveTime > 120) {
+                  mt.strokeStartY = prevY;
+                  mt.strokeStartTime = now;
+                  if (Math.abs(prevY - mt.anchorY) < 10) {
+                    mt.anchorY = prevY;
+                  }
+                } else if (Math.abs(mt.curY - mt.anchorY) < 8) {
+                  mt.strokeStartY = mt.curY;
+                  mt.strokeStartTime = now;
+                } else if ((stepDy > 0 && prevY < mt.strokeStartY) || (stepDy < 0 && prevY > mt.strokeStartY)) {
+                  mt.strokeStartY = prevY;
+                  mt.strokeStartTime = now;
+                }
+
+                if (mt.anchorY - mt.curY >= SWIPE_UP_THRESHOLD && now >= mt.jumpCooldownUntil) {
+                  // Swipe up while running -> Jump (keeps running forward while held)
+                  mt.state = 'after_jump';
+                  mt.minY = mt.curY;
+                  mt.stateTime = now;
+                  mt.hadForward = true;
+                  mt.jumpCooldownUntil = now + 280;
+                  this.touchJumpJustPressed = true;
+                  this.touchJumpHoldTimer = 0.22;
+                  this._showTouchRipple(t.clientX, t.clientY, false);
+                } else if (mt.curY - mt.anchorY >= SWIPE_DOWN_THRESHOLD) {
+                  const dtMs = Math.max(1, now - mt.strokeStartTime);
+                  const downDist = mt.curY - mt.strokeStartY;
+                  const singleStepFast = stepDy >= 14;
+                  const isQuickFlick = singleStepFast || downDist / dtMs >= FLICK_MIN_VEL || dtMs <= FLICK_MAX_MS;
+
+                  if (this.playerInWater || (this.playerHorizSpeed >= SLIDE_MIN_SPEED && isQuickFlick)) {
+                    // Quick flick down while running -> Slide (or Dive in water)
+                    mt.state = 'slide';
+                    mt.maxY = mt.curY;
+                    mt.stateTime = now;
+                    this.touchCrouchHeld = true;
+                    this.touchCrouchJustPressed = true;
+                    this._touchCrouchReleaseNext = false;
+                    this._showTouchRipple(t.clientX, t.clientY, true);
+                  } else {
+                    // Slow drag down (or low speed) -> Back Up
+                    mt.state = 'back';
+                    mt.maxY = mt.curY;
+                    mt.stateTime = now;
+                    this.touchMoveX = 0;
+                    this.touchMoveZ = 1;
+                    this.touchCrouchHeld = false;
+                  }
+                }
+              } else if (mt.state === 'slide') {
+                this.touchMoveX = 0;
+                this.touchMoveZ = -1;
                 this.touchCrouchHeld = true;
                 if (mt.curY > mt.maxY) mt.maxY = mt.curY;
-                // Swipe Down -> Up also triggers Long Jump cleanly
-                if (mt.maxY - mt.curY > SWIPE_THRESHOLD) {
-                  mt.state = 'longjump';
-                  this.touchLongJumpJustPressed = true;
-                  this.touchJumpJustPressed = true;
-                  this.touchJumpHoldTimer = 0.24;
-                  this._touchCrouchReleaseNext = true;
-                  this._showTouchRipple(t.clientX, t.clientY, false);
+
+                if (mt.maxY - mt.curY >= LONG_JUMP_UP_THRESHOLD) {
+                  if (this.playerInWater) {
+                    // Swipe up while diving -> Surface and keep swimming forward
+                    mt.state = 'run';
+                    mt.anchorY = mt.curY;
+                    mt.strokeStartY = mt.curY;
+                    mt.strokeStartTime = now;
+                    this.touchCrouchHeld = false;
+                  } else {
+                    // Quick Down -> Up while running -> Long Jump!
+                    mt.state = 'after_jump';
+                    mt.minY = mt.curY;
+                    mt.stateTime = now;
+                    mt.hadForward = true;
+                    mt.jumpCooldownUntil = now + 320;
+                    this.touchLongJumpJustPressed = true;
+                    this.touchJumpJustPressed = true;
+                    this.touchJumpHoldTimer = 0.24;
+                    this.touchCrouchHeld = true;
+                    this._touchCrouchReleaseNext = true;
+                    this._showTouchRipple(t.clientX, t.clientY, false);
+                  }
+                }
+              } else if (mt.state === 'back') {
+                this.touchMoveX = 0;
+                this.touchMoveZ = 1;
+                this.touchCrouchHeld = false;
+                if (mt.curY > mt.maxY) mt.maxY = mt.curY;
+
+                // Dragging back up past the anchor returns smoothly to moving forward
+                if (mt.curY <= mt.anchorY + 6) {
+                  mt.state = 'run';
+                  mt.anchorY = mt.curY;
+                  mt.strokeStartY = mt.curY;
+                  mt.strokeStartTime = now;
+                  this.touchMoveZ = -1;
+                }
+              } else if (mt.state === 'after_jump') {
+                this.touchMoveX = 0;
+                if (mt.curY < mt.minY) mt.minY = mt.curY;
+
+                if (!mt.hadForward && now - mt.stateTime >= 110) {
+                  mt.hadForward = true;
+                }
+                this.touchMoveZ = mt.hadForward ? -1 : 0;
+
+                // Re-anchor back to 'run' once follow-through finishes or thumb starts moving back down
+                if (now >= mt.jumpCooldownUntil || mt.curY - mt.minY >= 12) {
+                  mt.state = 'run';
+                  mt.hadForward = true;
+                  this.touchMoveZ = -1;
+                  mt.anchorY = mt.curY - mt.minY >= 12 ? mt.minY : mt.curY;
+                  mt.strokeStartY = mt.anchorY;
+                  mt.strokeStartTime = now;
                 }
               }
             } else if (this.touchRightTouch && t.identifier === this.touchRightTouch.id) {
@@ -368,22 +519,11 @@
       );
 
       const endTouch = (e) => {
-        const now = performance.now();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const t = e.changedTouches[i];
 
           if (this.touchMoveTouch && t.identifier === this.touchMoveTouch.id) {
-            const mt = this.touchMoveTouch;
-            if (mt.state === 'run') {
-              // Release from running -> Jump!
-              this.touchJumpJustPressed = true;
-              this.touchJumpHoldTimer = 0.22;
-              this._lastLeftEndTime = now;
-              this._showTouchRipple(t.clientX, t.clientY, false);
-            } else {
-              // Releasing from slide or long jump stops cleanly without an extra jump
-              this._lastLeftEndTime = 0;
-            }
+            // Releasing the left thumb stops cleanly — NEVER triggers a jump
             this.touchMoveTouch = null;
             this.touchMoveX = 0;
             this.touchMoveZ = 0;
@@ -569,6 +709,33 @@
         for (let i = 0; i < gp.buttons.length; i++) {
           const b = gp.buttons[i];
           this.prevGpButtons[i] = !!(b && (b.pressed || b.value > 0.35));
+        }
+      }
+
+      // Promote stationary left-touch hold from 'pending' -> 'run', and re-anchor 'after_jump' cleanly
+      if (this.touchMoveTouch) {
+        const mt = this.touchMoveTouch;
+        const now = performance.now();
+        if (mt.state === 'pending' && now - mt.startTime >= (this._touchHoldIntentDelayMs || 75)) {
+          mt.state = 'run';
+          mt.anchorY = mt.curY;
+          mt.strokeStartY = mt.curY;
+          mt.strokeStartTime = now;
+          this.touchMoveX = 0;
+          this.touchMoveZ = -1;
+        } else if (mt.state === 'after_jump') {
+          if (!mt.hadForward && now - mt.stateTime >= 110) {
+            mt.hadForward = true;
+            this.touchMoveZ = -1;
+          }
+          if (now >= mt.jumpCooldownUntil) {
+            mt.state = 'run';
+            mt.hadForward = true;
+            mt.anchorY = mt.curY;
+            mt.strokeStartY = mt.curY;
+            mt.strokeStartTime = now;
+            this.touchMoveZ = -1;
+          }
         }
       }
 

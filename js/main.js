@@ -358,7 +358,7 @@
         }
       } else if (!this.jumpHintDone && nearFirstJumps) {
         this.ui.showControlHint([
-          { key: isTouch ? 'Release Left' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
+          { key: isTouch ? 'Swipe Up Left' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
         ]);
       } else {
         this.ui.hideControlHint();
@@ -1581,6 +1581,7 @@
     _step(dt, render = true) {
       this.elapsedTime += dt;
 
+      this.input.setPlayerContext(Math.hypot(this.playerVel.x, this.playerVel.z), this.inWater);
       this.input.poll(dt);
 
       // Unlock Web Audio on first gamepad activity as well
