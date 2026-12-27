@@ -64,12 +64,11 @@
       this._continuePopoverOpen = false;
       this._loadingCleanup = null;
 
-      // Game progression & Woodland Camp view
+      // Game progression
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
       this.respawning = false;
       this.respawnTimer = 0;
-      this._resetCampView();
 
       // Contextual control hint progression
       this.hasInteractPrompt = false;
@@ -1141,7 +1140,6 @@
 
       this.respawning = false;
       this.respawnTimer = 0;
-      this._resetCampView();
       this.hasInteractPrompt = false;
 
       this.playerPos.copy(camp.spawnPos);
@@ -1404,14 +1402,8 @@
       }
 
       // Camera-relative movement direction (reusing scratch vectors for zero GC!)
-      const held = this.heldMove;
-      if (held && (Math.hypot(this.input.moveX, this.input.moveZ) <= 0.01 ||
-          Math.hypot(this.input.moveX - held.moveX, this.input.moveZ - held.moveZ) > 0.15)) {
-        this.heldMove = null;
-      }
-      const moveYaw = this.heldMove ? this.heldMove.yaw : this.camYaw;
-      this._camFwd.set(-Math.sin(moveYaw), 0, -Math.cos(moveYaw));
-      this._camRight.set(Math.cos(moveYaw), 0, -Math.sin(moveYaw));
+      this._camFwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+      this._camRight.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
 
       const inputDir = this._inputDir.set(0, 0, 0);
       inputDir.addScaledVector(this._camRight, this.input.moveX);
@@ -1934,80 +1926,14 @@
       }
     }
 
-    _resetCampView() {
-      this.mountainView = false;
-      this.campBlend = 0;
-      this.campYawOffset = 0;
-      this.campPitchOffset = 0;
-      this.returnYaw = null;
-      this.heldMove = null;
-    }
-
-    _campLookOffset(offset, input, limit) {
-      // Soften motion toward the edge, but respond immediately when reversing.
-      const fraction = offset / limit;
-      const gain = offset * input > 0 ? 1 - fraction * fraction : 1;
-      return THREE.MathUtils.clamp(offset + input * gain, -limit, limit);
-    }
-
-    _updateCampView(dt) {
-      const camp = this.level.campsites.find(c => c.id === 1);
-      const { x, y, z } = this.playerPos;
-      const inside = !!camp && Math.hypot(x - camp.pos.x, z - camp.pos.z) <= camp.triggerRadius
-        && y >= camp.pos.y - 1.5;
-      if (inside !== this.mountainView) {
-        this.mountainView = inside;
-        this.campYawOffset = 0;
-        this.campPitchOffset = 0;
-        this.returnYaw = inside ? null : this.playerYaw - Math.PI;
-      }
-
-      const { lookX, lookY, moveX, moveZ } = this.input;
-      if (!inside && (lookX || lookY)) {
-        this.returnYaw = null;
-        this.heldMove = null;
-      }
-      if (!inside && this.returnYaw === null) {
-        this.camYaw -= lookX;
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + lookY, -0.98, 1.08);
-        return;
-      }
-
-      // Keep a held direction stable while the camera turns independently.
-      if (!this.heldMove && Math.hypot(moveX, moveZ) > 0.01) {
-        this.heldMove = { moveX, moveZ, yaw: this.camYaw };
-      }
-      if (inside) {
-        // Apply input directly so it doesn't lag behind the slower automatic pan.
-        const yawOffset = this._campLookOffset(this.campYawOffset, -lookX, 0.28);
-        const pitchOffset = this._campLookOffset(this.campPitchOffset, lookY, 0.34);
-        this.camYaw += yawOffset - this.campYawOffset;
-        this.camPitch += pitchOffset - this.campPitchOffset;
-        this.campYawOffset = yawOffset;
-        this.campPitchOffset = pitchOffset;
-      }
-      const yaw = inside ? Math.atan2(x - 248, z + 200) + this.campYawOffset : this.returnYaw;
-      const delta = yaw - this.camYaw;
-      const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-      const tilt = (inside ? -0.54 + this.campPitchOffset : 0.2) - this.camPitch;
-      // Ease into the pan as the view widens, keeping the return responsive.
-      const turnRate = inside ? 2 * this.campBlend : 4;
-      const blend = 1 - Math.exp(-turnRate * dt);
-      this.camYaw += turn * blend;
-      this.camPitch += tilt * blend;
-      if (!inside && Math.abs(turn) < 0.001 && Math.abs(tilt) < 0.001) {
-        this.returnYaw = null;
-      }
-    }
-
     _updateCamera(dt) {
-      this._updateCampView(dt);
-      this.campBlend += (Number(this.mountainView) - this.campBlend) * (1 - Math.exp(-4 * dt));
+      this.camYaw -= this.input.lookX;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
+
       const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48) * this.world.ridgeExposure(this.playerPos);
-      const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
-      const targetFov = THREE.MathUtils.lerp(baseFov, 66, this.campBlend);
+      const targetFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
-        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * (this.mountainView ? 4.0 : 2.6));
+        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 2.6);
         this.camera.fov = this.currentFov;
         this.camera.updateProjectionMatrix();
       }
@@ -2017,8 +1943,7 @@
 
       const skyTilt = Math.max(0, -this.camPitch - 0.06);
       const skyFrac = THREE.MathUtils.clamp(skyTilt / 0.92, 0, 1);
-      const campBoomPitch = THREE.MathUtils.clamp(0.06 + this.campPitchOffset * 0.45, -0.04, 0.24);
-      const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), campBoomPitch, this.campBlend);
+      const boomPitch = Math.max(-0.06, this.camPitch);
 
       this._boomDir
         .set(
@@ -2030,7 +1955,6 @@
 
       const openDist = THREE.MathUtils.lerp(this.camDist, 8.0, overlookOpen);
       let desiredDist = THREE.MathUtils.lerp(openDist, 3.8, skyFrac * 0.85);
-      desiredDist = THREE.MathUtils.lerp(desiredDist, 12.8, this.campBlend);
 
       // Fast bounding-sphere pre-filter: only raycast the ~3-6 occluders near Ada instead of all 130+ world meshes!
       this._nearbyOccluders.length = 0;
@@ -2078,11 +2002,9 @@
       const zoomSpeed =
         occluded && desiredDist < this.currentCamDist
           ? 18
-          : this.mountainView
-            ? 5.5
-            : desiredDist < this.currentCamDist
-              ? 10
-              : 6.5;
+          : desiredDist < this.currentCamDist
+            ? 10
+            : 6.5;
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
 
       this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, this.currentCamDist);

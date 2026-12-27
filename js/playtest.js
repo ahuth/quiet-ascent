@@ -15,7 +15,6 @@
     'respawned',
     'interactPromptShown',
     'modalOpened',
-    'revealStarted',
   ];
 
   function r2(n) {
@@ -99,7 +98,6 @@
         inWater: g.inWater,
         campId: g.currentCamp ? g.currentCamp.id : 0,
         respawning: g.respawning,
-        reveal: !!g.mountainView,
         modal: g.ui.noteOpen ? 'note' : g.ui.mapOpen ? 'map' : g.ui.helpOpen ? 'help' : null,
         hasPrompt: g.hasInteractPrompt,
       };
@@ -116,8 +114,6 @@
       if (before.campId !== after.campId) ev.push('campsiteReached');
       if (!before.respawning && after.respawning) ev.push('respawnStarted');
       if (before.respawning && !after.respawning) ev.push('respawned');
-      if (!before.reveal && after.reveal) ev.push('revealStarted');
-      if (before.reveal && !after.reveal) ev.push('revealEnded');
       if (!before.modal && after.modal) ev.push('modalOpened');
       if (before.modal && !after.modal) ev.push('modalClosed');
       if (!before.hasPrompt && after.hasPrompt) ev.push('interactPromptShown');
@@ -413,7 +409,6 @@
           modal,
           modalContent,
           interactPrompt: activePrompt,
-          mountainView: !!g.mountainView,
         },
         nearby: {
           interactables: nearbyInteractables,
@@ -575,7 +570,6 @@
               endPos: [r2(g.clamberState.endPos.x), r2(g.clamberState.endPos.y), r2(g.clamberState.endPos.z)],
             }
           : null,
-        mountainView: g.mountainView,
         campsites: g.level.campsites.map((c) => ({
           id: c.id,
           name: c.name,

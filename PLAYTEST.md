@@ -77,7 +77,7 @@ playtest.stepUntil(
   {
     maxTicks: 120,
     minTicks: 1,
-    stopOn: ['airborne', 'landed', 'clambered', 'campsiteReached', 'respawned', 'interactPromptShown', 'modalOpened', 'revealStarted']
+    stopOn: ['airborne', 'landed', 'clambered', 'campsiteReached', 'respawned', 'interactPromptShown', 'modalOpened']
   }
 )
 ```
@@ -103,7 +103,7 @@ Returns a compact structured snapshot without advancing time:
 - `player`: `pos`, `vel`, `speed`, `yaw`, `grounded`, `surface`, `crouching`, `sliding`, `longJumping`, `clambering`, `inWater`, `diving`, `diveBreath`, `respawning`, `headroom`
 - `camera`: `pos`, `yaw`, `pitch`, `fov`, `forward` (`[fx, fz]`), `right` (`[rx, rz]`)
 - `camp`: `currentId`, `currentName`, `highestId`, `visitedCount`, `totalCamps`
-- `ui`: `modal` (`null | 'note' | 'map' | 'help'`), `modalContent`, `interactPrompt`, `mountainView`
+- `ui`: `modal` (`null | 'note' | 'map' | 'help'`), `modalContent`, `interactPrompt`
 - `nearby`: `interactables`, `campsites`, `platforms` (sorted by distance, each with `pos`, `dist`, `dy`, and `bearingDeg` relative to camera forward where `0°` = straight ahead, `+90°` = right, `-90°` = left; platforms also include `size`, `rotationY`, and `edgeDist`, the signed horizontal distance in meters from Ada to the nearest platform rim—negative when standing on it)
 
 > **Camera sign convention:** `bearingDeg` and `lookDeltaX` both use `+ = right`, so `lookDeltaX: bearingDeg * Math.PI / 180` turns the camera directly toward a target. (`camera.yaw` uses Three.js's right-handed `+ = left` convention.)
@@ -124,7 +124,7 @@ console.log(scan.ascii);
 - **Legend**: `@` player, `.` level ground, `+` step-up (`+0.45..+2.2m`), `^` high (`>+2.2m`), `-` drop (`-2.5..-0.55m`), `v` cliff (`<-2.5m`), `~` water, `=` crouchable overhang (slide/crouch under), `#` solid wall/obstacle, `' '` void/chasm.
 
 ### `playtest.getDiagnostics()`
-Returns detailed internal state for debugging: physics timers (`coyoteTimer`, `jumpBufferTimer`, `crouchGraceTimer`, `slideTimer`, `waterExitLockTimer`, `respawnTimer`), `clamberState`, `mountainView`, full lists of all `campsites` and `interactables`, spatial grid counts, and WebGL renderer draw calls/triangles.
+Returns detailed internal state for debugging: physics timers (`coyoteTimer`, `jumpBufferTimer`, `crouchGraceTimer`, `slideTimer`, `waterExitLockTimer`, `respawnTimer`), `clamberState`, full lists of all `campsites` and `interactables`, spatial grid counts, and WebGL renderer draw calls/triangles.
 
 ### `playtest.reset(campIndex = 0)`
 Resets immediately to Base Camp (`0`, full reset including visited camps & tick counter) or jumps directly to campsite `campIndex` (`1..N`), renders, and returns `observe()`.
@@ -141,7 +141,7 @@ Renders the current frame and returns a canvas data URL (`canvas.toDataURL(type,
 
 Returned in `events` by `step()`, `stepUntil()`, and `stepSequence()`:
 
-`jumped`, `airborne`, `landed`, `clamberStarted`, `clambered`, `enteredWater`, `exitedWater`, `campsiteReached`, `respawnStarted`, `respawned`, `revealStarted`, `revealEnded`, `modalOpened`, `modalClosed`, `interactPromptShown`
+`jumped`, `airborne`, `landed`, `clamberStarted`, `clambered`, `enteredWater`, `exitedWater`, `campsiteReached`, `respawnStarted`, `respawned`, `modalOpened`, `modalClosed`, `interactPromptShown`
 
 ---
 
