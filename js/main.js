@@ -1174,26 +1174,9 @@
       this.playerPos.z += this.playerVel.z * dt;
       this.playerPos.y += this.playerVel.y * dt;
 
-      // Resolve solid wall & cliff colliders (pure geography, no invisible walls!)
+      // Resolve solid wall & prop colliders + continuous heightfield slope cliffs (zero wall gaps!)
       this._resolveWallCollisions();
-
-      // Natural steep-slope blocking: prevent walking straight up sheer >54 deg valley walls (uses 0.9m lookahead so trail bends never snag!)
-      if (this.grounded && this.playerVel.y <= 0.5) {
-        const dx = this.playerPos.x - prevX;
-        const dz = this.playerPos.z - prevZ;
-        const stepH = Math.hypot(dx, dz);
-        if (stepH > 0.002) {
-          const look = 0.9;
-          const curG = this.world.getGrottoGroundHeight(prevX, prevZ);
-          const aheadG = this.world.getGrottoGroundHeight(prevX + (dx / stepH) * look, prevZ + (dz / stepH) * look);
-          if (curG !== null && aheadG !== null && (aheadG - curG) / look > 1.38 && aheadG > this.playerPos.y + 0.55) {
-            this.playerPos.x = prevX;
-            this.playerPos.z = prevZ;
-            this.playerVel.x *= 0.25;
-            this.playerVel.z *= 0.25;
-          }
-        }
-      }
+      this._resolveTerrainCliffCollision(prevX, prevZ);
 
       // Vertical Landing / Ground Check
       const wasGrounded = this.grounded;
@@ -1296,6 +1279,52 @@
 
       const belowY = this._findSurfaceBelow(this.playerPos.x, this.playerPos.y, this.playerPos.z);
       this.ada.updateDropShadow(this.playerPos.x, belowY, this.playerPos.z, this.playerPos.y);
+    }
+
+    // Smooth continuous slope-based cliff collision: slides Ada cleanly along steep (>52 deg)
+    // negative-space valley walls both on foot and mid-air, with zero cracks between segments.
+    _resolveTerrainCliffCollision(prevX, prevZ) {
+      if (!this.world || !this.world.getTerrainGradient) return;
+
+      // Skip if Ada is standing on or landing onto a constructed platform (bridges, terraces, stones)
+      const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
+      if (nearbyPlats) {
+        for (let i = 0; i < nearbyPlats.length; i++) {
+          const p = nearbyPlats[i];
+          if (this._isOverPlatform(p, this.playerPos.x, this.playerPos.z, 0.36) && this.playerPos.y >= p.topY - 0.5) {
+            return;
+          }
+        }
+      }
+
+      const maxWalkableSlope = 1.28; // ~52 degrees
+      const curY = this.world.getGrottoGroundHeight(this.playerPos.x, this.playerPos.z);
+      const grad = this.world.getTerrainGradient(this.playerPos.x, this.playerPos.z, 0.65);
+
+      if (curY !== null && grad && grad.slope > maxWalkableSlope && curY > this.playerPos.y - 0.45) {
+        // Unit downhill normal (-gx, -gz) / slope
+        const nx = -grad.gx / grad.slope;
+        const nz = -grad.gz / grad.slope;
+
+        // Project movement onto tangent plane so Ada slides smoothly along curved cliffs
+        const stepX = this.playerPos.x - prevX;
+        const stepZ = this.playerPos.z - prevZ;
+        const intoWall = -(stepX * nx + stepZ * nz);
+        if (intoWall > 0) {
+          this.playerPos.x += nx * (intoWall + 0.04);
+          this.playerPos.z += nz * (intoWall + 0.04);
+        } else if (curY > this.playerPos.y + 0.45) {
+          this.playerPos.x += nx * 0.14;
+          this.playerPos.z += nz * 0.14;
+        }
+
+        // Remove uphill velocity component while preserving tangent sliding speed
+        const vInto = -(this.playerVel.x * nx + this.playerVel.z * nz);
+        if (vInto > 0) {
+          this.playerVel.x += nx * vInto;
+          this.playerVel.z += nz * vInto;
+        }
+      }
     }
 
     _resolveWallCollisions() {

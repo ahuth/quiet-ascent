@@ -77,82 +77,177 @@
       this.underwaterPlants = [];
 
       // =======================================================================
-      // 8-STAGE WINDING TRAIL SPINE: [x, z, y, halfWidth, surfaceKind]
-      // 1. Base camp & flat woods -> 2. Gentle slopes -> 3. Walkway gap -> 4. Uneventful woods
-      // 5. Shallow creek -> 6. Rock formations -> 7. Damaged trail & rocky detour -> 8. Mountain reveal
+      // PASS 1: CARVE-FIRST LEVEL GRAPH
+      // Nodes (clearings/camps/vistas) + Named Edges (trails) + Waterways + Cuts.
+      // Rock walls & enclosing valley cliffs are generated automatically from
+      // the NEGATIVE SPACE outside this graph — so new sections never clip walls!
       // =======================================================================
-      this._trailSpine = [
-        // Stage 1 (0:00-0:45): Base camp & flat woodland trail (Movement & camera)
-        [-8.0, 92.0, 0.0, 4.5, 'dirt'],
-        [-8.0, 76.0, 0.0, 3.2, 'dirt'],
-        [-13.5, 65.5, 0.0, 3.1, 'dirt'],
-        [-18.0, 55.0, 0.0, 3.1, 'dirt'],
-        // Stage 2 (0:45-1:15): Winding trail with gentle slopes (Navigation)
-        [-18.5, 45.0, 1.35, 3.0, 'dirt'],
-        [-13.0, 36.5, 2.45, 3.0, 'dirt'], // Gentle knoll crest
-        [-4.5, 32.5, 1.9, 3.0, 'dirt'],   // Gentle downhill East
-        [3.5, 28.5, 1.55, 3.0, 'dirt'],
-        // Stage 3 (1:15-1:45): Small gap in a wooden walkway (Basic jumping)
-        [5.0, 21.5, 1.55, 3.0, 'walkwayDip'],
-        [6.5, 14.5, 1.55, 3.0, 'dirt'],
-        // Stage 4 (1:45-2:15): Uneventful woodland trail (Reinforce movement)
-        [10.5, 5.5, 1.25, 3.1, 'dirt'],
-        [8.0, -3.5, 0.75, 3.1, 'dirt'],
-        [2.0, -10.5, 0.35, 3.1, 'dirt'],  // Trail arrives at south bank of perpendicular lower creek!
-        // Stage 5 (2:15-2:45): Perpendicular crossing straight ACROSS shallow creek (Consecutive jumps)
-        [0.0, -18.5, -1.1, 4.8, 'creek'],
-        [-2.0, -27.5, 0.9, 3.2, 'dirt'],  // Exits straight onto north bank!
-        // Stage 6 (2:45-3:30): Winding trail around rock formations (Spatial awareness)
-        [-10.5, -35.5, 2.0, 3.1, 'dirt'],
-        [-15.5, -45.5, 3.1, 3.1, 'dirt'],
-        [-14.0, -56.5, 4.0, 3.1, 'dirt'],  // Loops around Rock Formation 1 (-6.5, -56.5)
-        [-4.5, -63.0, 4.9, 3.1, 'dirt'],
-        [7.0, -66.5, 5.7, 3.1, 'dirt'],    // Loops around Rock Formation 2 (1.5, -60)
-        [11.5, -75.5, 6.5, 3.1, 'dirt'],
-        [2.0, -82.5, 7.2, 3.1, 'dirt'],    // Loops around Rock Formation 3 (-5.5, -76.5)
-        [-10.5, -86.5, 8.0, 3.1, 'dirt'],  // Mossy Dell (Optional quiet bench discovery branches West!)
-        [-15.5, -94.0, 9.2, 3.1, 'dirt'],  // Loops around Rock Formation 4 (-4, -92.5)
-        [-5.5, -100.5, 10.6, 3.1, 'dirt'], // Climbs smoothly up to the Upper River bank!
-        // Stage 7 (3:30-4:30): Lengthwise Upper River Crossing (Moderate platforming climax!)
-        [2.5, -106.5, 11.2, 3.2, 'dirt'],  // South entry bank of Upper River (water at y = 10.6!)
-        [3.5, -115.0, 9.6, 5.2, 'upperRiver'],
-        [-2.0, -124.5, 9.6, 5.4, 'upperRiver'],
-        [-7.5, -134.5, 9.6, 5.4, 'upperRiver'],
-        [-4.0, -143.5, 13.8, 3.2, 'rocky'], // Exits upper river onto Broken Hillside Boardwalk!
-        [4.5, -148.0, 15.6, 3.0, 'rocky'],
-        [13.5, -151.0, 17.2, 3.0, 'dirt'],
-        [22.0, -152.0, 18.2, 3.1, 'dirt'],
-        // Stage 8 (4:30-5:00): Trail emerging from enclosed woodland (Mountain reveal)
-        [30.0, -152.0, 18.75, 3.4, 'dirt'],
-        [37.5, -152.0, 19.0, 4.5, 'dirt'],
-        [46.0, -152.0, 19.0, 8.0, 'dirt'],
-        [54.5, -152.0, 19.0, 5.5, 'dirt'],
-      ];
+      this.graph = new window.QuietAscent.LevelGraph();
+      this.builder = new window.QuietAscent.WorldBuilder(scene, this);
+      this._foliageFinalized = false;
 
-      // Optional Discovery side spur tucked behind Rock Formation 3 (-10.5, -86.5) -> (-24.5, -84.5)
-      this._discoverySpur = [
-        [-10.5, -86.5, 8.0, 2.4],
-        [-18.5, -85.5, 8.3, 2.4],
-        [-24.5, -84.5, 8.5, 4.0],
-      ];
+      // Nodes (flat clearings & vista overlooks)
+      this.graph.addNode({
+        id: 'base_camp',
+        x: -8.0,
+        z: 88.0,
+        y: 0.0,
+        radius: 14.0,
+        flatRadius: 12.8,
+        blendRadius: 20.0,
+        excludeFoliageRadius: 13.5,
+        kind: 'campsite',
+      });
+      this.graph.addNode({
+        id: 'discovery_nook',
+        x: -24.5,
+        z: -84.5,
+        y: 8.5,
+        radius: 4.5,
+        flatRadius: 4.0,
+        blendRadius: 7.0,
+        excludeFoliageRadius: 5.0,
+        kind: 'discovery',
+      });
+      this.graph.addNode({
+        id: 'woodland_camp',
+        x: 46.0,
+        z: -152.0,
+        y: 19.0,
+        radiusX: 12.6,
+        radiusZ: 10.2,
+        flatFrac: 0.88,
+        blendFrac: 1.32,
+        vistaArc: { dir: 0, spread: 1.5, cliffX: 58.2, zMin: -165, zMax: -138 },
+        kind: 'campsite',
+      });
 
-      // Only natural wetland/boardwalk dips (removed awkward muddy depressions!)
-      this._trailCuts = [
-        // Stage 3: Low mossy wetland dip under the Wooden Walkway (~1.2m shallow dip)
-        { x: 5.0, z: 21.5, rx: 4.0, rz: 5.2, depth: 1.25 },
-        // Stage 7: Shallow rocky gully under the Broken Hillside Boardwalk gap
-        { x: 0.2, z: -145.8, rx: 2.6, rz: 2.6, depth: 1.8 },
-      ];
+      // Named Trail Edges (8-stage continuous foothill ascent)
+      this.graph.addEdge({
+        id: 'stage1_trailhead',
+        waypoints: [
+          [-8.0, 92.0, 0.0, 4.5, 'dirt'],
+          [-8.0, 76.0, 0.0, 3.2, 'dirt'],
+          [-13.5, 65.5, 0.0, 3.1, 'dirt'],
+          [-18.0, 55.0, 0.0, 3.1, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'stage2_slopes',
+        waypoints: [
+          [-18.0, 55.0, 0.0, 3.1, 'dirt'],
+          [-18.5, 45.0, 1.35, 3.0, 'dirt'],
+          [-13.0, 36.5, 2.45, 3.0, 'dirt'],
+          [-4.5, 32.5, 1.9, 3.0, 'dirt'],
+          [3.5, 28.5, 1.55, 3.0, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'stage3_walkway',
+        waypoints: [
+          [3.5, 28.5, 1.55, 3.0, 'dirt'],
+          [5.0, 21.5, 1.55, 3.0, 'walkwayDip'],
+          [6.5, 14.5, 1.55, 3.0, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'stage4_woods',
+        waypoints: [
+          [6.5, 14.5, 1.55, 3.0, 'dirt'],
+          [10.5, 5.5, 1.25, 3.1, 'dirt'],
+          [8.0, -3.5, 0.75, 3.1, 'dirt'],
+          [2.0, -10.5, 0.35, 3.1, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'stage5_creek',
+        waypoints: [
+          [2.0, -10.5, 0.35, 3.1, 'dirt'],
+          [0.0, -18.5, -1.1, 4.8, 'creek'],
+          [-2.0, -27.5, 0.9, 3.2, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'stage6_rock_bends',
+        waypoints: [
+          [-2.0, -27.5, 0.9, 3.2, 'dirt'],
+          [-10.5, -35.5, 2.0, 3.1, 'dirt'],
+          [-15.5, -45.5, 3.1, 3.1, 'dirt'],
+          [-14.0, -56.5, 4.0, 3.1, 'dirt'],
+          [-4.5, -63.0, 4.9, 3.1, 'dirt'],
+          [7.0, -66.5, 5.7, 3.1, 'dirt'],
+          [11.5, -75.5, 6.5, 3.1, 'dirt'],
+          [2.0, -82.5, 7.2, 3.1, 'dirt'],
+          [-10.5, -86.5, 8.0, 3.1, 'dirt'],
+          [-15.5, -94.0, 9.2, 3.1, 'dirt'],
+          [-5.5, -100.5, 10.6, 3.1, 'dirt'],
+          [2.5, -106.5, 11.2, 3.2, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'stage7_upper_river',
+        waypoints: [
+          [2.5, -106.5, 11.2, 3.2, 'dirt'],
+          [3.5, -115.0, 9.6, 5.2, 'upperRiver'],
+          [-2.0, -124.5, 9.6, 5.4, 'upperRiver'],
+          [-7.5, -134.5, 9.6, 5.4, 'upperRiver'],
+          [-4.0, -143.5, 13.8, 3.2, 'rocky'],
+          [4.5, -148.0, 15.6, 3.0, 'rocky'],
+          [13.5, -151.0, 17.2, 3.0, 'dirt'],
+          [22.0, -152.0, 18.2, 3.1, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'stage8_reveal_approach',
+        waypoints: [
+          [22.0, -152.0, 18.2, 3.1, 'dirt'],
+          [30.0, -152.0, 18.75, 3.4, 'dirt'],
+          [37.5, -152.0, 19.0, 4.5, 'dirt'],
+          [46.0, -152.0, 19.0, 8.0, 'dirt'],
+          [54.5, -152.0, 19.0, 5.5, 'dirt'],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'discovery_spur',
+        waypoints: [
+          [-10.5, -86.5, 8.0, 2.4, 'dirt'],
+          [-18.5, -85.5, 8.3, 2.4, 'dirt'],
+          [-24.5, -84.5, 8.5, 4.0, 'dirt'],
+        ],
+      });
 
+      // Waterways carved directly into the graph terrain
+      this.graph.addWaterway({
+        id: 'lower_creek',
+        points: [[-26, -21], [-10, -19.5], [0, -18.5], [10, -17.5], [24, -16]],
+        waterLevel: this.waterLevel,
+        bedY: -1.2,
+        innerWidth: 3.4,
+        outerWidth: 7.8,
+        bounds: { minX: -26, maxX: 24, minZ: -28, maxZ: -10 },
+      });
+      this.graph.addWaterway({
+        id: 'upper_river',
+        points: [[14, -109], [4, -114], [-2, -124.5], [-7.5, -134.5], [-18, -142]],
+        waterLevel: this.upperWaterLevel,
+        bedY: 9.45,
+        innerWidth: 4.2,
+        outerWidth: 9.2,
+        bounds: { minX: -22, maxX: 18, minZ: -143, maxZ: -106 },
+      });
+
+      // Local dips under bridges/boardwalks
+      this.graph.addCut({ x: 5.0, z: 21.5, rx: 4.0, rz: 5.2, depth: 1.25 });
+      this.graph.addCut({ x: 0.2, z: -145.8, rx: 2.6, rz: 2.6, depth: 1.8 });
+
+      // PASS 2: SKY, CONTINUOUS HEIGHTFIELD + CLIFFS + AUTO-SKIRT + WATER + VISTA
       this._initSharedMaterials();
       this._buildSkyAndLighting();
       this._buildFoothillTerrainAndCreek();
-      this._buildEnclosingWoodedRidges();
-      this._buildWoodlandFoliage();
       this._buildWoodlandSunbeams();
       this._buildFloatingMotes();
 
-      // The Mountain Reveal Vista (hidden behind the extended East Screening Ridge until Beat 6!)
+      // The Mountain Reveal Vista (hidden behind the continuous East Screening Ridge until Woodland Camp!)
       this._vistaBounds = new THREE.Box3(new THREE.Vector3(60, -45, -390), new THREE.Vector3(430, 270, 40));
       this._viewProjection = new THREE.Matrix4();
       this._viewFrustum = new THREE.Frustum();
@@ -163,7 +258,14 @@
       this._buildAlpineClouds();
       this._buildRevealMountain();
       this._buildDistantRanges();
+    }
 
+    // PASS 4: Called after Phase1Level finishes Pass 3 (structures/platforms) so foliage
+    // checks against the complete SpatialRegistry and never clips into cabins, bridges, or props!
+    finalizeFoliage() {
+      if (this._foliageFinalized) return;
+      this._foliageFinalized = true;
+      this._buildWoodlandFoliage();
       this._flushStaticInstances();
     }
 
@@ -307,212 +409,48 @@
       this.rimLight = rim;
     }
 
-    // Smoothly-blended closest-point & elevation sampler along the winding trail spine (zero bend seams!)
+    // Delegate spine, height, and water queries directly to the Carve-First LevelGraph
     _sampleTrailSpine(x, z) {
-      let bestDist = Infinity;
-      let bestY = 0;
-      let bestW = 3.0;
-      let bestKind = 'dirt';
-
-      let wSum = 0;
-      let ySum = 0;
-      let widthSum = 0;
-
-      const consider = (ax, az, ay, aw, bx, bz, by, bw, kindA, kindB) => {
-        const vx = bx - ax;
-        const vz = bz - az;
-        const lenSq = vx * vx + vz * vz;
-        const t = THREE.MathUtils.clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1);
-        const px = ax + vx * t;
-        const pz = az + vz * t;
-        const d = Math.hypot(x - px, z - pz);
-        const sy = ay + (by - ay) * t;
-        const sw = aw + (bw - aw) * t;
-        if (d < bestDist) {
-          bestDist = d;
-          bestY = sy;
-          bestW = sw;
-          bestKind = t < 0.5 ? kindA : kindB;
-        }
-        // Smooth inverse-power weight blends elevation cleanly across inside bends!
-        const w = 1 / Math.pow(d + 1.2, 6);
-        wSum += w;
-        ySum += sy * w;
-        widthSum += sw * w;
-      };
-
-      const spine = this._trailSpine;
-      for (let i = 0; i < spine.length - 1; i++) {
-        const a = spine[i];
-        const b = spine[i + 1];
-        consider(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], a[4], b[4]);
-      }
-
-      const spur = this._discoverySpur;
-      for (let i = 0; i < spur.length - 1; i++) {
-        const a = spur[i];
-        const b = spur[i + 1];
-        consider(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], 'dirt', 'dirt');
-      }
-
-      return {
-        dist: bestDist,
-        y: wSum > 0 ? ySum / wSum : bestY,
-        width: wSum > 0 ? widthSum / wSum : bestW,
-        kind: bestKind,
-      };
+      return this.graph.sampleSpine(x, z);
     }
 
     distanceToTrail(x, z) {
-      return this._sampleTrailSpine(x, z).dist;
+      return this.graph.sampleSpine(x, z).dist;
     }
 
-    // Distance to the Stage 5 perpendicular lower creek (flows East-West across z ≈ -18.5!)
-    _distanceToCreek(x, z) {
-      const pts = [
-        [-26, -21],
-        [-10, -19.5],
-        [0, -18.5],
-        [10, -17.5],
-        [24, -16],
-      ];
-      let minD = Infinity;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const [ax, az] = pts[i];
-        const [bx, bz] = pts[i + 1];
-        const vx = bx - ax;
-        const vz = bz - az;
-        const lenSq = vx * vx + vz * vz;
-        const t = THREE.MathUtils.clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1);
-        const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
-        if (d < minD) minD = d;
-      }
-      return minD;
-    }
-
-    // Distance to the Stage 7 Upper Mountain River (trail travels LENGTHWISE along it, z in [-140, -108])
-    _distanceToUpperRiver(x, z) {
-      const pts = [
-        [14, -109],
-        [4, -114],
-        [-2, -124.5],
-        [-7.5, -134.5],
-        [-18, -142],
-      ];
-      let minD = Infinity;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const [ax, az] = pts[i];
-        const [bx, bz] = pts[i + 1];
-        const vx = bx - ax;
-        const vz = bz - az;
-        const lenSq = vx * vx + vz * vz;
-        const t = THREE.MathUtils.clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1);
-        const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
-        if (d < minD) minD = d;
-      }
-      return minD;
-    }
-
-    // Continuous walkable foothill terrain: x in [-42, 58.2], z in [-176, 116]
-    // Past x > 58.2 (east of Woodland Camp overlook rail) is a true sheer cliff drop-off (returns null -> abyss)!
     getGrottoGroundHeight(x, z) {
-      if (x < -42 || x > 58.2 || z < -176 || z > 116) return null;
-
-      // 1. Base Camp flat meadow clearing around (-8, 88)
-      const baseDist = Math.hypot((x + 8) * 0.9, (z - 88) * 0.9);
-      if (baseDist < 12.8) return 0.0;
-
-      // 2. Woodland Camp ridge clearing around (46, -152) at y = 19.0
-      const camp2Dx = (x - 46) / 12.6;
-      const camp2Dz = (z + 152) / 10.2;
-      const camp2Dist = Math.hypot(camp2Dx, camp2Dz);
-      if (camp2Dist < 0.88) return 19.0;
-
-      // 3. Sample the continuous winding trail spine!
-      const s = this._sampleTrailSpine(x, z);
-      let y = s.y;
-
-      // Natural wooded embankments rise smoothly on BOTH sides of the trail to create organic enclosed corridors!
-      if (s.dist > s.width) {
-        const off = s.dist - s.width;
-        const bankRise = Math.pow(Math.min(off, 16), 1.28) * 0.55;
-        const hillNoise = (Math.sin(x * 0.14 + 0.5) * Math.cos(z * 0.13 - 0.3) + 0.4) * 1.4 * THREE.MathUtils.smoothstep(off, 0, 6);
-        y += bankRise + hillNoise;
-      }
-
-      // 4a. Carve the Stage 5 perpendicular lower creek (flows E-W across z ≈ -18.5)
-      if (z > -28 && z < -10 && x > -26 && x < 24) {
-        const creekD = this._distanceToCreek(x, z);
-        if (creekD < 8.0) {
-          const creekBlend = 1 - THREE.MathUtils.smoothstep(creekD, 3.4, 7.8);
-          const bedY = -1.2 + Math.sin(x * 0.35 + z * 0.3) * 0.12;
-          y = THREE.MathUtils.lerp(y, bedY, creekBlend);
-        }
-      }
-
-      // 4b. Carve the Stage 7 Upper Mountain River gorge (lengthwise along z in [-142, -106], water at y = 10.6!)
-      if (z > -143 && z < -106 && x > -22 && x < 18) {
-        const upD = this._distanceToUpperRiver(x, z);
-        if (upD < 9.5) {
-          const upBlend = 1 - THREE.MathUtils.smoothstep(upD, 4.2, 9.2);
-          const bedY = 9.45 + Math.sin(x * 0.32 + z * 0.28) * 0.14;
-          y = THREE.MathUtils.lerp(y, bedY, upBlend);
-        }
-      }
-
-      // 5. Carve natural trail dips & rocky detour cuts
-      for (let i = 0; i < this._trailCuts.length; i++) {
-        const cut = this._trailCuts[i];
-        const cd = Math.hypot((x - cut.x) / cut.rx, (z - cut.z) / cut.rz);
-        if (cd < 1.8) {
-          const cutT = 1 - THREE.MathUtils.smoothstep(cd, 0.55, 1.75);
-          y -= cutT * cut.depth;
-        }
-      }
-
-      // 6. Blend smoothly into Base Camp & Woodland Camp plateaus
-      const baseFade = THREE.MathUtils.smoothstep(baseDist, 12.8, 20.0);
-      y = THREE.MathUtils.lerp(0.0, y, baseFade);
-
-      if (camp2Dist < 1.32) {
-        const camp2Fade = THREE.MathUtils.smoothstep(camp2Dist, 0.88, 1.32);
-        y = THREE.MathUtils.lerp(19.0, y, camp2Fade);
-      }
-
-      // 7. Steep natural valley walls rising around the outer perimeter (pure geography — no invisible walls!)
-      const westLimit = z > -92 && z < -76 ? 29.0 : 24.5;
-      const westWall = Math.max(0, -x - westLimit) * 1.45;
-      const southWall = z > 100 ? (z - 100) * 1.4 : 0;
-      const northWall = z < -162 ? (-162 - z) * 1.45 : 0;
-      const eastWall =
-        z > -138 && x > 14.5
-          ? THREE.MathUtils.smoothstep(x, 14.5, 28.0) * THREE.MathUtils.smoothstep(z, -138, -124) * 18.0
-          : 0;
-
-      return y + westWall + southWall + northWall + eastWall;
+      return this.graph.getGroundHeight(x, z);
     }
 
     getWaterLevel(x, z) {
-      // Lower perpendicular creek (Stage 5)
-      if (x >= -26 && x <= 24 && z >= -28 && z <= -10) {
-        const groundY = this.getGrottoGroundHeight(x, z);
-        if (groundY !== null && groundY < this.waterLevel - 0.06) return this.waterLevel;
-      }
-      // Upper lengthwise mountain river (Stage 7)
-      if (x >= -22 && x <= 18 && z >= -143 && z <= -106) {
-        const groundY = this.getGrottoGroundHeight(x, z);
-        if (groundY !== null && groundY < this.upperWaterLevel - 0.06) return this.upperWaterLevel;
-      }
-      return null;
+      return this.graph.getWaterLevel(x, z);
+    }
+
+    // Continuous terrain gradient (dh/dx, dh/dz) for smooth slope-based cliff collision
+    getTerrainGradient(x, z, eps = 0.65) {
+      const hL = this.getGrottoGroundHeight(x - eps, z);
+      const hR = this.getGrottoGroundHeight(x + eps, z);
+      const hD = this.getGrottoGroundHeight(x, z - eps);
+      const hU = this.getGrottoGroundHeight(x, z + eps);
+      if (hL === null || hR === null || hD === null || hU === null) return null;
+      const gx = (hR - hL) / (2 * eps);
+      const gz = (hU - hD) / (2 * eps);
+      return { gx, gz, slope: Math.hypot(gx, gz) };
     }
 
     _buildFoothillTerrainAndCreek() {
-      // High-resolution sculpted foothill terrain: x in [-42, 58.2] (w=100.2), z in [-176, 116] (d=292)
-      const w = 100.2;
-      const d = 292;
-      const geo = new THREE.PlaneGeometry(w, d, 112, 260);
+      // Automatically derive terrain mesh dimensions from the LevelGraph bounds!
+      const b = this.graph.computeTerrainBounds(26);
+      const w = b.maxX - b.minX;
+      const d = b.maxZ - b.minZ;
+      const cx = (b.minX + b.maxX) * 0.5;
+      const cz = (b.minZ + b.maxZ) * 0.5;
+      const wSegs = Math.max(80, Math.min(140, Math.round(w / 0.95)));
+      const dSegs = Math.max(160, Math.min(280, Math.round(d / 1.1)));
+
+      const geo = new THREE.PlaneGeometry(w, d, wSegs, dSegs);
       geo.rotateX(-Math.PI / 2);
-      geo.translate(8.1, 0, -30);
+      geo.translate(cx, 0, cz);
 
       const pos = geo.attributes.position;
       const colors = [];
@@ -523,22 +461,48 @@
       const cWarmPath = new THREE.Color(0xb88b54);
       const cRockyPath = new THREE.Color(0x8c7d6b);
       const cCreekSand = new THREE.Color(0x736953);
-      const cCragRock = new THREE.Color(0x566575);
+      const cCragRock = new THREE.Color(0x526375);
+      const cCliffHigh = new THREE.Color(0x6d7f91);
 
+      // Pass A: set vertex heights first so we can compute exact per-vertex slopes
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
         const y = this.getGrottoGroundHeight(x, z);
-        const safeY = y === null ? -2.0 : y;
-        pos.setY(i, safeY);
+        pos.setY(i, y === null ? -2.0 : y);
+      }
+
+      // Pass B: color by trail surface, waterbed, and steep continuous cliff rock faces!
+      const colsPerRow = wSegs + 1;
+      const dxStep = w / wSegs;
+      const dzStep = d / dSegs;
+
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const safeY = pos.getY(i);
+        const z = pos.getZ(i);
+
+        const colIdx = i % colsPerRow;
+        const rowIdx = Math.floor(i / colsPerRow);
+        const yL = colIdx > 0 ? pos.getY(i - 1) : safeY;
+        const yR = colIdx < wSegs ? pos.getY(i + 1) : safeY;
+        const yU = rowIdx > 0 ? pos.getY(i - colsPerRow) : safeY;
+        const yD = rowIdx < dSegs ? pos.getY(i + colsPerRow) : safeY;
+        const slope = Math.hypot((yR - yL) / (2 * dxStep), (yD - yU) / (2 * dzStep));
 
         const col = new THREE.Color();
         const patch = 0.5 + 0.5 * Math.sin(x * 0.13 + 0.6) * Math.cos(z * 0.11 - 0.3);
-        const s = this._sampleTrailSpine(x, z);
-        const inLowerCreek = z > -28 && z < -10 && this._distanceToCreek(x, z) < 6.4 && safeY < 0.25;
-        const inUpperRiver = z > -143 && z < -106 && this._distanceToUpperRiver(x, z) < 7.2 && safeY < 11.2;
-        if (inLowerCreek || inUpperRiver) {
+        const s = this.graph.sampleSpine(x, z);
+        const inWater = this.getWaterLevel(x, z) !== null;
+
+        if (inWater) {
           col.lerpColors(cCreekSand, cCragRock, 0.45);
+        } else if (slope > 0.78) {
+          // Continuous rocky cliff face wherever negative-space valley walls rise steeply!
+          const rockT = THREE.MathUtils.smoothstep(slope, 0.78, 1.35);
+          const rockCol = cCragRock.clone().lerp(cCliffHigh, THREE.MathUtils.clamp((safeY - 10) / 45, 0, 1));
+          const grassCol = new THREE.Color().lerpColors(cShadeMoss, cLushGrass, patch);
+          col.lerpColors(grassCol, rockCol, rockT);
         } else if (s.dist < s.width * 0.85 && s.kind !== 'creek' && s.kind !== 'upperRiver') {
           const pathCol = s.kind === 'rocky' ? cRockyPath : cWarmPath;
           const edgeBlend = THREE.MathUtils.smoothstep(s.dist, s.width * 0.42, s.width * 0.85);
@@ -568,18 +532,9 @@
       this.scene.add(floor);
       this.meadow = floor;
 
-      // Sheer cliff support skirt beneath Woodland Camp's Eastern overlook edge (x = 58.2, z = -152)
-      // Seals the eastern rim cleanly down into the valley so there is zero floating edge or geometry gap!
-      const overlookCliff = new THREE.Mesh(
-        new THREE.CylinderGeometry(13.5, 16.5, 58, 12),
-        this.matCliffSolid
-      );
-      overlookCliff.scale.set(1.0, 1, 0.88);
-      overlookCliff.position.set(47.2, -10.2, -152.0);
-      overlookCliff.receiveShadow = true;
-      overlookCliff.matrixAutoUpdate = false;
-      overlookCliff.updateMatrix();
-      this.scene.add(overlookCliff);
+      // Auto-Extruded Sheer Cliff Skirt along the Eastern boundary (x = b.maxX)
+      // Directly connects to the terrain's exact rim vertices — mathematically zero gaps or floating edges!
+      this._buildAutoVistaCliffSkirt(pos, wSegs, dSegs);
 
       // Crisp procedural vector water shader for the shallow Rocky Creek (z in [-29, 21])
       this.waterShaderMat = new THREE.ShaderMaterial({
@@ -694,161 +649,57 @@
       }
     }
 
-    _addWoodedRidge(x, baseY, z, topY, radiusX, radiusZ, rotY = 0, addCollider = true) {
-      const h = topY - baseY;
-      const group = new THREE.Group();
-      group.position.set(x, baseY, z);
-      group.rotation.y = rotY;
+    // Auto-Extruded Sheer Cliff Skirt along the terrain's open Eastern rim (x = maxX).
+    // Shares exact rim coordinates with the terrain mesh so seam gaps are mathematically impossible.
+    _buildAutoVistaCliffSkirt(terrainPos, wSegs, dSegs) {
+      const colsPerRow = wSegs + 1;
+      const positions = [];
+      const colors = [];
+      const indices = [];
+      const cTop = new THREE.Color(0x63768a);
+      const cMid = new THREE.Color(0x4b5c6f);
+      const cBot = new THREE.Color(0x344354);
+      const bottomY = -46;
 
-      const mat = this.rand() > 0.45 ? this.matCliffRock : this.matCliffDark;
-      const rockGeo = new THREE.CylinderGeometry(0.9, 1.18, h, 10, 6);
-      const rPos = rockGeo.attributes.position;
-      const rCols = [];
-      const seedOff = x * 0.17 + z * 0.23;
+      for (let r = 0; r <= dSegs; r++) {
+        const idx = r * colsPerRow + wSegs;
+        const x = terrainPos.getX(idx);
+        const y = terrainPos.getY(idx);
+        const z = terrainPos.getZ(idx);
+        const cragMid = Math.sin(z * 0.22) * 0.9 + Math.cos(z * 0.45) * 0.45;
+        const midY = y * 0.4 + bottomY * 0.6;
 
-      const cBase = new THREE.Color(0x45586e);
-      const cMid = new THREE.Color(0x63768a);
-      const cCrown = new THREE.Color(0x7d8f9e);
-      const tmpCol = new THREE.Color();
+        // 3 vertices per column: exact top rim, mid crag, deep valley base
+        positions.push(x, y + 0.05, z);
+        colors.push(cTop.r, cTop.g, cTop.b);
 
-      for (let i = 0; i < rPos.count; i++) {
-        const vx = rPos.getX(i);
-        const vy = rPos.getY(i);
-        const vz = rPos.getZ(i);
-        const hFrac = THREE.MathUtils.clamp((vy + h / 2) / h, 0, 1);
-        const ang = Math.atan2(vz, vx);
-        const crag = Math.sin(ang * 5 + vy * 0.08 + seedOff) * 0.06 + Math.cos(ang * 3 - vy * 0.06) * 0.04;
-        const disp = 1 + crag;
-        rPos.setXYZ(i, vx * disp, vy, vz * disp);
+        positions.push(x + 1.8 + cragMid, midY, z);
+        colors.push(cMid.r, cMid.g, cMid.b);
 
-        if (hFrac < 0.55) tmpCol.lerpColors(cBase, cMid, hFrac / 0.55);
-        else tmpCol.lerpColors(cMid, cCrown, (hFrac - 0.55) / 0.45);
-        rCols.push(tmpCol.r, tmpCol.g, tmpCol.b);
-      }
-      rockGeo.setAttribute('color', new THREE.Float32BufferAttribute(rCols, 3));
-      rockGeo.computeVertexNormals();
-      const rock = new THREE.Mesh(rockGeo, mat);
-      rock.scale.set(radiusX, 1, radiusZ);
-      rock.position.y = h / 2;
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      group.add(rock);
-      this.cameraOccluders.push(rock);
+        positions.push(x + 4.8 + cragMid * 1.4, bottomY, z);
+        colors.push(cBot.r, cBot.g, cBot.b);
 
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.94, 1.5, 10), this.matGrassCap);
-      cap.scale.set(radiusX * 1.05, 1, radiusZ * 1.05);
-      cap.position.y = h + 0.35;
-      cap.receiveShadow = true;
-      group.add(cap);
-
-      const treeCount = topY > 40 ? 4 : 2;
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
-      for (let t = 0; t < treeCount; t++) {
-        const lx = (this.rand() - 0.5) * radiusX * 0.68;
-        const lz = (this.rand() - 0.5) * radiusZ * 0.68;
-        const wx = x + lx * cosR + lz * sinR;
-        const wz = z - lx * sinR + lz * cosR;
-        const wy = baseY + h + 0.55;
-        this._queuePineInstance(wx, wy, wz, 1.5 + this.rand() * 1.0, this.rand() * Math.PI * 2);
+        if (r > 0) {
+          const prev = (r - 1) * 3;
+          const cur = r * 3;
+          // Top band (facing +X)
+          indices.push(prev, cur + 1, cur, prev, prev + 1, cur + 1);
+          // Bottom band (facing +X)
+          indices.push(prev + 1, cur + 2, cur + 1, prev + 1, prev + 2, cur + 2);
+        }
       }
 
-      group.updateMatrixWorld(true);
-      group.traverse((obj) => {
-        obj.matrixAutoUpdate = false;
-      });
-      this.scene.add(group);
+      const skirtGeo = new THREE.BufferGeometry();
+      skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      skirtGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      skirtGeo.setIndex(indices);
+      skirtGeo.computeVertexNormals();
 
-      if (addCollider) {
-        this.wallColliders.push({
-          type: 'box',
-          cx: x,
-          cz: z,
-          halfW: radiusX * 0.96,
-          halfD: radiusZ * 0.96,
-          rotY: rotY,
-          minY: baseY,
-          maxY: topY + 2.0,
-        });
-      }
-      return group;
-    }
-
-    _buildEnclosingWoodedRidges() {
-      // Continuous, overlapping sculpted rocky hillsides sealing ALL edges of the playable valley!
-      // 1. EAST SCREENING RIDGE (x = 28..40, z = 104 .. -134) — hides the mountain until Woodland Camp!
-      const eastRidgeSpecs = [
-        [28, -6, 104, 54, 11.5, 14, 0],
-        [28, -6, 86, 58, 11.5, 14, 0],
-        [28, -6, 68, 60, 11.5, 14, 0],
-        [28, -6, 50, 62, 11.5, 14, 0],
-        [28, -6, 32, 64, 11.5, 14, 0],
-        [28, -6, 14, 66, 11.5, 14, 0],
-        [28, -6, -4, 68, 11.5, 14, 0],
-        [28, -6, -22, 68, 11.5, 14, 0],
-        [28, -6, -40, 70, 11.5, 14, 0],
-        [28, -6, -58, 70, 11.5, 14, 0],
-        [28, -6, -76, 72, 11.5, 14, 0],
-        [28, -6, -94, 72, 11.5, 14, 0],
-        [28, -6, -112, 74, 11.5, 14, 0],
-        [29, -6, -132, 70, 12.0, 11, 0],
-        // South flank of Woodland Camp (seals the right/south rim of camp so you can't wander off!)
-        [45, -6, -134, 34, 12.0, 8.5, 0],
-        [56, -6, -136, 30, 7.5, 7.5, 0],
-        // Outer East shoulder backing
-        [40, -8, 62, 58, 12.0, 22, 0],
-        [40, -8, 16, 62, 12.0, 22, 0],
-        [40, -8, -32, 64, 12.0, 22, 0],
-        [40, -8, -80, 68, 12.0, 22, 0],
-        [40, -8, -118, 66, 11.0, 16, 0],
-      ];
-      for (const [x, by, z, ty, rx, rz, rot] of eastRidgeSpecs) {
-        this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
-      }
-
-      // 2. WEST FOOTHILL RIDGE (continuous overlapping cliffs along x = -35..-38)
-      const westRidgeSpecs = [
-        [-35, -6, 102, 32, 11.0, 14, 0],
-        [-35, -6, 84, 34, 11.0, 14, 0],
-        [-35, -6, 66, 36, 11.0, 14, 0],
-        [-35, -6, 48, 36, 11.0, 14, 0],
-        [-35, -6, 30, 38, 11.0, 14, 0],
-        [-35, -6, 12, 40, 11.0, 14, 0],
-        [-35, -6, -6, 42, 11.0, 14, 0],
-        [-35, -6, -24, 44, 11.0, 14, 0],
-        [-35, -6, -42, 46, 11.0, 14, 0],
-        [-37, -6, -64, 48, 10.0, 14, 0],
-        [-38, -6, -82, 50, 10.0, 14, 0],
-        [-35, -6, -100, 52, 11.0, 14, 0],
-        [-35, -6, -118, 54, 11.0, 14, 0],
-        [-34, -6, -136, 56, 11.0, 14, 0],
-        [-30, -6, -154, 58, 12.0, 14, 0],
-      ];
-      for (const [x, by, z, ty, rx, rz, rot] of westRidgeSpecs) {
-        this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
-      }
-
-      // 3. NORTH FOOTHILL RIM sealing the north side of Rocky Ascent & Woodland Camp (z = -170..-174)
-      const northSpecs = [
-        [-18, -6, -170, 56, 14, 10, 0],
-        [0, -6, -172, 58, 14, 10, 0],
-        [18, -6, -172, 54, 14, 10, 0],
-        [36, -6, -170, 44, 13, 9, 0],
-        [52, -6, -168, 34, 10, 8, 0], // Seals north-east corner of Woodland Camp!
-      ];
-      for (const [x, by, z, ty, rx, rz, rot] of northSpecs) {
-        this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
-      }
-
-      // 4. SOUTH HOLLOW RIM sealing behind Base Camp (z = 110..114)
-      const southSpecs = [
-        [-24, -6, 110, 28, 13, 10, 0],
-        [-8, -6, 113, 26, 15, 10, 0],
-        [8, -6, 110, 32, 13, 10, 0],
-      ];
-      for (const [x, by, z, ty, rx, rz, rot] of southSpecs) {
-        this._addWoodedRidge(x, by, z, ty, rx, rz, rot, true);
-      }
+      const skirt = new THREE.Mesh(skirtGeo, this.matCliffRock);
+      skirt.receiveShadow = true;
+      skirt.matrixAutoUpdate = false;
+      skirt.updateMatrix();
+      this.scene.add(skirt);
     }
 
     _queuePineInstance(x, y, z, scale = 1, rotY = 0) {
@@ -1054,18 +905,19 @@
 
     _buildWoodlandFoliage() {
       const P = window.QuietAscent.Placement;
+      const b = this.graph.computeTerrainBounds(26);
 
       // Grounded habitat-checked broadleaf trees flanking Base Camp and every trail bend!
+      // Exclusion is derived directly from LevelGraph clearings + WorldBuilder SpatialRegistry!
       const sampleTrees = (rand) => {
-        const x = -28 + rand() * 82;
-        const z = -162 + rand() * 266;
+        const x = b.minX + 22 + rand() * (b.maxX - b.minX - 28);
+        const z = b.minZ + 18 + rand() * (b.maxZ - b.minZ - 34);
         return [x, z];
       };
       const excludeTrailAndClearings = (x, z) => {
-        if (Math.hypot(x + 8, z - 88) < 13.5) return true; // Base Camp
-        if (Math.hypot((x - 46) / 13.5, (z + 152) / 10.5) < 1.02) return true; // Woodland Camp
-        if (Math.hypot(x + 25.5, z + 77.5) < 5.0) return true; // Optional Discovery
-        if (this.distanceToTrail(x, z) < 4.5) return true; // Keep main trail & bends clear
+        if (this.graph.isInsideClearing(x, z)) return true;
+        if (this.distanceToTrail(x, z) < 4.5) return true;
+        if (this.builder && this.builder.isBlockedForFoliage(x, z, 2.2)) return true;
         return false;
       };
 
@@ -1083,46 +935,41 @@
       const treeSpots = P.scatterInHabitat(this, 'broadleafTree', sampleTrees, 46, this.rand, {
         exclude: excludeTrailAndClearings,
         minSpacing: 6.2,
+        maxAttempts: 1600,
       });
       for (const spot of treeSpots) {
         const sc = 1.15 + this.rand() * 0.3;
         const baseY = minFootprintY(spot.x, spot.z, 0.7 * sc, spot.y);
         this.placedFoliage.push({ type: 'broadleafTree', x: spot.x, y: spot.y, z: spot.z, scale: sc });
         this._queueBroadleafInstance(spot.x, baseY - 0.45, spot.z, sc, this.rand() * Math.PI * 2);
-        this.wallColliders.push({
-          type: 'cylinder',
+        this.builder.registry.register({
+          id: `tree-${this.placedFoliage.length}`,
+          layer: 'foliage',
+          type: 'circle',
           cx: spot.x,
           cz: spot.z,
           radius: 0.42 * sc,
           minY: baseY - 1.0,
           maxY: baseY + 4.5 * sc,
+          solid: true,
         });
       }
 
-      // Framing pines along the upper slopes & Woodland Camp entry portal
-      const pineSpots = [
-        [-24, 64, 1.6], [4, 62, 1.7], [-5, 52, 1.65], [14, 34, 1.75],
-        [15, 16, 1.8], [-20, 8, 1.7], [14, -18, 1.8], [-24, -40, 1.75],
-        [16, -66, 1.75], [-24, -92, 1.75], [15, -96, 1.8], [-23, -120, 1.8],
-        [17, -126, 1.8], [32, -144, 1.65], [32, -160, 1.65],
-      ];
-      for (const [px, pz, sc] of pineSpots) {
+      // Framing pines along the upper slopes & enclosing valley ridge crests (derived from negative space!)
+      for (let i = 0; i < 160; i++) {
+        const px = b.minX + 6 + this.rand() * (b.maxX - b.minX - 10);
+        const pz = b.minZ + 6 + this.rand() * (b.maxZ - b.minZ - 12);
+        const sdf = this.graph.signedDistanceToPlayable(px, pz);
+        if (sdf < 8.5 || this.graph.isInVistaArc(px, pz)) continue;
         const py = this.getGrottoGroundHeight(px, pz);
-        if (py === null || py < this.waterLevel + 0.2) continue;
-        if (P.estimateTerrainSlope(this, px, pz) > 0.45) continue;
+        if (py === null || py < this.waterLevel + 1.0) continue;
+        if (this.builder && this.builder.isBlockedForFoliage(px, pz, 1.8)) continue;
+        const sc = 1.65 + this.rand() * 0.95;
         const baseY = minFootprintY(px, pz, 0.8 * sc, py);
-        this._queuePineInstance(px, baseY - 0.55, pz, sc, this.rand() * Math.PI * 2);
-        this.wallColliders.push({
-          type: 'cylinder',
-          cx: px,
-          cz: pz,
-          radius: 0.36 * sc,
-          minY: baseY - 1.0,
-          maxY: baseY + 5.0 * sc,
-        });
+        this._queuePineInstance(px, baseY - 0.8, pz, sc, this.rand() * Math.PI * 2);
       }
 
-      // Bushes & mossy boulders tucked right along the flatter trail edges & clearings (never on steep hills!)
+      // Bushes & mossy boulders tucked right along the flatter trail edges & clearings
       const mInst = new THREE.Matrix4();
       const qInst = new THREE.Quaternion();
       const eInst = new THREE.Euler();
@@ -1130,7 +977,11 @@
       const sInst = new THREE.Vector3();
 
       const bushSpots = P.scatterInHabitat(this, 'bush', sampleTrees, 48, this.rand, {
-        exclude: (x, z) => excludeTrailAndClearings(x, z) || this.distanceToTrail(x, z) < 3.6 || this.distanceToTrail(x, z) > 12.0,
+        exclude: (x, z) =>
+          excludeTrailAndClearings(x, z) ||
+          this.distanceToTrail(x, z) < 3.6 ||
+          this.distanceToTrail(x, z) > 12.0,
+        maxAttempts: 1800,
       });
       for (const spot of bushSpots) {
         const r = 0.65 + this.rand() * 0.9;
@@ -1146,18 +997,17 @@
 
       const boulderSpots = P.scatterInHabitat(this, 'boulder', sampleTrees, 44, this.rand, {
         exclude: (x, z) => {
-          if (Math.hypot(x + 8, z - 88) < 13.0) return true;
-          if (Math.hypot((x - 46) / 13.5, (z + 152) / 10.5) < 1.02) return true;
-          if (Math.hypot(x + 25.5, z + 77.5) < 4.5) return true;
+          if (this.graph.isInsideClearing(x, z)) return true;
           const d = this.distanceToTrail(x, z);
           if (d < 3.4 || d > 11.5) return true;
+          if (this.builder && this.builder.isBlockedForFoliage(x, z, 1.8)) return true;
           return false;
         },
+        maxAttempts: 1800,
       });
       for (const spot of boulderSpots) {
         const r = 0.7 + this.rand() * 1.0;
         const baseY = minFootprintY(spot.x, spot.z, r * 0.95, spot.y);
-        // Seat boulders firmly into the lowest footprint point so they NEVER hover on hills or creases!
         pInst.set(spot.x, baseY + r * 0.04, spot.z);
         eInst.set(this.rand(), this.rand() * 3, this.rand());
         qInst.setFromEuler(eInst);
@@ -1165,13 +1015,16 @@
         mInst.compose(pInst, qInst, sInst);
         this._boulderMatrices.push(mInst.clone());
         this.placedFoliage.push({ type: 'boulder', x: spot.x, y: spot.y, z: spot.z, scale: r });
-        this.wallColliders.push({
-          type: 'cylinder',
+        this.builder.registry.register({
+          id: `boulder-${this.placedFoliage.length}`,
+          layer: 'foliage',
+          type: 'circle',
           cx: spot.x,
           cz: spot.z,
           radius: r * 1.0,
           minY: baseY - 0.6,
           maxY: baseY + r * 1.0,
+          solid: true,
         });
       }
 

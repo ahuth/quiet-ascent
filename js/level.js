@@ -14,11 +14,13 @@
       this.scene = scene;
       this.world = world;
       this.textures = textures;
+      this.builder = world.builder || new window.QuietAscent.WorldBuilder(scene, world);
 
-      this.platforms = [];
-      this.placedProps = [];
-      this.wallColliders = [];
-      this.cameraOccluders = [];
+      // Single source of truth owned by WorldBuilder (meshes, footprints & colliders stay 100% in sync)
+      this.platforms = this.builder.platforms;
+      this.placedProps = this.builder.placedProps;
+      this.wallColliders = this.builder.wallColliders;
+      this.cameraOccluders = this.builder.cameraOccluders;
       this.campsites = [];
       this.interactables = [];
       this.fireParticles = [];
@@ -39,7 +41,7 @@
 
       this._grassBlades = [];
       this._plankSeamMatrices = [];
-      this._staticRoots = [];
+      this._staticRoots = this.builder.staticRoots;
 
       this._sharedEmberGeo = new THREE.DodecahedronGeometry(0.11, 0);
       this._sharedSmokeGeo = new THREE.DodecahedronGeometry(0.32, 0);
@@ -55,6 +57,7 @@
       );
 
       this._initMaterials();
+      // PASS 3: Structures, Platforms, Spans & Props (all mounted through WorldBuilder)
       this._buildBeat1BaseCamp();
       this._buildBeat2EnclosedWoodland();
       this._buildBeat3RockyCreek();
@@ -62,7 +65,12 @@
       this._buildBeat5RockyAscent();
       this._buildBeat6MountainReveal();
       this._flushLevelInstances();
-      this._freezeStaticRoots();
+      this.builder.freezeStaticRoots();
+
+      // PASS 4: Finalize woodland foliage against the complete SpatialRegistry!
+      if (this.world && this.world.finalizeFoliage) {
+        this.world.finalizeFoliage();
+      }
     }
 
     _freezeStaticRoots() {
@@ -323,240 +331,229 @@
     }
 
     _addCedarStump(pos, radius, height = 'auto') {
-      const resolvedHeight =
-        height === 'auto'
-          ? window.QuietAscent.Placement.computeBedrockDepth(this.world, pos.x, pos.z, pos.y, { minDepth: 2.2 })
-          : height;
-      const group = new THREE.Group();
-      group.position.copy(pos);
-      const bark = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.12, resolvedHeight, 16), this.world.matBark);
-      bark.position.y = -resolvedHeight / 2;
-      bark.castShadow = bark.receiveShadow = true;
-      group.add(bark);
-      this.cameraOccluders.push(bark);
+      return this.builder.mountExtruded(
+        (resolvedHeight) => {
+          const group = new THREE.Group();
+          const bark = new THREE.Mesh(
+            new THREE.CylinderGeometry(radius, radius * 1.12, resolvedHeight, 16),
+            this.world.matBark
+          );
+          bark.position.y = -resolvedHeight / 2;
+          bark.castShadow = bark.receiveShadow = true;
+          group.add(bark);
+          this.cameraOccluders.push(bark);
 
-      const face = new THREE.RingGeometry(0, radius * 0.91, 24, 12).toNonIndexed();
-      const vertices = face.attributes.position;
-      const colors = [];
-      for (let i = 0; i < vertices.count; i += 3) {
-        const ring = Math.floor(i / (24 * 6));
-        const color = new THREE.Color([2, 5, 9].includes(ring) ? 0xb16a37 : 0xf1b867);
-        for (let j = i; j < i + 3; j++) {
-          const x = vertices.getX(j), y = vertices.getY(j);
-          vertices.setX(j, x + 0.12 * (1 - Math.hypot(x, y) / radius));
-          colors.push(color.r, color.g, color.b);
+          const face = new THREE.RingGeometry(0, radius * 0.91, 24, 12).toNonIndexed();
+          const vertices = face.attributes.position;
+          const colors = [];
+          for (let i = 0; i < vertices.count; i += 3) {
+            const ring = Math.floor(i / (24 * 6));
+            const color = new THREE.Color([2, 5, 9].includes(ring) ? 0xb16a37 : 0xf1b867);
+            for (let j = i; j < i + 3; j++) {
+              const x = vertices.getX(j), y = vertices.getY(j);
+              vertices.setX(j, x + 0.12 * (1 - Math.hypot(x, y) / radius));
+              colors.push(color.r, color.g, color.b);
+            }
+          }
+          face.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+          const cut = new THREE.Mesh(face, new THREE.MeshToonMaterial({ vertexColors: true }));
+          cut.rotation.x = -Math.PI / 2;
+          cut.position.y = 0.012;
+          cut.receiveShadow = true;
+          group.add(cut);
+          return group;
+        },
+        {
+          type: 'cylinder',
+          x: pos.x,
+          z: pos.z,
+          topY: pos.y,
+          radius,
+          minDepth: height === 'auto' ? 2.2 : height,
+          surface: 'wood',
         }
-      }
-      face.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      const cut = new THREE.Mesh(face, new THREE.MeshToonMaterial({ vertexColors: true }));
-      cut.rotation.x = -Math.PI / 2;
-      cut.position.y = 0.012;
-      cut.receiveShadow = true;
-      group.add(cut);
-      this.scene.add(group);
-      this._staticRoots.push(group);
-
-      const plat = {
-        type: 'cylinder',
-        mesh: group,
-        position: pos.clone(),
-        radius,
-        topY: pos.y,
-        height: resolvedHeight,
-        surface: 'wood',
-        support: { kind: 'bedrock', bottomY: pos.y - resolvedHeight },
-      };
-      this.platforms.push(plat);
-      return plat;
+      );
     }
 
     _addLogCrossing(pos, width, length, angle) {
-      const group = new THREE.Group();
-      group.position.copy(pos);
-      group.rotation.y = angle;
       const r = width / 4;
-      const bark = new THREE.CylinderGeometry(r, r, length, 10, 1, false, -Math.PI / 2, Math.PI);
-      const heartwood = new THREE.BoxGeometry(2 * r - 0.06, 0.065, length);
-      for (const side of [-1, 1]) {
-        const log = new THREE.Mesh(bark, this.world.matBark);
-        log.rotation.x = Math.PI / 2;
-        log.position.set(side * r, -0.06, 0);
-        const cut = new THREE.Mesh(heartwood, this.matWood);
-        cut.position.set(side * (r - 0.03), -0.0325, 0);
-        log.castShadow = cut.receiveShadow = true;
-        group.add(log, cut);
-        this.cameraOccluders.push(log, cut);
-      }
-      this.scene.add(group);
-      this._staticRoots.push(group);
-      const plat = {
-        type: 'box',
-        mesh: group,
-        position: pos.clone(),
-        halfW: width / 2,
-        halfD: length / 2,
-        rotationY: angle,
-        topY: pos.y,
-        height: r + 0.06,
-        surface: 'wood',
-        support: { kind: 'span', bottomY: pos.y - (r + 0.06) },
-      };
-      this.platforms.push(plat);
-      // Self-grounding by construction: every log crossing automatically anchors pilings to the bed below!
-      this._addTimberSupports(plat, { dropHeight: 'auto' });
-      return plat;
+      return this.builder.mountSpan(
+        () => {
+          const group = new THREE.Group();
+          const bark = new THREE.CylinderGeometry(r, r, length, 10, 1, false, -Math.PI / 2, Math.PI);
+          const heartwood = new THREE.BoxGeometry(2 * r - 0.06, 0.065, length);
+          for (const side of [-1, 1]) {
+            const log = new THREE.Mesh(bark, this.world.matBark);
+            log.rotation.x = Math.PI / 2;
+            log.position.set(side * r, -0.06, 0);
+            const cut = new THREE.Mesh(heartwood, this.matWood);
+            cut.position.set(side * (r - 0.03), -0.0325, 0);
+            log.castShadow = cut.receiveShadow = true;
+            group.add(log, cut);
+            this.cameraOccluders.push(log, cut);
+          }
+          return group;
+        },
+        {
+          x: pos.x,
+          z: pos.z,
+          topY: pos.y,
+          width,
+          depth: length,
+          deckHeight: r + 0.06,
+          rotY: angle,
+          surface: 'wood',
+        },
+        (plat) => this._addTimberSupports(plat, { dropHeight: 'auto' })
+      );
     }
 
     _addGrassPlatform(pos, radius, height = 'auto', options = {}) {
-      const resolvedHeight =
-        height === 'auto'
-          ? window.QuietAscent.Placement.computeBedrockDepth(this.world, pos.x, pos.z, pos.y, { minDepth: 2.2 })
-          : height;
-      const group = new THREE.Group();
-      group.position.copy(pos);
+      return this.builder.mountExtruded(
+        (resolvedHeight) => {
+          const group = new THREE.Group();
+          const shaftH = Math.max(0.2, resolvedHeight - 0.36);
+          const shaft = new THREE.Mesh(
+            new THREE.CylinderGeometry(radius * 0.94, radius * 1.06, shaftH, 10),
+            this.matCliffRock
+          );
+          shaft.position.y = -shaftH / 2 - 0.36;
+          shaft.castShadow = true;
+          shaft.receiveShadow = true;
+          group.add(shaft);
 
-      const shaftH = Math.max(0.2, resolvedHeight - 0.36);
-      const shaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 0.94, radius * 1.06, shaftH, 10),
-        this.matCliffRock
+          const cap = new THREE.Mesh(
+            new THREE.CylinderGeometry(radius * 1.02, radius * 0.97, 0.36, 14),
+            this.matGrassTop
+          );
+          cap.position.y = -0.18;
+          cap.castShadow = true;
+          cap.receiveShadow = true;
+          group.add(cap);
+          this.cameraOccluders.push(shaft, cap);
+
+          if (options.tufts !== false) {
+            this._addRimGrassTufts(pos, radius, Math.min(9, Math.max(4, Math.round(radius * 2))));
+          }
+          if (options.blossomAngle !== undefined) {
+            const bx = Math.cos(options.blossomAngle) * (radius * 0.78);
+            const bz = Math.sin(options.blossomAngle) * (radius * 0.78);
+            const bush = this._createBlossomAccent(options.blossomScale || 0.85);
+            bush.position.set(bx, 0, bz);
+            group.add(bush);
+          }
+          return group;
+        },
+        {
+          type: 'cylinder',
+          x: pos.x,
+          z: pos.z,
+          topY: pos.y,
+          radius,
+          minDepth: height === 'auto' ? 2.2 : height,
+          surface: 'grass',
+        }
       );
-      shaft.position.y = -shaftH / 2 - 0.36;
-      shaft.castShadow = true;
-      shaft.receiveShadow = true;
-      group.add(shaft);
-
-      const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 1.02, radius * 0.97, 0.36, 14),
-        this.matGrassTop
-      );
-      cap.position.y = -0.18;
-      cap.castShadow = true;
-      cap.receiveShadow = true;
-      group.add(cap);
-      this.cameraOccluders.push(shaft, cap);
-
-      if (options.tufts !== false) {
-        this._addRimGrassTufts(pos, radius, Math.min(9, Math.max(4, Math.round(radius * 2))));
-      }
-
-      if (options.blossomAngle !== undefined) {
-        const bx = Math.cos(options.blossomAngle) * (radius * 0.78);
-        const bz = Math.sin(options.blossomAngle) * (radius * 0.78);
-        const bush = this._createBlossomAccent(options.blossomScale || 0.85);
-        bush.position.set(bx, 0, bz);
-        group.add(bush);
-      }
-
-      this.scene.add(group);
-      this._staticRoots.push(group);
-
-      const plat = {
-        type: 'cylinder',
-        mesh: group,
-        position: pos.clone(),
-        radius,
-        topY: pos.y,
-        height: resolvedHeight,
-        surface: 'grass',
-        support: { kind: options.support || 'bedrock', bottomY: pos.y - resolvedHeight },
-      };
-      this.platforms.push(plat);
-      return plat;
     }
 
     _addBoxPlatform(pos, width, height, depth, rotationY = 0, style = 'wood', options = {}) {
-      const resolvedHeight =
-        height === 'auto'
-          ? window.QuietAscent.Placement.computeBedrockDepth(this.world, pos.x, pos.z, pos.y, { minDepth: 2.0 })
-          : height;
-      const group = new THREE.Group();
-      group.position.copy(pos);
-      group.rotation.y = rotationY;
+      if (style === 'wood') {
+        const deckH = height === 'auto' ? 0.42 : height;
+        return this.builder.mountSpan(
+          () => {
+            const group = new THREE.Group();
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(width, deckH, depth), this.matWood);
+            deck.position.y = -deckH / 2;
+            deck.castShadow = true;
+            deck.receiveShadow = true;
+            group.add(deck);
+            this.cameraOccluders.push(deck);
 
-      if (style === 'grass') {
-        const rockH = Math.max(0.2, resolvedHeight - 0.36);
-        const rock = new THREE.Mesh(
-          new THREE.BoxGeometry(width * 0.985, rockH, depth * 0.985),
-          this.matCliffRock
+            const railL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, depth + 0.06), this.matDarkWood);
+            railL.position.set(-width / 2 + 0.08, 0.05, 0);
+            const railR = railL.clone();
+            railR.position.x = width / 2 - 0.08;
+            group.add(railL, railR);
+
+            const plankCount = Math.max(3, Math.floor(depth / 0.85));
+            const cosR = Math.cos(rotationY);
+            const sinR = Math.sin(rotationY);
+            const mSeam = new THREE.Matrix4();
+            const qSeam = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotationY);
+            const pSeam = new THREE.Vector3();
+            const sSeam = new THREE.Vector3(width - 0.2, 1, 1);
+            for (let i = 1; i < plankCount; i++) {
+              const lz = -depth / 2 + (i / plankCount) * depth;
+              pSeam.set(pos.x + lz * sinR, pos.y + 0.005, pos.z + lz * cosR);
+              mSeam.compose(pSeam, qSeam, sSeam);
+              this._plankSeamMatrices.push(mSeam.clone());
+            }
+            return group;
+          },
+          {
+            x: pos.x,
+            z: pos.z,
+            topY: pos.y,
+            width,
+            depth,
+            deckHeight: deckH,
+            rotY: rotationY,
+            surface: 'wood',
+          },
+          options.noAutoSupports ? null : (plat) => this._addTimberSupports(plat, { dropHeight: 'auto' })
         );
-        rock.position.y = -rockH / 2 - 0.36;
-        rock.castShadow = true;
-        rock.receiveShadow = true;
-        group.add(rock);
-
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(width, 0.36, depth), this.matGrassTop);
-        cap.position.y = -0.18;
-        cap.castShadow = true;
-        cap.receiveShadow = true;
-        group.add(cap);
-        this.cameraOccluders.push(rock, cap);
-      } else if (style === 'wood') {
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(width, resolvedHeight, depth), this.matWood);
-        deck.position.y = -resolvedHeight / 2;
-        deck.castShadow = true;
-        deck.receiveShadow = true;
-        group.add(deck);
-        this.cameraOccluders.push(deck);
-
-        const railL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, depth + 0.06), this.matDarkWood);
-        railL.position.set(-width / 2 + 0.08, 0.05, 0);
-        const railR = railL.clone();
-        railR.position.x = width / 2 - 0.08;
-        group.add(railL, railR);
-
-        const plankCount = Math.max(3, Math.floor(depth / 0.85));
-        const cosR = Math.cos(rotationY);
-        const sinR = Math.sin(rotationY);
-        const mSeam = new THREE.Matrix4();
-        const qSeam = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotationY);
-        const pSeam = new THREE.Vector3();
-        const sSeam = new THREE.Vector3(width - 0.2, 1, 1);
-        for (let i = 1; i < plankCount; i++) {
-          const lz = -depth / 2 + (i / plankCount) * depth;
-          pSeam.set(pos.x + lz * sinR, pos.y + 0.005, pos.z + lz * cosR);
-          mSeam.compose(pSeam, qSeam, sSeam);
-          this._plankSeamMatrices.push(mSeam.clone());
-        }
-      } else if (style === 'stone') {
-        const bodyH = Math.max(0.12, resolvedHeight - 0.16);
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(width, bodyH, depth), this.matCarvedStone);
-        slab.position.y = -bodyH / 2 - 0.16;
-        slab.castShadow = true;
-        slab.receiveShadow = true;
-        group.add(slab);
-
-        const trim = new THREE.Mesh(new THREE.BoxGeometry(width * 1.03, 0.16, depth * 1.03), this.matWarmStone);
-        trim.position.y = -0.08;
-        trim.castShadow = true;
-        trim.receiveShadow = true;
-        group.add(trim);
-        this.cameraOccluders.push(slab, trim);
       }
 
-      this.scene.add(group);
-      this._staticRoots.push(group);
+      // Stone & Grass box platforms ALWAYS extrude to bedrock via mountExtruded!
+      return this.builder.mountExtruded(
+        (resolvedHeight) => {
+          const group = new THREE.Group();
+          if (style === 'grass') {
+            const rockH = Math.max(0.2, resolvedHeight - 0.36);
+            const rock = new THREE.Mesh(
+              new THREE.BoxGeometry(width * 0.985, rockH, depth * 0.985),
+              this.matCliffRock
+            );
+            rock.position.y = -rockH / 2 - 0.36;
+            rock.castShadow = true;
+            rock.receiveShadow = true;
+            group.add(rock);
 
-      const plat = {
-        type: 'box',
-        mesh: group,
-        position: pos.clone(),
-        halfW: width / 2,
-        halfD: depth / 2,
-        rotationY,
-        topY: pos.y,
-        height: resolvedHeight,
-        surface: style === 'wood' ? 'wood' : style === 'grass' ? 'grass' : 'stone',
-        support: {
-          kind: options.support || (style === 'wood' ? 'unanchored' : 'bedrock'),
-          bottomY: pos.y - resolvedHeight,
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(width, 0.36, depth), this.matGrassTop);
+            cap.position.y = -0.18;
+            cap.castShadow = true;
+            cap.receiveShadow = true;
+            group.add(cap);
+            this.cameraOccluders.push(rock, cap);
+          } else {
+            const bodyH = Math.max(0.12, resolvedHeight - 0.16);
+            const slab = new THREE.Mesh(new THREE.BoxGeometry(width, bodyH, depth), this.matCarvedStone);
+            slab.position.y = -bodyH / 2 - 0.16;
+            slab.castShadow = true;
+            slab.receiveShadow = true;
+            group.add(slab);
+
+            const trim = new THREE.Mesh(new THREE.BoxGeometry(width * 1.03, 0.16, depth * 1.03), this.matWarmStone);
+            trim.position.y = -0.08;
+            trim.castShadow = true;
+            trim.receiveShadow = true;
+            group.add(trim);
+            this.cameraOccluders.push(slab, trim);
+          }
+          return group;
         },
-      };
-      this.platforms.push(plat);
-      // Self-grounding by construction: wooden walkways & bridges automatically anchor pilings to the ground!
-      if (style === 'wood' && !options.noAutoSupports) {
-        this._addTimberSupports(plat, { dropHeight: 'auto' });
-      }
-      return plat;
+        {
+          type: 'box',
+          x: pos.x,
+          z: pos.z,
+          topY: pos.y,
+          halfW: width / 2,
+          halfD: depth / 2,
+          rotY: rotationY,
+          minDepth: height === 'auto' ? 2.0 : height,
+          surface: style === 'grass' ? 'grass' : 'stone',
+        }
+      );
     }
 
     _addTimberSupports(plat, opts = {}) {
@@ -644,7 +641,6 @@
 
     _addSignpost(pos, pointYaw, platform = null) {
       const g = new THREE.Group();
-      g.position.copy(pos);
 
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 1.65, 6), this.matDarkWood);
       post.position.y = 0.82;
@@ -667,17 +663,17 @@
       arrow.add(tip);
 
       g.add(arrow);
-      this.scene.add(g);
-      this._staticRoots.push(g);
-      this.wallColliders.push({
-        type: 'cylinder',
-        cx: pos.x,
-        cz: pos.z,
-        radius: 0.22,
-        minY: pos.y,
-        maxY: pos.y + 1.75,
+      this.builder.mountGround(g, {
+        x: pos.x,
+        z: pos.z,
+        embed: 0.0,
+        layer: 'prop',
+        propType: 'signpost',
+        trackProp: true,
+        solid: true,
+        height: 1.75,
+        footprint: { type: 'circle', radius: 0.22 },
       });
-      this.placedProps.push({ type: 'signpost', pos: pos.clone(), platform, grounded: true });
     }
 
     _placeSignpostOn(platform, spec, targetOrYaw) {
@@ -696,7 +692,6 @@
 
     _addCairn(pos, withBird = false, platform = null) {
       const group = new THREE.Group();
-      group.position.copy(pos);
       const sizes = [0.29, 0.22, 0.16, 0.11];
       let y = 0.1;
       for (const s of sizes) {
@@ -714,19 +709,20 @@
       ribbon.position.y = 0.34;
       group.add(ribbon);
 
-      this.scene.add(group);
-      this._staticRoots.push(group);
-      this.wallColliders.push({
-        type: 'cylinder',
-        cx: pos.x,
-        cz: pos.z,
-        radius: 0.36,
-        minY: pos.y,
-        maxY: pos.y + 0.95,
+      const mounted = this.builder.mountGround(group, {
+        x: pos.x,
+        z: pos.z,
+        embed: 0.0,
+        minAboveWater: 0.05,
+        layer: 'prop',
+        propType: 'cairn',
+        trackProp: true,
+        solid: true,
+        height: 0.95,
+        footprint: { type: 'circle', radius: 0.36 },
       });
-      this.placedProps.push({ type: 'cairn', pos: pos.clone(), platform, grounded: true });
-      if (withBird && this.world && this.world.spawnBird) {
-        this.world.spawnBird(new THREE.Vector3(pos.x, pos.y + y + 0.02, pos.z));
+      if (mounted && withBird && this.world && this.world.spawnBird) {
+        this.world.spawnBird(new THREE.Vector3(mounted.pos.x, mounted.pos.y + y + 0.02, mounted.pos.z));
       }
     }
 
@@ -736,15 +732,11 @@
     }
 
     _placeCairnAtTerrain(x, z, withBird = false) {
-      const P = window.QuietAscent.Placement;
-      const hit = P.groundPoint(this.world, this.platforms, x, z, { minAboveWater: 0.05, label: 'cairn' });
-      this._addCairn(hit.pos, withBird, hit.platform);
+      this._addCairn({ x, z }, withBird, null);
     }
 
     _addBench(pos, rotY = 0) {
       const g = new THREE.Group();
-      g.position.copy(pos);
-      g.rotation.y = rotY;
       const seat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 2.0), this.matWood);
       seat.position.y = 0.48;
       seat.castShadow = true;
@@ -753,17 +745,16 @@
       const legB = legA.clone();
       legB.position.z = 0.78;
       g.add(seat, legA, legB);
-      this.scene.add(g);
-      this._staticRoots.push(g);
-      this.wallColliders.push({
-        type: 'box',
-        cx: pos.x,
-        cz: pos.z,
-        halfW: 0.32,
-        halfD: 1.05,
+
+      this.builder.mountGround(g, {
+        x: pos.x,
+        z: pos.z,
         rotY,
-        minY: pos.y,
-        maxY: pos.y + 0.7,
+        embed: 0.02,
+        layer: 'prop',
+        solid: true,
+        height: 0.7,
+        footprint: { type: 'box', halfW: 0.32, halfD: 1.05 },
       });
     }
 
@@ -775,9 +766,6 @@
 
       if (tentOffset) {
         const tentGroup = new THREE.Group();
-        tentGroup.position.copy(tentOffset);
-        tentGroup.rotation.y = tentRot || 0;
-
         const tentGeo = new THREE.CylinderGeometry(0.06, 1.45, 1.75, 4);
         tentGeo.rotateY(Math.PI / 4);
         const tentMesh = new THREE.Mesh(tentGeo, tentMat || this.matTentWarm);
@@ -793,21 +781,23 @@
         );
         door.position.set(0, 0.48, 0.92);
         tentGroup.add(door);
-        campGroup.add(tentGroup);
 
-        this.wallColliders.push({
-          type: 'cylinder',
-          cx: pos.x + tentOffset.x,
-          cz: pos.z + tentOffset.z,
-          radius: 1.2,
-          minY: pos.y,
-          maxY: pos.y + 2.0,
+        this.builder.mountGround(tentGroup, {
+          id: `camp-${id}-tent`,
+          x: pos.x + tentOffset.x,
+          z: pos.z + tentOffset.z,
+          rotY: tentRot || 0,
+          embed: 0.04,
+          layer: 'structure',
+          solid: true,
+          height: 2.0,
+          footprint: { type: 'circle', radius: 1.2 },
+          conflictPolicy: 'warn',
         });
       }
 
-      // Crackling Campfire
+      // Crackling Campfire (individually grounded via WorldBuilder!)
       const fireGroup = new THREE.Group();
-      fireGroup.position.copy(fireOffset);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), this.matCliffRock);
@@ -860,21 +850,23 @@
       fireGlow.position.y = 0.04;
       fireGroup.add(fireGlow);
 
-      const fireWorldPos = pos.clone().add(fireOffset).add(new THREE.Vector3(0, 0.95, 0));
+      const mountedFire = this.builder.mountGround(fireGroup, {
+        id: `camp-${id}-fire`,
+        x: pos.x + fireOffset.x,
+        z: pos.z + fireOffset.z,
+        embed: 0.02,
+        freeze: false,
+        layer: 'structure',
+        solid: true,
+        height: 0.85,
+        footprint: { type: 'circle', radius: 0.62 },
+        conflictPolicy: 'warn',
+      });
+      const fireWorld = mountedFire ? mountedFire.pos : pos.clone().add(fireOffset);
+      const fireWorldPos = fireWorld.clone().add(new THREE.Vector3(0, 0.95, 0));
       this._registerVirtualLight(fireWorldPos, 0xffa04a, 1.25, 14, 1.5, id * 1.9);
       this.campFlames.push({ flame, innerFlame, phase: id * 1.9 });
-      campGroup.add(fireGroup);
 
-      this.wallColliders.push({
-        type: 'cylinder',
-        cx: pos.x + fireOffset.x,
-        cz: pos.z + fireOffset.z,
-        radius: 0.62,
-        minY: pos.y,
-        maxY: pos.y + 0.85,
-      });
-
-      const fireWorld = pos.clone().add(fireOffset);
       for (let i = 0; i < 6; i++) {
         const ember = new THREE.Mesh(
           this._sharedEmberGeo,
@@ -884,7 +876,7 @@
             opacity: 0.6,
           })
         );
-        this.scene.add(ember);
+        this.builder.mountAir(ember);
         this.fireParticles.push({
           mesh: ember,
           origin: fireWorld.clone(),
@@ -1134,17 +1126,21 @@
         kiosk.add(pinnedNoteGroup);
       }
 
-      this.scene.add(kiosk);
-      this.wallColliders.push({
-        type: 'box',
-        cx: pos.x,
-        cz: pos.z,
-        halfW: 1.05,
-        halfD: 0.32,
+      // Mount kiosk via WorldBuilder (auto-grounded + auto-foundation + unified collider!)
+      const mountedKiosk = this.builder.mountGround(kiosk, {
+        id: id || `trail-map-${this.interactables.length}`,
+        x: pos.x,
+        z: pos.z,
         rotY,
-        minY: pos.y - 1.0,
-        maxY: pos.y + 2.6,
+        embed: 0.02,
+        freeze: false,
+        layer: 'structure',
+        solid: true,
+        height: 2.6,
+        footprint: { type: 'box', halfW: 1.05, halfD: 0.32 },
+        conflictPolicy: 'warn',
       });
+      const kioskWorldPos = mountedKiosk ? mountedKiosk.pos : pos.clone();
 
       const noteCorner =
         notePin && notePin.x < 0
@@ -1163,7 +1159,7 @@
         note: note || null,
         noteCorner,
         read: false,
-        position: pos.clone(),
+        position: kioskWorldPos.clone(),
         mesh: mapPanel,
         promptText: note ? 'Inspect Trail Map & Note' : 'Inspect Trail Map',
         radius: 3.3,
@@ -1174,7 +1170,7 @@
         const pinWorld = pinnedNoteGroup.position
           .clone()
           .applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY)
-          .add(pos);
+          .add(kioskWorldPos);
         for (let s = 0; s < 3; s++) {
           const mote = new THREE.Mesh(
             this._sharedMoteGeo,
@@ -1188,63 +1184,56 @@
       return interactable;
     }
 
-    // Natural flat-topped river stepping-stone boulder (low profile, nestled into shallow creek bed — zero columns!)
+    // Natural flat-topped river stepping-stone boulder (always extruded to riverbed via mountExtruded!)
     _addRiverBoulder(pos, radius, options = {}) {
-      const resolvedHeight = window.QuietAscent.Placement.computeBedrockDepth(this.world, pos.x, pos.z, pos.y, { minDepth: 1.2 });
-      const group = new THREE.Group();
-      group.position.copy(pos);
+      return this.builder.mountExtruded(
+        (resolvedHeight) => {
+          const group = new THREE.Group();
+          const bodyH = Math.max(0.2, resolvedHeight - 0.14);
+          const rockGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 1.18, bodyH, 9, 2);
+          const rPos = rockGeo.attributes.position;
+          for (let i = 0; i < rPos.count; i++) {
+            const vx = rPos.getX(i);
+            const vy = rPos.getY(i);
+            const vz = rPos.getZ(i);
+            const ang = Math.atan2(vz, vx);
+            const wobble = 1 + Math.sin(ang * 3 + pos.x) * 0.1 + Math.cos(ang * 5 + pos.z) * 0.06;
+            rPos.setXYZ(i, vx * wobble, vy, vz * wobble);
+          }
+          rockGeo.computeVertexNormals();
+          const body = new THREE.Mesh(rockGeo, this.matCarvedStone);
+          body.position.y = -bodyH / 2 - 0.14;
+          body.castShadow = true;
+          body.receiveShadow = true;
+          group.add(body);
+          this.cameraOccluders.push(body);
 
-      // Irregular faceted river rock body starting cleanly BELOW the 0.14m top cap (zero Z-fighting!)
-      const bodyH = Math.max(0.2, resolvedHeight - 0.14);
-      const rockGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 1.18, bodyH, 9, 2);
-      const rPos = rockGeo.attributes.position;
-      for (let i = 0; i < rPos.count; i++) {
-        const vx = rPos.getX(i);
-        const vy = rPos.getY(i);
-        const vz = rPos.getZ(i);
-        const ang = Math.atan2(vz, vx);
-        const wobble = 1 + Math.sin(ang * 3 + pos.x) * 0.1 + Math.cos(ang * 5 + pos.z) * 0.06;
-        rPos.setXYZ(i, vx * wobble, vy, vz * wobble);
-      }
-      rockGeo.computeVertexNormals();
-      const body = new THREE.Mesh(rockGeo, this.matCarvedStone);
-      body.position.y = -bodyH / 2 - 0.14;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      group.add(body);
-      this.cameraOccluders.push(body);
+          const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.96, 0.14, 9), this.matWarmStone);
+          top.position.y = -0.07;
+          top.castShadow = true;
+          top.receiveShadow = true;
+          group.add(top);
+          this.cameraOccluders.push(top);
 
-      // Flat weathered top cap sitting cleanly from y = -0.14 to y = 0.0
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.96, 0.14, 9), this.matWarmStone);
-      top.position.y = -0.07;
-      top.castShadow = true;
-      top.receiveShadow = true;
-      group.add(top);
-      this.cameraOccluders.push(top);
-
-      if (options.blossomAngle !== undefined) {
-        const bx = Math.cos(options.blossomAngle) * (radius * 0.72);
-        const bz = Math.sin(options.blossomAngle) * (radius * 0.72);
-        const bush = this._createBlossomAccent(0.7);
-        bush.position.set(bx, 0, bz);
-        group.add(bush);
-      }
-
-      this.scene.add(group);
-      this._staticRoots.push(group);
-
-      const plat = {
-        type: 'cylinder',
-        mesh: group,
-        position: pos.clone(),
-        radius,
-        topY: pos.y,
-        height: resolvedHeight,
-        surface: 'stone',
-        support: { kind: 'bedrock', bottomY: pos.y - resolvedHeight },
-      };
-      this.platforms.push(plat);
-      return plat;
+          if (options.blossomAngle !== undefined) {
+            const bx = Math.cos(options.blossomAngle) * (radius * 0.72);
+            const bz = Math.sin(options.blossomAngle) * (radius * 0.72);
+            const bush = this._createBlossomAccent(0.7);
+            bush.position.set(bx, 0, bz);
+            group.add(bush);
+          }
+          return group;
+        },
+        {
+          type: 'cylinder',
+          x: pos.x,
+          z: pos.z,
+          topY: pos.y,
+          radius,
+          minDepth: 1.2,
+          surface: 'stone',
+        }
+      );
     }
 
     // Weathered trail-retaining timber curb / stone lip marking a natural trail washout edge
@@ -1362,36 +1351,34 @@
       band.position.set(2.1, 0.62, 2.35);
       cabin.add(barrel, band);
 
-      this.scene.add(cabin);
-      this._staticRoots.push(cabin);
+      // Mount Cabin via WorldBuilder: auto-grounded + conforming stone foundation skirt + unified collider!
+      const mountedCabin = this.builder.mountGround(cabin, {
+        id: 'base-camp-cabin',
+        x: -16.6,
+        z: 92.0,
+        rotY: 0.48,
+        layer: 'structure',
+        solid: true,
+        height: 6.5,
+        footprint: { type: 'box', halfW: 2.9, halfD: 2.4 },
+        foundation: { material: this.matCliffRock, extraDepth: 0.5 },
+        conflictPolicy: 'warn',
+      });
 
       const chimneyWorld = new THREE.Vector3(-1.5, 5.8, -0.7)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.48)
-        .add(cabin.position);
+        .add(mountedCabin ? mountedCabin.pos : cabin.position);
       for (let i = 0; i < 6; i++) {
         const puff = new THREE.Mesh(
           this._sharedSmokeGeo,
           new THREE.MeshBasicMaterial({ color: 0xf7f5ef, transparent: true, opacity: 0.45 })
         );
-        this.scene.add(puff);
+        this.builder.mountAir(puff);
         this.chimneySmoke.push({ mesh: puff, origin: chimneyWorld.clone(), offset: i / 6 });
       }
 
-      this.wallColliders.push({
-        type: 'box',
-        cx: -16.6,
-        cz: 92.0,
-        halfW: 2.9,
-        halfD: 2.4,
-        rotY: 0.48,
-        minY: -1,
-        maxY: 6.5,
-      });
-
-      // Gear Shed at (0.4, 0, 91.2)
+      // Gear Shed at (0.4, 91.2) — auto-grounded + conforming foundation skirt + unified collider!
       const shed = new THREE.Group();
-      shed.position.set(0.4, 0, 91.2);
-      shed.rotation.y = -0.52;
 
       const shedBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.2, 3.0), this.matWood);
       shedBody.position.y = 1.1;
@@ -1430,17 +1417,17 @@
       shedWindow.position.set(0.6, 1.45, 1.5);
       shed.add(shedWindow);
 
-      this.scene.add(shed);
-      this._staticRoots.push(shed);
-      this.wallColliders.push({
-        type: 'box',
-        cx: 0.4,
-        cz: 91.2,
-        halfW: 2.15,
-        halfD: 1.75,
+      this.builder.mountGround(shed, {
+        id: 'base-camp-shed',
+        x: 0.4,
+        z: 91.2,
         rotY: -0.52,
-        minY: -1,
-        maxY: 4.0,
+        layer: 'structure',
+        solid: true,
+        height: 4.0,
+        footprint: { type: 'box', halfW: 2.15, halfD: 1.75 },
+        foundation: { material: this.matCliffRock, extraDepth: 0.45 },
+        conflictPolicy: 'warn',
       });
 
       // Interactive Trail Map Board at (-11.8, 0, 82.0) with pinned Trailhead Register note (bottom-right)
@@ -1492,7 +1479,7 @@
       this._staticRoots.push(archGroup);
       this._addPennantLine(new THREE.Vector3(-10.6, 1.2, 75.5), new THREE.Vector3(-5.4, 1.2, 75.5), 2.7);
 
-      // Wildflowers framing Base Camp
+      // Wildflowers framing Base Camp (auto-grounded via WorldBuilder!)
       const flowerSpots = [
         [-12.8, 79.2, 0xef6c84],
         [-3.1, 78.8, 0xf28c5c],
@@ -1500,9 +1487,7 @@
         [-14.0, 86.0, 0xf2b84b],
       ];
       for (const [fx, fz, col] of flowerSpots) {
-        const fl = this.world.createFlowerCluster(col, 1.15);
-        fl.position.set(fx, 0, fz);
-        this.scene.add(fl);
+        this._placeFlowerAt(fx, fz, col, 1.15);
       }
 
       // Base Campfire (note is now pinned directly to the Trail Map board!)
@@ -1520,18 +1505,22 @@
       });
     }
 
-    // Self-grounding flower cluster helper: takes ONLY (x, z), refuses steep hills, seats cleanly into ground!
+    // Self-grounding flower cluster helper: takes ONLY (x, z), refuses steep hills & conflicts, seats into ground!
     _placeFlowerAt(x, z, colorHex = 0xef6c84, scale = 1.05) {
-      const pose = window.QuietAscent.Placement.groundPose(this.world, this.platforms, x, z, {
-        footprintRadius: 0.45,
+      const fl = this.world.createFlowerCluster(colorHex, scale);
+      this.builder.mountGround(fl, {
+        x,
+        z,
+        embed: 0.05,
         maxSlope: 0.55,
         minAboveWater: 0.1,
-        embed: 0.05,
+        layer: 'foliage',
+        freeze: false,
+        register: false,
+        conflictLayers: ['structure', 'platform'],
+        conflictPolicy: 'skip',
+        footprint: { type: 'circle', radius: 0.45 },
       });
-      if (!pose) return;
-      const fl = this.world.createFlowerCluster(colorHex, scale);
-      fl.position.copy(pose.pos);
-      this.scene.add(fl);
     }
 
     // Natural tumbled landslide rockfall pile (embedded deep into the slope to visibly block a damaged trail!)
@@ -1572,9 +1561,9 @@
     // STAGE 2, 3 & 4: GENTLE SLOPES -> SMALL GAP IN WOODEN WALKWAY -> UNEVENTFUL WOODS
     // =========================================================================
     _buildBeat2EnclosedWoodland() {
-      // Stage 1-2: Flat woodland trail -> Winding trail with gentle slopes (Movement, camera, navigation)
-      this._placeCairnAtTerrain(-11.5, 68.0, true);
-      this._placeCairnAtTerrain(-13.5, 34.5, true);
+      // Trail-relative cairns & flowers via WorldBuilder.placeOnEdge!
+      this.builder.placeOnEdge('stage1_trailhead', { t: 0.62, lateral: 0.95 }, (p) => this._placeCairnAtTerrain(p.x, p.z, true));
+      this.builder.placeOnEdge('stage2_slopes', { t: 0.52, lateral: -0.95 }, (p) => this._placeCairnAtTerrain(p.x, p.z, true));
 
       // Stage 3 (1:15-1:45): Small gap (~2.4m) in a wooden walkway over a shallow mossy dip (Basic jumping!)
       // Both walkway halves auto-ground their timber pilings to the mossy bed below!
@@ -1582,12 +1571,12 @@
       this._addBoxPlatform(new THREE.Vector3(5.8, 1.6, 17.8), 3.2, 0.42, 4.8, -0.22, 'wood');
 
       // Stage 4 (1:45-2:15): Uneventful woodland trail reinforcing movement & leading gently down to the creek
-      this._placeCairnAtTerrain(9.2, -4.5, true);
+      this.builder.placeOnEdge('stage4_woods', { t: 0.62, lateral: 0.95 }, (p) => this._placeCairnAtTerrain(p.x, p.z, true));
 
-      this._placeFlowerAt(-15.5, 60.5, 0xf2b84b, 1.05);
-      this._placeFlowerAt(-16.0, 40.0, 0xef6c84, 1.05);
-      this._placeFlowerAt(8.5, 9.5, 0xf28c5c, 1.05);
-      this._placeFlowerAt(5.5, -6.5, 0xf2b84b, 1.05);
+      this.builder.placeOnEdge('stage1_trailhead', { t: 0.85, lateral: -0.95 }, (p) => this._placeFlowerAt(p.x, p.z, 0xf2b84b, 1.05));
+      this.builder.placeOnEdge('stage2_slopes', { t: 0.36, lateral: -0.95 }, (p) => this._placeFlowerAt(p.x, p.z, 0xef6c84, 1.05));
+      this.builder.placeOnEdge('stage4_woods', { t: 0.25, lateral: -0.95 }, (p) => this._placeFlowerAt(p.x, p.z, 0xf28c5c, 1.05));
+      this.builder.placeOnEdge('stage4_woods', { t: 0.78, lateral: -0.95 }, (p) => this._placeFlowerAt(p.x, p.z, 0xf2b84b, 1.05));
     }
 
     // =========================================================================
@@ -1611,31 +1600,34 @@
       this._placeFlowerAt(8.5, -71.0, 0xef6c84, 1.1);
       this._placeFlowerAt(-12.5, -90.5, 0xf28c5c, 1.1);
 
-      // Quiet optional discovery nook off the western bend (no mid-trail map — maps only at camps!)
-      const discPose = window.QuietAscent.Placement.groundPose(this.world, this.platforms, -24.5, -84.5, {
-        footprintRadius: 1.5,
-        maxSlope: 0.45,
-        embed: 0.0,
-      });
-      if (discPose) {
-        const discY = discPose.y;
+      // Quiet optional discovery nook placed relative to the 'discovery_nook' LevelGraph node!
+      this.builder.placeInNode('discovery_nook', { angle: -2.6, rFrac: 0.75 }, (p) => {
         const discBlossom = this.world.createBroadleafTree(0.88, true);
-        discBlossom.position.set(-27.2, discY - 0.2, -86.0);
-        this.scene.add(discBlossom);
-        this.wallColliders.push({
-          type: 'cylinder',
-          cx: -27.2,
-          cz: -86.0,
-          radius: 0.5,
-          minY: discY - 0.5,
-          maxY: discY + 4.0,
+        this.builder.mountGround(discBlossom, {
+          id: 'discovery-blossom-tree',
+          x: p.x,
+          z: p.z,
+          embed: 0.2,
+          layer: 'structure',
+          solid: true,
+          height: 4.0,
+          footprint: { type: 'circle', radius: 0.5 },
+          conflictPolicy: 'warn',
         });
+      });
 
-        this._addBench(new THREE.Vector3(-24.8, discY, -83.4), 0.72);
-        this._placeCairnAtTerrain(-22.2, -82.6, true);
-        this._placeFlowerAt(-25.8, -84.2, 0xef6c84, 1.2);
-        this._placeFlowerAt(-22.6, -85.8, 0xf2b84b, 1.15);
-      }
+      this.builder.placeInNode('discovery_nook', { angle: 1.8, rFrac: 0.28 }, (p) => {
+        this._addBench(p, 0.72);
+      });
+      this.builder.placeInNode('discovery_nook', { angle: 0.7, rFrac: 0.65 }, (p) => {
+        this._placeCairnAtTerrain(p.x, p.z, true);
+      });
+      this.builder.placeInNode('discovery_nook', { angle: 2.9, rFrac: 0.3 }, (p) => {
+        this._placeFlowerAt(p.x, p.z, 0xef6c84, 1.2);
+      });
+      this.builder.placeInNode('discovery_nook', { angle: -0.6, rFrac: 0.5 }, (p) => {
+        this._placeFlowerAt(p.x, p.z, 0xf2b84b, 1.15);
+      });
     }
 
     // =========================================================================
@@ -1663,12 +1655,11 @@
       const y = 19.0;
       const campCenter = new THREE.Vector3(45.5, y, -152.0);
 
-      // Stone overlook terrace right at the Eastern cliff rim (x = 55.6, sheer drop past x = 58.2!)
-      this._addBoxPlatform(new THREE.Vector3(55.4, y + 0.1, -152.0), 4.2, 'auto', 9.4, 0, 'stone');
+      // Stone overlook terrace right at the Eastern cliff rim (always extruded to bedrock!)
+      const terrace = this._addBoxPlatform(new THREE.Vector3(55.4, y + 0.1, -152.0), 4.2, 'auto', 9.4, 0, 'stone');
 
-      // Rustic Wooden Lookout Railing & Bench facing East-Northeast toward the revealed Mountain!
+      // Rustic Wooden Lookout Railing & Bench attached directly to the Overlook Terrace platform!
       const railGroup = new THREE.Group();
-      railGroup.position.set(57.2, y + 0.1, -152.0);
       for (const rz of [-4.4, -2.2, 0, 2.2, 4.4]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 1.15, 6), this.matDarkWood);
         post.position.set(0, 0.57, rz);
@@ -1681,32 +1672,30 @@
       const midRail = topRail.clone();
       midRail.position.y = 0.62;
       railGroup.add(topRail, midRail);
-      this.scene.add(railGroup);
-      this._staticRoots.push(railGroup);
 
-      this.wallColliders.push({
-        type: 'box',
-        cx: 57.2,
-        cz: -152.0,
-        halfW: 0.16,
-        halfD: 4.65,
-        rotY: 0,
-        minY: y,
-        maxY: y + 1.4,
+      this.builder.mountOnPlatform(railGroup, terrace, {
+        id: 'woodland-overlook-railing',
+        localX: 1.8,
+        localZ: 0,
+        layer: 'structure',
+        solid: true,
+        height: 1.4,
+        footprint: { type: 'box', halfW: 0.16, halfD: 4.65 },
       });
 
       this._addBench(new THREE.Vector3(55.0, y + 0.1, -152.0), 0);
 
       const blossomTree = this.world.createBroadleafTree(0.95, true);
-      blossomTree.position.set(38.0, y - 0.1, -157.5);
-      this.scene.add(blossomTree);
-      this.wallColliders.push({
-        type: 'cylinder',
-        cx: 38.0,
-        cz: -157.5,
-        radius: 0.55,
-        minY: y - 0.5,
-        maxY: y + 4.4,
+      this.builder.mountGround(blossomTree, {
+        id: 'woodland-blossom-tree',
+        x: 38.0,
+        z: -157.5,
+        embed: 0.1,
+        layer: 'structure',
+        solid: true,
+        height: 4.4,
+        footprint: { type: 'circle', radius: 0.55 },
+        conflictPolicy: 'warn',
       });
 
       this._addPennantLine(new THREE.Vector3(38.5, y, -146.0), new THREE.Vector3(49.5, y, -146.0), 3.0);
@@ -1719,9 +1708,7 @@
         [49.0, -157.5, 0xf28c5c],
       ];
       for (const [fx, fz, col] of campFlowers) {
-        const fl = this.world.createFlowerCluster(col, 1.1);
-        fl.position.set(fx, y - 0.04, fz);
-        this.scene.add(fl);
+        this._placeFlowerAt(fx, fz, col, 1.1);
       }
 
       // Woodland Camp Trail Map Board with Arlo's note pinned to the top-right corner!

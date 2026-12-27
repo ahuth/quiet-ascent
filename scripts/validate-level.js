@@ -234,12 +234,13 @@
   // Load game modules in the same order as index.html
   if (typeof load === 'function') {
     load('js/placement.js');
+    load('js/builder.js');
     load('js/world.js');
     load('js/level.js');
   } else {
     const fs = require('fs');
     const vm = require('vm');
-    for (const file of ['js/placement.js', 'js/world.js', 'js/level.js']) {
+    for (const file of ['js/placement.js', 'js/builder.js', 'js/world.js', 'js/level.js']) {
       vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
     }
   }
