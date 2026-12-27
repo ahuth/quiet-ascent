@@ -227,13 +227,14 @@
       });
       this.graph.addEdge({
         id: 'fen_walk', kind: 'marsh', halfWidth: 7,
-        waypoints: [[20, -198, 9], [20, -220, 9], [36, -236, 9],
-          [36, -250, 9], [21, -265, 9], [6, -272, 9]],
+        waypoints: [[20, -198, 9], [20, -220, 9], [36, -236, 9], [46, -236, 9],
+          [46, -250, 9], [36, -250, 9], [21, -265, 9], [6, -272, 9]],
       });
       this.graph.addEdge({
         id: 'alder_spur', kind: 'marsh', halfWidth: 5,
-        waypoints: [[20, -217, 9], [10, -222, 10], [6, -232, 12],
-          [12, -243, 13], [19, -251, 11], [25, -261, 9]],
+        waypoints: [[20, -217, 9], [6, -222, 10], [-8, -227, 13],
+          [-17, -233, 15], [-27, -233, 16], [-29, -241, 17], [-27, -250, 16], [-15, -251, 15],
+          [-4, -255, 14], [8, -256.5, 11], [12.5, -259, 10], [12, -264, 9], [9, -268, 9]],
       });
       this.graph.addNode({ id: 'sun_pool', x: 6, z: -272, y: 9, radius: 11 });
       this.graph.addEdge({
@@ -243,27 +244,30 @@
       });
       // Each cross-section fixes the chamber centre, floor, clear half-width
       // and vault height. The shell and the carved rock use the same survey.
+      this.caveOffset = -20;
       this.cave = [
         [-9, -340, 9, 3.9, 16], [-13, -344, 8.2, 5.3, 18.8],
         [-17, -348, 7.6, 5.8, 21], [-17, -353, 7, 4.4, 19.5],
         [-13, -357, 7.9, 4.7, 16.8], [-10, -361, 8.4, 5.6, 19.3],
         [-11, -366, 7.5, 4.8, 17.9], [-8, -370, 9, 3.7, 15.8],
-      ];
+      ].map(([x, ...section]) => [x + this.caveOffset, ...section]);
       this.graph.addEdge({
         id: 'limestone_hollow', kind: 'cave',
-        waypoints: [[6, -327, 9], ...this.cave.map(row => row.slice(0, 4)), [6, -384, 9]],
+        waypoints: [[6, -327, 9], [-6, -328, 10], [-16, -334, 11], [-25, -337, 9],
+          ...this.cave.map(row => row.slice(0, 4)), [-25, -373, 9], [-16, -379, 10.5],
+          [-4, -383, 9], [6, -384, 9]],
       });
       this.graph.addEdge({
         id: 'reed_walk', kind: 'marsh', halfWidth: 6,
-        waypoints: [[6, -327, 9], [17, -338, 9], [17, -351, 9],
-          [25, -359, 9], [25, -365, 9], [6, -384, 9]],
+        waypoints: [[6, -327, 9], [17, -338, 9], [17, -351, 9], [35, -351, 9],
+          [40, -356, 9], [40, -365, 9], [25, -365, 9], [6, -384, 9]],
       });
       this.reedPool = this.graph.addWaterway({
-        id: 'reed_pool', points: [[17, -340], [17, -351], [25, -362], [14, -375]],
+        id: 'reed_pool', points: [[17, -340], [17, -351], [35, -351], [40, -356], [40, -365], [25, -365], [14, -375]],
         waterLevel: 8.45, innerWidth: 7, outerWidth: 10,
         bedHeight: (x, z) => 8.36 + 0.37 * Math.sin(x * 0.6 + z * 0.24)
           + 0.23 * Math.cos(z * 0.78) - 0.6 * Math.exp(-(((z + 346) / 3) ** 2)),
-        bounds: { minX: 3, maxX: 36, minZ: -386, maxZ: -329 },
+        bounds: { minX: 3, maxX: 51, minZ: -386, maxZ: -329 },
       });
       this.graph.addEdge({
         id: 'slate_rise', kind: 'rocky',
@@ -280,8 +284,25 @@
         id: 'slate_rim', kind: 'rocky', halfWidth: 4,
         waypoints: [[15, -407, 21], [6, -407, 21]],
       });
+      // The wooded divide tapers away at the split and the reunion.
+      const fenRidge = (x, z) => {
+        const crest = 9 + 2 * Math.sin(z * 0.23);
+        return (21 + 2 * Math.sin(z * 0.43)) *
+          THREE.MathUtils.smoothstep(z, -255, -246) * THREE.MathUtils.smoothstep(-z, 222, 231) *
+          (1 - THREE.MathUtils.smoothstep(Math.abs(x - crest), 2, 10));
+      };
       this.graph.heightProfile = (x, z, y) => {
-        if (x < 1 && z < -336 && z > -374) {
+        if (z < -222 && z > -255) {
+          const bluff = THREE.MathUtils.smoothstep(z, -249, -247) * THREE.MathUtils.smoothstep(-z, 235, 237)
+            * (1 - THREE.MathUtils.smoothstep(Math.abs(x + 15), 7.8, 10.8));
+          return y + fenRidge(x, z) + (17 + 2 * Math.cos(x * 0.51 + z * 0.28)) * bluff;
+        }
+        if (x > -19 && x < -4 && z < -335 && z > -377) {
+          const spine = THREE.MathUtils.smoothstep(z, -377, -372) * THREE.MathUtils.smoothstep(-z, 335, 340);
+          return y + 20 * spine * (1 - THREE.MathUtils.smoothstep(Math.abs(x + 12), 2, 7));
+        }
+        if (x < this.caveOffset + 1 && z < -336 && z > -374) {
+          x -= this.caveOffset;
           const fade = THREE.MathUtils.smoothstep(-z, 336, 343) * THREE.MathUtils.smoothstep(z, -374, -367);
           // Sloping beds meet the west wall in the first chamber and the east
           // wall in the second. Leave the opposite sides low for fall recovery.
@@ -305,18 +326,16 @@
       // One broad basin shared by both routes. Small changes in peat height
       // expose islands of sedge between pools, even directly under the boards.
       this.fen = this.graph.addWaterway({
-        id: 'alder_fen', points: [[20, -215], [24, -234], [28, -249]],
+        id: 'alder_fen', points: [[20, -215], [30, -234], [36, -243], [30, -250]],
         waterLevel: 8.45, innerWidth: 16, outerWidth: 20,
         bedHeight: (x, z) => {
           const peat = 8.53 + 0.32 * Math.sin(x * 0.51 + z * 0.23)
             + 0.25 * Math.cos(z * 0.69 - x * 0.11) + 0.14 * Math.sin(x * 1.1 - z * 0.65);
           const pool = (cx, cz, w, d) => Math.exp(-(((x - cx) / w) ** 2 + ((z - cz) / d) ** 2));
           const channel = pool(21, -208, 10, 3) + pool(34, -242, 9, 4) + pool(28, -227, 4, 6);
-          // A wooded spur supports the high route and screens its first bend.
-          const spur = 5.1 * pool(10, -234, 8, 13) + 3.7 * pool(16, -246, 7, 8);
-          return Math.min(8.88, peat - channel) + spur;
+          return Math.min(8.88, peat - channel) + fenRidge(x, z);
         },
-        bounds: { minX: -1, maxX: 49, minZ: -270, maxZ: -194 },
+        bounds: { minX: -1, maxX: 57, minZ: -270, maxZ: -194 },
       });
 
       // Waterways carved directly into the graph terrain
@@ -970,7 +989,7 @@
       const rand = mulberry32(4815);
       const trees = [];
       // Stagger the crowns on both banks, leaving the pool of sunlight open.
-      for (const id of ['woodland_descent', 'fen_walk', 'alder_spur', 'alder_bank', 'reed_walk', 'slate_rise']) {
+      for (const id of ['woodland_descent', 'fen_walk', 'alder_spur', 'alder_bank', 'reed_walk', 'slate_rise', 'limestone_hollow']) {
         const length = this.graph.getEdge(id).totalLen;
         for (let d = 0; d < length; d += 0.8) {
           const a = this.graph.sampleEdge(id, d / length);
@@ -978,10 +997,10 @@
           const side = rand() < 0.5 ? -offset : offset;
           const x = a.x + side * a.rightX;
           const z = a.z + side * a.rightZ;
+          if (id === 'limestone_hollow' && z < -336 && z > -374) continue;
           // Leave the broken stairs and the exposed rock visible from the approach.
           if (x > -3 && x < 19 && z < -387 && z > -422) continue;
-          // Keep a window through the crowns from the high east-facing shelf.
-          if (x > 11 && x < 38 && z > -253 && z < -236) continue;
+
           if (z > -166 || this.graph.isInsideClearing(x, z, 2) || this.distanceToTrail(x, z) < 4 ||
               this.builder.isBlockedForFoliage(x, z, 2.6) ||
               trees.some(t => Math.hypot(t.x - x, t.z - z) < 5.2)) continue;

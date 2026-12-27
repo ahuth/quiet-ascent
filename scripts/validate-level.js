@@ -427,6 +427,30 @@
   }
 
   const groundPoint = (x, z) => new Vector3(x, world.getGrottoGroundHeight(x, z), z);
+  // Check both edges of every deck from elevated viewpoints on the far routes.
+  // Use only terrain for occlusion, so a change in tree placement cannot expose the boards.
+  for (const [fromX, fromZ, near, far] of [
+    [-29, -242, -190, -271], [-28, -244, -190, -271],
+    [-33, -347, -327, -385], [-30, -361, -327, -385],
+  ]) {
+    for (const span of level.platforms) {
+      if (!span.cut || span.position.z > near || span.position.z < far) continue;
+      for (const u of [-1, 1]) for (const v of [-1, 0, 1]) {
+        const p = QA.Placement.pointOnPlatform(span, { u, v });
+        let hidden = false;
+        for (let j = 1; j < 80; j++) {
+          const f = j / 80;
+          const ground = world.getGrottoGroundHeight(fromX + f * (p.x - fromX), fromZ + f * (p.z - fromZ));
+          if (ground > 23 + f * (p.y + 2 - 23)) {
+            hidden = true;
+            break;
+          }
+        }
+        if (!hidden) errors.push(`Boardwalk near z=${p.z} visible from (${fromX}, ${fromZ})`);
+      }
+    }
+  }
+
   const stairLip = new Vector3(6, 13.05, -396.5);
   const upperLip = new Vector3(6, 19.55, -409.5);
   // The upper flight must project past the rim and be visible from the lower flight.
@@ -451,8 +475,13 @@
   for (const [from, to] of [
     ...approach.slice(1).map((p, i) => [approach[i], p]),
     [new Vector3(35, 9.25, -251), new Vector3(19, 9.25, -267)],
-    [groundPoint(6, -327), groundPoint(-5, -337)],
-    [groundPoint(-5, -373), groundPoint(6, -384)],
+    ...['limestone_hollow', 'alder_spur'].flatMap(id => {
+      const pts = world.graph.getEdge(id).waypoints.map(p => groundPoint(p.x, p.z));
+      if (id === 'alder_spur') return [[groundPoint(-19, -233), pts[4]], [pts[4], pts[5]], [pts[5], pts[6]], [pts[6], groundPoint(-17, -250)]];
+      const indices = [0, 1, 2, 12, 13, 14];
+      return indices.map(i => [pts[i], pts[i + 1]]);
+    }),
+    [groundPoint(9, -268), groundPoint(6, -272)],
     [groundPoint(6, -387), stairLip],
     [upperLip, groundPoint(6, -419)],
   ]) {
@@ -484,7 +513,7 @@
   const cave = stoneTops(-338, -372);
   // Missed landings in either chamber must leave a way back onto the rocks.
   for (const [x, z, index] of [[-10, -344, 0], [-17, -356, 4], [-14, -361, 4]]) {
-    if (!cave[index] || ![4, 5, 6, 7.6].some(speed => canJump(groundPoint(x, z), cave[index], speed))) {
+    if (!cave[index] || ![4, 5, 6, 7.6].some(speed => canJump(groundPoint(x + world.caveOffset, z), cave[index], speed))) {
       errors.push(`No recovery jump from cave floor at (${x}, ${z})`);
     }
   }
@@ -506,12 +535,13 @@
   for (const route of [
     [deck(20, -205.5), deck(20, -211)],
     [deck(25, -225), deck(29.4, -229.4)],
-    [deck(36, -239.5), deck(36, -245.5)],
-    [deck(20, -217), ...detour, deck(22, -264)],
+    [deck(46, -239.5), deck(46, -245.5)],
+    [deck(20, -217), ...detour.slice(0, 7), groundPoint(-19, -233)],
+    [groundPoint(-17, -250), ...detour.slice(7), groundPoint(9, -268)],
     [deck(17, -343), deck(17, -349)],
-    [deck(19, -353), deck(23, -357)],
+    [deck(22.5, -351), deck(28.5, -351)],
     [deck(20, -370), deck(16, -374)],
-    [groundPoint(-5, -337), ...cave, groundPoint(-5, -373)],
+    [groundPoint(-25, -337), ...cave, groundPoint(-25, -373)],
     [stairLip, ...shelves, upperLip],
   ]) {
     for (let i = 1; i < route.length; i++) {

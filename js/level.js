@@ -1768,7 +1768,7 @@
         note: {
           title: 'First Sight of the Peak',
           body:
-            'There it is. All morning through the foothills you could barely see past the pines, and then the ridge opens and the whole mountain stands right across the valley.\n\nTake the path between the tent and the map board. Past the first missing planks, the boardwalk bends right. I like to take the rocks on the left and watch the light move across the pools below. Look for coral ribbons on the shelves above the clearing. Rest by the fire as long as you like—the mountain is not going anywhere.',
+            'There it is. All morning through the foothills you could barely see past the pines, and then the ridge opens and the whole mountain stands right across the valley.\n\nTake the path between the tent and the map board. Past the first missing planks, the boardwalk bends right. I like to take the rocks on the left. Around the bluff the boards disappear, and for a stretch all you can hear is the wind in the alders. Look for coral ribbons on the shelves above the clearing. Rest by the fire as long as you like—the mountain is not going anywhere.',
           signature: '- Arlo',
         },
       });
@@ -1863,7 +1863,7 @@
         [-11.5, -366, 10.7, 2.1], [-8, -370, 9.9, 2.3],
       ];
       for (const [x, z, y, radius] of ledges) {
-        this._addRiverBoulder(new THREE.Vector3(x, y, z), radius, { limestone: true });
+        this._addRiverBoulder(new THREE.Vector3(x + this.world.caveOffset, y, z), radius, { limestone: true });
       }
     }
 
@@ -2017,27 +2017,29 @@
       this._addBoardwalk([[20, -190], [20, -192], [20, -194], [20, -196], [20, -198], [20, -207]],
         [10.25, 10, 9.75, 9.5, 9.25]);
       this._addBoardwalk([[20, -209.4], [20, -220], [26, -226]]);
-      this._addBoardwalk([[28.3, -228.3], [36, -236], [36, -241]]);
-      this._addBoardwalk([[36, -244], [36, -250], [18, -268], [13, -270]]);
+      this._addBoardwalk([[28.3, -228.3], [36, -236], [46, -236], [46, -241]]);
+      this._addBoardwalk([[46, -244], [46, -250], [36, -250], [18, -268], [13, -270]]);
 
-      // Leave before the elbow, climb behind the alders and come back
-      // above the last straight. Broad shelves give room to pause and look east.
+      // Two scrambles linked by a quiet walk around the far side of the ridge.
       const spur = [
-        [15.5, -218, 10.1, 2.1], [11, -221, 11.4, 2.5], [7, -225, 12.8, 2.8],
-        [5, -230, 14.2, 2.9], [6, -235, 15.5, 3.1], [9, -240, 16.7, 3.3],
-        [14, -244, 17.4, 4], [19, -247, 16, 3.1], [21, -252, 14.3, 2.8],
-        [21, -257, 12.6, 2.6], [18.5, -260.5, 10.9, 2.1],
+        [15.5, -218, 10.1, 2.1], [11, -221, 11.4, 2.5], [6, -222, 12.8, 2.8],
+        [1, -224, 14.2, 2.9], [-4, -226, 15.5, 3.1], [-9, -228, 16, 3.3],
+        [-14, -231, 16.4, 3.2],
+        [-12, -252, 16.3, 3.2], [-7, -254, 17.3, 3], [-2, -255, 16.5, 2.8],
+        // Curve back toward the clearing so the last jump faces the onward trail.
+        [3, -256, 15, 2.8], [8, -256.5, 13.6, 2.7], [12.5, -259, 12, 2.5], [12, -264, 10.9, 2.1],
       ];
       for (const [i, [x, z, y, r]] of spur.entries()) {
         const rock = this._addRiverBoulder(new V(x, y, z), r, { slate: true });
-        if (i === 0 || i === 6 || i === 10) {
-          this._placeCairnOn(rock, { angle: i === 0 ? Math.PI / 2 : Math.PI, rFrac: 0.72 });
+        if ([0, 6, 7, 13].includes(i)) {
+          this._placeCairnOn(rock, { angle: i === 13 ? 0 : i === 0 ? Math.PI / 2 : Math.PI, rFrac: 0.72 });
         }
       }
+      this._placeCairnAtTerrain(-27, -242, true);
 
       this._placeCairnAtTerrain(17, -266, true);
       this._addBench(new V(6, 9, -278), 0.69);
-      for (const [x, z] of [[1, -276], [2, -275], [8, -279], [12, -278], [10, -266], [8, -265]]) {
+      for (const [x, z] of [[1, -276], [2, -275], [8, -279], [12, -278], [7, -265], [5, -266]]) {
         this._placeFlowerAt(x, z, 0xffdc88, 1.35);
       }
       this._placeCairnAtTerrain(-4, -292, true);
@@ -2047,8 +2049,8 @@
 
       this._buildSlatePassage();
       this._addBoardwalk([[6, -327], [17, -338], [17, -344.5]]);
-      this._addBoardwalk([[17, -347.5], [17, -351], [20, -354]]);
-      this._addBoardwalk([[22, -356], [25, -359], [25, -365], [19, -371]]);
+      this._addBoardwalk([[17, -347.5], [17, -351], [24, -351]]);
+      this._addBoardwalk([[27, -351], [35, -351], [40, -356], [40, -365], [25, -365], [19, -371]]);
       this._addBoardwalk([[17, -373], [6, -384]]);
       this._placeCairnAtTerrain(4, -385, true);
       this._buildBrokenStairs();

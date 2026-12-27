@@ -2,6 +2,7 @@
 // Orbit Camera, Interactive Trail Map, and The Mountain Reveal at Cloudbreak Overlook
 (function () {
   const QA = window.QuietAscent;
+  const SAVE_STORAGE_KEY = 'quiet-ascent:save';
 
   class QuietAscentGame {
     constructor() {
@@ -52,7 +53,17 @@
       this.ui = new QA.UIManager();
       this.loadingScreen = document.getElementById('loading-screen');
       this.loadingStatus = document.getElementById('loading-status');
-      this._awaitingContinue = false;
+      this.btnContinue = document.getElementById('btn-continue');
+      this.btnNewClimb = document.getElementById('btn-new-climb');
+      this.continueCampLabel = document.getElementById('continue-camp-label');
+      this.continuePopover = document.getElementById('continue-popover');
+      this.continueCampList = document.getElementById('continue-camp-list');
+      this._savedProgress = this._loadSave();
+      this._worldReady = false;
+      this._gameStarted = false;
+      this._pendingStartChoice = null;
+      this._continuePopoverOpen = false;
+      this._loadingCleanup = null;
 
       // Game progression & Woodland Camp view
       this.elapsedTime = 0;
@@ -160,12 +171,163 @@
           window.playtest = this.playtest;
         }
       } else {
+        this._initLoadingScreenChoices();
         this._startStagedInit();
       }
     }
 
+    _loadSave() {
+      try {
+        const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Number.isInteger(parsed.maxCampId) || parsed.maxCampId <= 0) {
+          return null;
+        }
+        const camps = Array.isArray(parsed.camps)
+          ? parsed.camps.filter((c) => c && Number.isInteger(c.id) && c.id >= 0 && typeof c.name === 'string')
+          : null;
+        return {
+          maxCampId: parsed.maxCampId,
+          campName: typeof parsed.campName === 'string' ? parsed.campName : '',
+          camps,
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    _saveProgress(maxCampId, campName = '') {
+      if (this.playtestMode || !Number.isInteger(maxCampId) || maxCampId <= 0) return;
+      try {
+        const existing = this._loadSave();
+        const nextMax = existing ? Math.max(existing.maxCampId, maxCampId) : maxCampId;
+        const nextName = nextMax === maxCampId && campName
+          ? campName
+          : (existing && existing.campName) || campName;
+        const camps = this.level && this.level.campsites
+          ? this.level.campsites
+            .filter((c) => c.id <= nextMax)
+            .sort((a, b) => a.id - b.id)
+            .map((c) => ({ id: c.id, name: c.name }))
+          : (existing && existing.camps) || null;
+        const payload = { maxCampId: nextMax, campName: nextName, camps };
+        window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+        this._savedProgress = payload;
+      } catch (_) {
+        // Ignore storage quota / privacy mode errors
+      }
+    }
+
+    _clearSave() {
+      this._savedProgress = null;
+      try {
+        window.localStorage.removeItem(SAVE_STORAGE_KEY);
+      } catch (_) {
+        // Ignore storage errors
+      }
+    }
+
+    _resolveSavedCamp(saved) {
+      if (!saved || !this.level || !this.level.campsites || !this.level.campsites.length) {
+        return null;
+      }
+      let best = null;
+      let bestIdx = -1;
+      for (let i = 0; i < this.level.campsites.length; i++) {
+        const camp = this.level.campsites[i];
+        if (camp.id <= saved.maxCampId && (!best || camp.id > best.id)) {
+          best = camp;
+          bestIdx = i;
+        }
+      }
+      if (!best || best.id <= 0) return null;
+      return { camp: best, index: bestIdx };
+    }
+
+    _getUnlockedCampsForMenu() {
+      if (!this._savedProgress) return [];
+      const maxId = this._savedProgress.maxCampId;
+      if (this.level && this.level.campsites && this.level.campsites.length) {
+        return this.level.campsites
+          .filter((c) => c.id <= maxId)
+          .sort((a, b) => a.id - b.id)
+          .map((c) => ({ id: c.id, name: c.name }));
+      }
+      if (this._savedProgress.camps && this._savedProgress.camps.length) {
+        return this._savedProgress.camps
+          .filter((c) => c.id <= maxId)
+          .sort((a, b) => a.id - b.id);
+      }
+      return [
+        { id: 0, name: 'Pinehead Base Camp' },
+        { id: maxId, name: this._savedProgress.campName || `Campsite ${maxId}` },
+      ];
+    }
+
+    _renderContinuePopover() {
+      if (!this.continueCampList) return;
+      const camps = this._getUnlockedCampsForMenu();
+      this.continueCampList.textContent = '';
+
+      camps.forEach((camp, idx) => {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'none');
+
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'continue-camp-item';
+        item.setAttribute('role', 'menuitem');
+        item.dataset.campId = String(camp.id);
+
+        const numEl = document.createElement('span');
+        numEl.className = 'continue-camp-num';
+        numEl.textContent = `${idx + 1}.`;
+        item.appendChild(numEl);
+
+        const nameEl = document.createElement('span');
+        nameEl.textContent = camp.name;
+        item.appendChild(nameEl);
+
+        item.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._chooseStartMode('continue', camp.id, camp.name);
+        });
+
+        li.appendChild(item);
+        this.continueCampList.appendChild(li);
+      });
+    }
+
+    _openContinuePopover(focusFirst = false) {
+      if (!this._savedProgress || this._gameStarted || this._pendingStartChoice) return;
+      if (!this.continuePopover) {
+        this._chooseStartMode('continue', this._savedProgress.maxCampId, this._savedProgress.campName);
+        return;
+      }
+      this._renderContinuePopover();
+      this._continuePopoverOpen = true;
+      this.continuePopover.classList.remove('hidden');
+      if (this.btnContinue) this.btnContinue.setAttribute('aria-expanded', 'true');
+
+      if (focusFirst) {
+        const items = this.continueCampList ? Array.from(this.continueCampList.querySelectorAll('.continue-camp-item')) : [];
+        if (items.length) items[0].focus();
+      }
+    }
+
+    _closeContinuePopover(restoreFocus = false) {
+      if (!this._continuePopoverOpen) return;
+      this._continuePopoverOpen = false;
+      if (this.continuePopover) this.continuePopover.classList.add('hidden');
+      if (this.btnContinue) {
+        this.btnContinue.setAttribute('aria-expanded', 'false');
+        if (restoreFocus && !this.btnContinue.disabled) this.btnContinue.focus();
+      }
+    }
+
     _setLoadingStatus(label, ready = false) {
-      if (this.loadingStatus && label) this.loadingStatus.textContent = label;
+      if (this.loadingStatus && label !== undefined) this.loadingStatus.textContent = label;
       if (this.loadingScreen) this.loadingScreen.classList.toggle('ready', !!ready);
     }
 
@@ -181,11 +343,110 @@
       }, 680);
     }
 
-    _waitForAnyInputToStart() {
-      this._awaitingContinue = true;
-      this._setLoadingStatus('Press any button to continue', true);
+    _initLoadingScreenChoices() {
+      const hasSave = !!this._savedProgress;
+      if (this.btnContinue) {
+        this.btnContinue.disabled = !hasSave;
+      }
+      if (this.continueCampLabel) {
+        this.continueCampLabel.textContent = hasSave ? this._savedProgress.campName : '';
+      }
+
+      const defaultBtn = hasSave && this.btnContinue ? this.btnContinue : this.btnNewClimb;
+      if (defaultBtn) defaultBtn.focus();
+
+      const onContinueClick = (e) => {
+        if (e) e.stopPropagation();
+        if (this._continuePopoverOpen) {
+          this._closeContinuePopover(true);
+        } else {
+          // detail === 0 indicates keyboard/programmatic activation; mouse clicks have detail >= 1
+          const fromKeyboard = !e || e.detail === 0;
+          this._openContinuePopover(fromKeyboard);
+        }
+      };
+      const onNewClimbClick = (e) => {
+        if (e) e.stopPropagation();
+        this._closeContinuePopover(false);
+        this._chooseStartMode('new');
+      };
+      const onBackdropClick = (e) => {
+        if (!this._continuePopoverOpen) return;
+        const target = e && e.target;
+        if (this.continuePopover && this.continuePopover.contains(target)) return;
+        if (this.btnContinue && this.btnContinue.contains(target)) return;
+        this._closeContinuePopover(false);
+      };
+
+      if (this.btnContinue) this.btnContinue.addEventListener('click', onContinueClick);
+      if (this.btnNewClimb) this.btnNewClimb.addEventListener('click', onNewClimbClick);
+      if (this.loadingScreen) this.loadingScreen.addEventListener('click', onBackdropClick);
+
+      const getButtons = () => [this.btnContinue, this.btnNewClimb].filter((b) => b && !b.disabled);
+      const getPopoverItems = () => (this.continueCampList
+        ? Array.from(this.continueCampList.querySelectorAll('.continue-camp-item'))
+        : []);
+
+      const onKeyDown = (e) => {
+        if (this._gameStarted || this._pendingStartChoice) return;
+
+        if (this._continuePopoverOpen) {
+          const items = getPopoverItems();
+          if (e.code === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            this._closeContinuePopover(true);
+            return;
+          }
+          if (items.length && (e.code === 'ArrowUp' || e.code === 'KeyW')) {
+            e.preventDefault();
+            e.stopPropagation();
+            const curIdx = items.indexOf(document.activeElement);
+            const nextIdx = curIdx <= 0 ? items.length - 1 : curIdx - 1;
+            items[nextIdx].focus();
+            return;
+          }
+          if (items.length && (e.code === 'ArrowDown' || e.code === 'KeyS')) {
+            e.preventDefault();
+            e.stopPropagation();
+            const curIdx = items.indexOf(document.activeElement);
+            const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % items.length;
+            items[nextIdx].focus();
+            return;
+          }
+          if (items.length && (e.code === 'Enter' || e.code === 'Space')) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.input.prevKeys[e.code] = true;
+            const active = items.includes(document.activeElement) ? document.activeElement : items[items.length - 1];
+            active.click();
+            return;
+          }
+          return;
+        }
+
+        const buttons = getButtons();
+        if (!buttons.length) return;
+
+        if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'ArrowUp' || e.code === 'ArrowDown'
+          || e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'KeyW' || e.code === 'KeyS') {
+          e.preventDefault();
+          e.stopPropagation();
+          const curIdx = buttons.indexOf(document.activeElement);
+          const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % buttons.length;
+          buttons[nextIdx].focus();
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.input.prevKeys[e.code] = true;
+          const active = buttons.includes(document.activeElement) ? document.activeElement : buttons[0];
+          active.click();
+        }
+      };
 
       let gpPollId = 0;
+      let prevNavX = 0;
+      let prevNavY = 0;
       const initialGpPressed = new Set();
       const readGamepads = () => (navigator.getGamepads ? navigator.getGamepads() : []);
       for (const gp of readGamepads()) {
@@ -195,46 +456,66 @@
         });
       }
 
-      const beginGame = (e) => {
-        if (!this._awaitingContinue) return;
-        if (e && e.type === 'keydown' && e.repeat) return;
-        if (e) {
-          if (e.type === 'keydown' && (e.code === 'Space' || e.code === 'Enter')) {
-            e.preventDefault();
-          }
-          e.stopPropagation();
-        }
-        this._awaitingContinue = false;
-        window.removeEventListener('keydown', beginGame, true);
-        window.removeEventListener('pointerdown', beginGame, true);
-        if (gpPollId) cancelAnimationFrame(gpPollId);
-
-        // Unlock audio on this user gesture and consume the continue press so Ada doesn't jump/interact
-        this.sound.init();
-        if (e && e.type === 'keydown' && e.code) {
-          this.input.prevKeys[e.code] = true;
-        }
-        this.input.jumpPressed = false;
-        this.input.interactPressed = false;
-        this.input.allowPointerLock = !this.playtestMode;
-
-        this.lastFrameTime = performance.now();
-        this._hideLoadingScreen(false);
-        this._loop();
-      };
-
       const pollGamepad = () => {
-        if (!this._awaitingContinue) return;
+        if (this._gameStarted || this._pendingStartChoice) return;
         for (const gp of readGamepads()) {
           if (!gp) continue;
-          for (let i = 0; i < gp.buttons.length; i++) {
-            const key = `${gp.index}:${i}`;
-            const pressed = !!(gp.buttons[i] && gp.buttons[i].pressed);
+          const axisX = gp.axes && gp.axes.length > 0 ? gp.axes[0] : 0;
+          const axisY = gp.axes && gp.axes.length > 1 ? gp.axes[1] : 0;
+          const dpadUp = !!(gp.buttons[12] && gp.buttons[12].pressed);
+          const dpadDown = !!(gp.buttons[13] && gp.buttons[13].pressed);
+          const dpadLeft = !!(gp.buttons[14] && gp.buttons[14].pressed);
+          const dpadRight = !!(gp.buttons[15] && gp.buttons[15].pressed);
+          const navX = (dpadRight || axisX > 0.5) ? 1 : (dpadLeft || axisX < -0.5) ? -1 : 0;
+          const navY = (dpadDown || axisY > 0.5) ? 1 : (dpadUp || axisY < -0.5) ? -1 : 0;
+
+          if (this._continuePopoverOpen) {
+            const items = getPopoverItems();
+            if (navY !== 0 && prevNavY === 0 && items.length > 1) {
+              const curIdx = items.indexOf(document.activeElement);
+              const base = curIdx === -1 ? items.length - 1 : curIdx;
+              const nextIdx = (base + navY + items.length) % items.length;
+              items[nextIdx].focus();
+            }
+          } else {
+            const buttons = getButtons();
+            if (navX !== 0 && prevNavX === 0 && buttons.length > 1) {
+              const curIdx = buttons.indexOf(document.activeElement);
+              const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % buttons.length;
+              buttons[nextIdx].focus();
+            }
+          }
+          prevNavX = navX;
+          prevNavY = navY;
+
+          // B / Circle closes popover
+          const cancelKey = `${gp.index}:1`;
+          const cancelPressed = !!(gp.buttons[1] && gp.buttons[1].pressed);
+          if (!cancelPressed) {
+            initialGpPressed.delete(cancelKey);
+          } else if (!initialGpPressed.has(cancelKey) && this._continuePopoverOpen) {
+            initialGpPressed.add(cancelKey);
+            this._closeContinuePopover(true);
+            continue;
+          }
+
+          for (const idx of [0, 9]) {
+            const key = `${gp.index}:${idx}`;
+            const pressed = !!(gp.buttons[idx] && gp.buttons[idx].pressed);
             if (!pressed) {
               initialGpPressed.delete(key);
             } else if (!initialGpPressed.has(key)) {
-              this.input.prevGpButtons[i] = true;
-              beginGame();
+              initialGpPressed.add(key);
+              this.input.prevGpButtons[idx] = true;
+              if (this._continuePopoverOpen) {
+                const items = getPopoverItems();
+                const active = items.includes(document.activeElement) ? document.activeElement : items[items.length - 1];
+                if (active) active.click();
+              } else {
+                const buttons = getButtons();
+                const active = buttons.includes(document.activeElement) ? document.activeElement : buttons[0];
+                if (active) active.click();
+              }
               return;
             }
           }
@@ -242,9 +523,100 @@
         gpPollId = requestAnimationFrame(pollGamepad);
       };
 
-      window.addEventListener('keydown', beginGame, true);
-      window.addEventListener('pointerdown', beginGame, true);
+      window.addEventListener('keydown', onKeyDown, true);
       gpPollId = requestAnimationFrame(pollGamepad);
+
+      this._loadingCleanup = () => {
+        if (this.btnContinue) this.btnContinue.removeEventListener('click', onContinueClick);
+        if (this.btnNewClimb) this.btnNewClimb.removeEventListener('click', onNewClimbClick);
+        if (this.loadingScreen) this.loadingScreen.removeEventListener('click', onBackdropClick);
+        window.removeEventListener('keydown', onKeyDown, true);
+        if (gpPollId) cancelAnimationFrame(gpPollId);
+      };
+    }
+
+    _chooseStartMode(mode, campId = null, campName = '') {
+      if (this._gameStarted || this._pendingStartChoice) return;
+      if (mode === 'continue' && !this._savedProgress) return;
+
+      this._closeContinuePopover(false);
+      const selectedCampId = mode === 'continue'
+        ? (Number.isInteger(campId) ? campId : this._savedProgress.maxCampId)
+        : 0;
+      this._pendingStartChoice = { mode, campId: selectedCampId };
+      this.sound.init();
+
+      if (mode === 'new') {
+        this._clearSave();
+      }
+
+      if (this.btnContinue) {
+        this.btnContinue.classList.toggle('selected', mode === 'continue');
+        this.btnContinue.disabled = true;
+      }
+      if (this.btnNewClimb) {
+        this.btnNewClimb.classList.toggle('selected', mode === 'new');
+        this.btnNewClimb.disabled = true;
+      }
+
+      if (this._worldReady) {
+        this._beginSelectedClimb(this._pendingStartChoice);
+      } else {
+        const label = mode === 'continue'
+          ? (campName ? `Loading ${campName}…` : 'Loading your climb…')
+          : 'Starting a new climb…';
+        this._setLoadingStatus(label, false);
+      }
+    }
+
+    _beginSelectedClimb(choice) {
+      if (this._gameStarted) return;
+      this._gameStarted = true;
+      this._closeContinuePopover(false);
+      if (this._loadingCleanup) {
+        this._loadingCleanup();
+        this._loadingCleanup = null;
+      }
+
+      const mode = typeof choice === 'string' ? choice : choice.mode;
+      if (mode === 'continue') {
+        const resolvedMax = this._resolveSavedCamp(this._savedProgress);
+        if (resolvedMax) {
+          const requestedId = typeof choice === 'object' && Number.isInteger(choice.campId)
+            ? Math.min(choice.campId, resolvedMax.camp.id)
+            : resolvedMax.camp.id;
+          let targetIdx = resolvedMax.index;
+          let targetCamp = resolvedMax.camp;
+          for (let i = 0; i < this.level.campsites.length; i++) {
+            const c = this.level.campsites[i];
+            if (c.id === requestedId) {
+              targetIdx = i;
+              targetCamp = c;
+              break;
+            }
+          }
+          this.resetToCamp(targetIdx);
+          for (const c of this.level.campsites) {
+            if (c.id <= targetCamp.id) c.visited = true;
+          }
+          this.highestCampId = resolvedMax.camp.id;
+          if (targetCamp.id > 0) {
+            this.moveLookHintDone = true;
+            this.jumpHintDone = true;
+          }
+        }
+      } else {
+        this._clearSave();
+        this.resetToCamp(0);
+      }
+
+      this.input.jumpPressed = false;
+      this.input.interactPressed = false;
+      this.input.allowPointerLock = !this.playtestMode;
+
+      this.lastFrameTime = performance.now();
+      this._hideLoadingScreen(false);
+      this._loop();
     }
 
     _initTexturesAndWorld() {
@@ -317,7 +689,34 @@
         // Run dev invariant check in the background while the player reads the opening note
         setTimeout(() => this._runLevelValidation(), 0);
 
-        this._waitForAnyInputToStart();
+        this._worldReady = true;
+
+        // Reconcile saved checkpoint against actual level campsites
+        if (this._savedProgress) {
+          const resolved = this._resolveSavedCamp(this._savedProgress);
+          if (!resolved) {
+            this._clearSave();
+            this._closeContinuePopover(false);
+            if (this.btnContinue && !this._pendingStartChoice) {
+              this.btnContinue.disabled = true;
+              if (this.continueCampLabel) this.continueCampLabel.textContent = '';
+              if (this.btnNewClimb) this.btnNewClimb.focus();
+            }
+          } else {
+            if (this.continueCampLabel && !this.continueCampLabel.textContent) {
+              this.continueCampLabel.textContent = resolved.camp.name;
+            }
+            if (this._continuePopoverOpen) {
+              this._renderContinuePopover();
+            }
+          }
+        }
+
+        if (this._pendingStartChoice) {
+          this._beginSelectedClimb(this._pendingStartChoice);
+        } else {
+          this._setLoadingStatus('', true);
+        }
       })();
     }
 
@@ -813,7 +1212,10 @@
         if (dx * dx + dz * dz <= camp.triggerRadius * camp.triggerRadius && dy < 2.8) {
           if (this.currentCamp.id !== camp.id) {
             this.currentCamp = camp;
-            if (camp.id > this.highestCampId) this.highestCampId = camp.id;
+            if (camp.id > this.highestCampId) {
+              this.highestCampId = camp.id;
+              this._saveProgress(this.highestCampId, camp.name);
+            }
             if (!camp.visited) {
               camp.visited = true;
               this.sound.playCampSave();
@@ -1545,6 +1947,8 @@
     _resetCampView() {
       this.mountainView = false;
       this.campBlend = 0;
+      this.campYawOffset = 0;
+      this.campPitchOffset = 0;
       this.returnYaw = null;
       this.heldMove = null;
     }
@@ -1586,7 +1990,7 @@
       if (inside) {
         // Apply input directly so it doesn't lag behind the slower automatic pan.
         const yawOffset = this._campLookOffset(this.campYawOffset, -lookX, 0.28);
-        const pitchOffset = this._campLookOffset(this.campPitchOffset, lookY, 0.14);
+        const pitchOffset = this._campLookOffset(this.campPitchOffset, lookY, 0.34);
         this.camYaw += yawOffset - this.campYawOffset;
         this.camPitch += pitchOffset - this.campPitchOffset;
         this.campYawOffset = yawOffset;
@@ -1623,7 +2027,8 @@
 
       const skyTilt = Math.max(0, -this.camPitch - 0.06);
       const skyFrac = THREE.MathUtils.clamp(skyTilt / 0.92, 0, 1);
-      const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), 0.06, this.campBlend);
+      const campBoomPitch = THREE.MathUtils.clamp(0.06 + this.campPitchOffset * 0.45, -0.04, 0.24);
+      const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), campBoomPitch, this.campBlend);
 
       this._boomDir
         .set(
