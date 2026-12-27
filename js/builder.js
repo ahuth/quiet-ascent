@@ -294,6 +294,7 @@
         points: spec.points,
         waterLevel: spec.waterLevel,
         bedY: spec.bedY,
+        bedHeight: spec.bedHeight,
         innerWidth: spec.innerWidth || 3.6,
         outerWidth: spec.outerWidth || 8.0,
         bounds: spec.bounds, // { minX, maxX, minZ, maxZ }
@@ -531,7 +532,7 @@
 
       // 2. Sample continuous trail spine
       const s = this.sampleSpine(x, z);
-      let y = s.y;
+      let y = this.heightProfile ? this.heightProfile(x, z, s.y) : s.y;
 
       // 3. Natural wooded embankments + continuous enclosing cliff walls in the NEGATIVE SPACE of the graph!
       // Any new edge or node added to the graph automatically carves through these walls.
@@ -539,7 +540,8 @@
       if (sdf > 0) {
         const inVista = this.isInVistaArc(x, z);
         // Gentle wooded shoulder right beside the trail
-        const shoulderRise = Math.pow(Math.min(sdf, 14), 1.25) * 0.52;
+        const bank = THREE.MathUtils.smoothstep(-z, 164, 178);
+        const shoulderRise = Math.pow(Math.min(sdf, 14), 1.25) * (0.52 - bank * 0.36);
         const hillNoise =
           (Math.sin(x * 0.14 + 0.5) * Math.cos(z * 0.13 - 0.3) + 0.4) *
           1.35 *
@@ -571,7 +573,9 @@
         const d = this._distanceToPolyline(ww.points, x, z);
         if (d < ww.outerWidth) {
           const blend = 1 - THREE.MathUtils.smoothstep(d, ww.innerWidth, ww.outerWidth);
-          const bed = ww.bedY + Math.sin(x * 0.34 + z * 0.29) * 0.13;
+          const bed = ww.bedHeight
+            ? ww.bedHeight(x, z)
+            : ww.bedY + Math.sin(x * 0.34 + z * 0.29) * 0.13;
           y = THREE.MathUtils.lerp(y, bed, blend);
         }
       }
@@ -932,6 +936,7 @@
         mesh: group,
         position: new THREE.Vector3(x, topY, z),
         halfW: width / 2,
+        cut: spec.cut,
         halfD: depth / 2,
         rotationY: rotY,
         topY,
@@ -952,7 +957,7 @@
         cx: x,
         cz: z,
         halfW: width / 2,
-        halfD: depth / 2,
+        halfD: depth / 2 + (spec.cut ? width / 2 * Math.max(Math.abs(spec.cut.start), Math.abs(spec.cut.end)) : 0),
         rotY,
         minY: plat.support.bottomY,
         maxY: topY + 0.5,

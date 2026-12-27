@@ -139,6 +139,18 @@
     toNonIndexed() { return this; }
   }
 
+  // Keep the actual corner coordinates so boardwalk cuts can be tested headlessly.
+  class BoxGeometry extends BufferGeometry {
+    constructor(w = 1, h = 1, d = 1) {
+      super();
+      const corners = [];
+      for (const x of [-w / 2, w / 2]) for (const y of [-h / 2, h / 2]) {
+        for (const z of [-d / 2, d / 2]) corners.push(x, y, z);
+      }
+      this.attributes.position = new BufferAttribute(new Float32Array(corners), 3);
+    }
+  }
+
   class PlaneGeometry extends BufferGeometry {
     constructor(width = 1, height = 1, widthSegments = 1, heightSegments = 1) {
       super();
@@ -228,7 +240,7 @@
     BufferGeometry,
     PlaneGeometry,
     SphereGeometry: BufferGeometry,
-    BoxGeometry: BufferGeometry,
+    BoxGeometry,
     CylinderGeometry: BufferGeometry,
     ConeGeometry: BufferGeometry,
     IcosahedronGeometry: BufferGeometry,
@@ -284,6 +296,7 @@
   };
 
   globalThis.window = globalThis;
+  window.addEventListener = () => {};
 
   // Load game modules in the same order as index.html
   if (typeof load === 'function') {
@@ -291,24 +304,218 @@
     load('js/builder.js');
     load('js/world.js');
     load('js/level.js');
+    load('js/ui.js');
+    load('js/main.js');
   } else {
     const fs = require('fs');
     const vm = require('vm');
-    for (const file of ['js/placement.js', 'js/builder.js', 'js/world.js', 'js/level.js']) {
+    for (const file of ['js/placement.js', 'js/builder.js', 'js/world.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
       vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
     }
   }
+
+  // Read camp locations from the same SVG the boards use in the browser.
+  const html = typeof readFile === 'function' ? readFile('index.html') : require('fs').readFileSync('index.html', 'utf8');
+  const markers = new Map();
+  for (const [, id, transform] of html.matchAll(/<g data-camp="([^"]+)" transform="([^"]+)"/g)) {
+    markers.set(`.trail-map-svg [data-camp="${id}"]`, transform);
+  }
+  document.querySelector = selector => markers.has(selector) ? { getAttribute: () => markers.get(selector) } : null;
 
   const QA = globalThis.QuietAscent;
   const scene = new THREE.Scene();
   const world = new QA.MountainWorld(scene, null);
   const level = new QA.Phase1Level(scene, world, null);
   const errors = QA.Placement.validateLevel(world, level);
+  const boards = level.interactables.filter(item => item.type === 'map');
+  if (new Set(boards.map(b => b.markerTransform)).size !== level.campsites.length) {
+    errors.push('Each campsite needs a distinct trail map marker');
+  }
+  const ui = Object.assign(Object.create(QA.UIManager.prototype), {
+    mapModal: { classList: { add() {}, remove() {} } }, _releasePointerLock() {},
+    mapYouAreHere: { style: {}, setAttribute(key, value) { this[key] = value; } },
+  });
+  for (const camp of [...level.campsites, level.campsites[0]]) {
+    const board = boards.find(b => b.position.distanceTo(camp.pos) < 9);
+    if (!board?.markerTransform) {
+      errors.push(`Missing trail map or marker at ${camp.name}`);
+      continue;
+    }
+    ui.openMap(board);
+    if (ui.mapYouAreHere.transform !== board.markerTransform) errors.push(`Wrong marker at ${camp.name}`);
+  }
+
+  // Check the final indexed scenery, including tree and river triangles that
+  // have no collision. A large face can cross the terrain with every corner outside.
+  const ground = world.meadow.geometry.attributes.position;
+  let minGround = Infinity;
+  for (let i = 0; i < ground.count; i++) minGround = Math.min(minGround, ground.getY(i));
+  const bounds = world.graph.computeTerrainBounds();
+  const basin = world.distantBasin.geometry;
+  const vertices = basin.attributes.position;
+  let intrusions = 0;
+  for (let i = 0; i < basin.index.count; i += 3) {
+    const a = basin.index.getX(i), b = basin.index.getX(i + 1), c = basin.index.getX(i + 2);
+    if (Math.max(vertices.getY(a), vertices.getY(b), vertices.getY(c)) < minGround) continue;
+    if (Math.max(vertices.getX(a), vertices.getX(b), vertices.getX(c)) < bounds.minX ||
+        Math.min(vertices.getX(a), vertices.getX(b), vertices.getX(c)) > bounds.maxX ||
+        Math.max(vertices.getZ(a), vertices.getZ(b), vertices.getZ(c)) < bounds.minZ ||
+        Math.min(vertices.getZ(a), vertices.getZ(b), vertices.getZ(c)) > bounds.maxZ) continue;
+    intrusions++;
+  }
+  if (intrusions) errors.push(`${intrusions} distant scenery triangles intrude into the terrain bounds`);
+
+  // Exercise real normal-jump physics from a running start, without a renderer.
+  const game = Object.create(QA.QuietAscentGame.prototype);
+  const silent = new Proxy({}, { get: () => () => {} });
+  Object.assign(game, {
+    world, level, allWallColliders: [...level.wallColliders, ...world.wallColliders],
+    _gridCellSize: 12, _wallGrid: new Map(), _platGrid: new Map(),
+    _camFwd: new Vector3(), _camRight: new Vector3(), _inputDir: new Vector3(),
+    camYaw: 0, ada: silent, sound: silent,
+    _checkCampsitesAndInteractables() {}, _spawnDust() {}, _syncAdaVisuals() {},
+  });
+  game._buildSpatialGrids();
+
+  function canJump(from, to, speed) {
+    const direction = to.clone().sub(from).setY(0).normalize();
+    const trial = Object.create(game);
+    Object.assign(trial, {
+      playerPos: from.clone(), playerVel: direction.clone().multiplyScalar(speed),
+      grounded: true, crouchGraceTimer: 0, jumpBufferTimer: 0, waterExitLockTimer: 0, playerYaw: 0,
+      input: { moveX: direction.x * speed / 7.6, moveZ: direction.z * speed / 7.6,
+        jumpPressed: true, jumpHeld: true },
+    });
+    for (let i = 0; i < 90; i++) {
+      trial._updatePlayer(1 / 60);
+      trial.input.jumpPressed = false;
+      if (trial.inWater) return false;
+      if (trial.grounded) {
+        return Math.abs(trial.playerPos.y - to.y) < 0.1 && trial.playerPos.distanceTo(to) < 1.6;
+      }
+    }
+    return false;
+  }
+
+  // A stair should work at walking speed without triggering jump or clamber.
+  function canWalk(from, to) {
+    const direction = to.clone().sub(from).setY(0).normalize();
+    const trial = Object.assign(Object.create(game), {
+      playerPos: from.clone(), playerVel: new Vector3(), grounded: true, playerYaw: 0,
+      crouchGraceTimer: 0, jumpBufferTimer: 0, waterExitLockTimer: 0,
+      input: { moveX: direction.x * 0.55, moveZ: direction.z * 0.55 },
+    });
+    for (let i = 0; i < 60 * (1 + from.distanceTo(to) / 4); i++) {
+      trial._updatePlayer(1 / 60);
+      if (trial.inWater || trial.clamberState) return false;
+      if (trial.playerPos.distanceTo(to) < 0.3) return true;
+    }
+    return false;
+  }
+
+  const groundPoint = (x, z) => new Vector3(x, world.getGrottoGroundHeight(x, z), z);
+  const stairLip = new Vector3(6, 13.05, -396.5);
+  const upperLip = new Vector3(6, 19.55, -409.5);
+  // The upper flight must project past the rim and be visible from the lower flight.
+  const upper = level.platforms.filter(p => p.surface === 'wood' && p.position.z < -404);
+  const nose = upper[0];
+  if (!nose || nose.position.z < -406.1 || !upper.some(p => p.position.z <= -417)) {
+    errors.push('Missing exposed upper flight at the stair break');
+  } else {
+    for (let i = 0; i <= 60; i++) {
+      const z = -393 + (nose.position.z + 393) * i / 60;
+      const sightY = 12.6 + (nose.topY - 12.6) * i / 60;
+      if (world.getGrottoGroundHeight(6, z) >= sightY) {
+        errors.push('Cliff obscures the upper stair break');
+        break;
+      }
+    }
+  }
+  if (world.placedFoliage.some(t => t.type === 'alder' && t.z < -397 && t.z > -420 && Math.abs(t.x - 6) < 8)) {
+    errors.push('Tree crowds the upper stair flight');
+  }
+  const approach = world.graph.getEdge('alder_bank').waypoints.map(p => groundPoint(p.x, p.z));
+  for (const [from, to] of [
+    ...approach.slice(1).map((p, i) => [approach[i], p]),
+    [new Vector3(35, 9.25, -251), new Vector3(19, 9.25, -267)],
+    [groundPoint(6, -327), groundPoint(-5, -337)],
+    [groundPoint(-5, -373), groundPoint(6, -384)],
+    [groundPoint(6, -387), stairLip],
+    [upperLip, groundPoint(6, -419)],
+  ]) {
+    if (!canWalk(from, to) || !canWalk(to, from)) {
+      errors.push(`Blocked walking route from (${from.x}, ${from.z}) to (${to.x}, ${to.z})`);
+    }
+  }
+  if (canWalk(stairLip, upperLip)) errors.push('Stair washout can be walked straight up');
+
+  // Sample the full width, since a bank can bury just one side of a bend.
+  for (const span of level.platforms) {
+    if (span.surface !== 'wood' || span.position.z > -190) continue;
+    const steps = Math.ceil(span.halfD * 4);
+    let highest = -Infinity;
+    for (let i = 0; i <= steps; i++) {
+      for (const u of [-1, -0.5, 0, 0.5, 1]) {
+        const p = QA.Placement.pointOnPlatform(span, { u, v: 2 * i / steps - 1 });
+        highest = Math.max(highest, world.getGrottoGroundHeight(p.x, p.z));
+      }
+    }
+    if (highest >= span.topY) errors.push(`Terrain covers the boardwalk near z=${span.position.z}`);
+  }
+
+  const stoneTops = (nearZ, farZ) => level.platforms
+    .filter(p => p.surface === 'stone' && p.position.z < nearZ && p.position.z > farZ)
+    .map(p => new Vector3(p.position.x, p.topY, p.position.z));
+  const deck = (x, z) => new Vector3(x, 9.25, z);
+  const detour = stoneTops(-215, -265);
+  const cave = stoneTops(-338, -372);
+  // Missed landings in either chamber must leave a way back onto the rocks.
+  for (const [x, z, index] of [[-10, -344, 0], [-17, -356, 4], [-14, -361, 4]]) {
+    if (!cave[index] || ![4, 5, 6, 7.6].some(speed => canJump(groundPoint(x, z), cave[index], speed))) {
+      errors.push(`No recovery jump from cave floor at (${x}, ${z})`);
+    }
+  }
+  const shelves = stoneTops(-396, -411).filter(p => p.x > 9);
+  // Take off from the west half of the wide last shelf, facing the surviving flight.
+  if (shelves.length) shelves[shelves.length - 1].x = 10;
+  const beds = level.platforms.filter(p => p.surface === 'stone' && p.position.z < -396 && p.position.z > -411);
+  if (beds.length !== 5 || beds.some(p => p.type !== 'box' || p.halfW < 2.5 * p.halfD) ||
+      shelves.some((p, i) => i && (p.y <= shelves[i - 1].y || Math.abs(p.x - shelves[i - 1].x) > 3))) {
+    errors.push('Slate climb needs wide, shallow steps stacked up the cliff');
+  }
+  for (let x = 3; x <= 18; x++) {
+    if (canWalk(groundPoint(x, -393), groundPoint(x, -413))) {
+      errors.push(`Walkable shortcut around the collapsed stairs at x=${x}`);
+    }
+  }
+  if (!detour.length || !shelves.length) errors.push('Missing Woodland 1 crossing or climb');
+  let jumps = 0;
+  for (const route of [
+    [deck(20, -205.5), deck(20, -211)],
+    [deck(25, -225), deck(29.4, -229.4)],
+    [deck(36, -239.5), deck(36, -245.5)],
+    [deck(20, -217), ...detour, deck(22, -264)],
+    [deck(17, -343), deck(17, -349)],
+    [deck(19, -353), deck(23, -357)],
+    [deck(20, -370), deck(16, -374)],
+    [groundPoint(-5, -337), ...cave, groundPoint(-5, -373)],
+    [stairLip, ...shelves, upperLip],
+  ]) {
+    for (let i = 1; i < route.length; i++) {
+      const a = route[i - 1], b = route[i];
+      for (const [from, to] of [[a, b], [b, a]]) {
+        jumps++;
+        if (![6, 7.6, 5, 4].some(speed => canJump(from, to, speed))) {
+          errors.push(`Jump failed from (${from.x}, ${from.z}) to (${to.x}, ${to.z})`);
+        }
+      }
+    }
+  }
 
   const log = typeof print === 'function' ? print : console.log;
   log(
     `Validated ${level.platforms.length} platforms, ${level.placedProps.length} grounded props, ` +
-      `${world.placedFoliage.length} habitat foliage items, ${level.campsites.length} campsites.`
+      `${world.placedFoliage.length} habitat foliage items, ${level.campsites.length} campsites, ${jumps} Woodland 1 jumps.`
   );
 
   if (errors.length > 0) {

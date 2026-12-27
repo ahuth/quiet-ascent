@@ -435,7 +435,8 @@
       const lx = dx * cos - dz * sin;
       const lz = dx * sin + dz * cos;
       const ox = Math.abs(lx) - plat.halfW;
-      const oz = Math.abs(lz) - plat.halfD;
+      const P = window.QuietAscent.Placement;
+      const oz = Math.max(P.minDeckZ(plat, lx) - lz, lz - P.maxDeckZ(plat, lx));
       if (ox > 0 || oz > 0) {
         return Math.hypot(Math.max(0, ox), Math.max(0, oz));
       }

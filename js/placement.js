@@ -3,6 +3,10 @@
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
+  // End planes of a boardwalk in span-local coordinates. Square ends have zero slope.
+  function minDeckZ(p, x) { return -p.halfD + (p.cut ? x * p.cut.end : 0); }
+  function maxDeckZ(p, x) { return p.halfD + (p.cut ? x * p.cut.start : 0); }
+
   function pointInsidePlatform(platform, x, z, inset = 0) {
     if (!platform || !platform.position) return false;
     const dx = x - platform.position.x;
@@ -18,8 +22,8 @@
       const lx = dx * cosR - dz * sinR;
       const lz = dx * sinR + dz * cosR;
       const hw = Math.max(0, platform.halfW - inset);
-      const hd = Math.max(0, platform.halfD - inset);
-      return Math.abs(lx) <= hw + 1e-6 && Math.abs(lz) <= hd + 1e-6;
+      return Math.abs(lx) <= hw + 1e-6 && lz >= minDeckZ(platform, lx) + inset - 1e-6 &&
+        lz <= maxDeckZ(platform, lx) - inset + 1e-6;
     }
     return false;
   }
@@ -63,8 +67,9 @@
 
     if (platform.type === 'box') {
       const lx = spec.localX !== undefined ? spec.localX : (spec.u || 0) * platform.halfW;
-      const lz = spec.localZ !== undefined ? spec.localZ : (spec.v || 0) * platform.halfD;
-      if (!allowOutside && (Math.abs(lx) > platform.halfW + 1e-4 || Math.abs(lz) > platform.halfD + 1e-4)) {
+      const lo = minDeckZ(platform, lx), hi = maxDeckZ(platform, lx);
+      const lz = spec.localZ !== undefined ? spec.localZ : lo + ((spec.v || 0) + 1) * 0.5 * (hi - lo);
+      if (!allowOutside && (Math.abs(lx) > platform.halfW + 1e-4 || lz < lo - 1e-4 || lz > hi + 1e-4)) {
         throw new Error(
           `Placement.pointOnPlatform: local (${lx.toFixed(2)}, ${lz.toFixed(2)}) exceeds box bounds ` +
             `(${platform.halfW.toFixed(2)}, ${platform.halfD.toFixed(2)})`
@@ -138,6 +143,7 @@
   // Typed asset habitat, grounding & collision rules enforced at build/load time.
   // Placed world objects are solid by default; only explicitly soft clutter (e.g. reeds) opts out.
   const ASSET_RULES = {
+    alder: { grounded: true, solid: true, minAboveWater: -1.3, maxSlope: 0.62, minSpacing: 5.2 },
     broadleafTree: { grounded: true, solid: true, minAboveWater: 0.2, maxSlope: 0.48, minSpacing: 3.0 },
     pineTree: { grounded: true, solid: true, minAboveWater: 1.0, maxSlope: 0.72, minSpacing: 4.5 },
     bush: { grounded: true, solid: true, minAboveWater: 0.1, maxSlope: 0.5, minSpacing: 1.1 },
@@ -183,7 +189,7 @@
       return fail;
     }
 
-    const wl = world && world.waterLevel !== undefined ? world.waterLevel : -Infinity;
+    const wl = world.getWaterLevel?.(x, z) ?? world.waterLevel ?? -Infinity;
     if (rule.minAboveWater !== undefined && y < wl + rule.minAboveWater) {
       const fail = {
         ok: false,
@@ -350,6 +356,69 @@
     return false;
   }
 
+  // Convex deck footprints may touch, but their interiors must stay separate.
+  function decksOverlap(a, b) {
+    for (const poly of [a, b]) {
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        const project = v => (v.x - p.x) * (q.z - p.z) - (v.z - p.z) * (q.x - p.x);
+        const u = a.map(project), v = b.map(project);
+        if (Math.max(...u) <= Math.min(...v) + 1e-5 || Math.max(...v) <= Math.min(...u) + 1e-5) return false;
+      }
+    }
+    return true;
+  }
+
+  function validateBoardwalks(platforms, errors) {
+    const decks = [];
+    for (const p of platforms) {
+      if (!p.cut) continue;
+      const at = `Boardwalk at (${p.position.x}, ${p.position.z})`;
+      // Compare the rendered deck and both edge rails to the walkable footprint.
+      for (const mesh of p.mesh.children) {
+        const pos = mesh.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i) + mesh.position.x, z = pos.getZ(i) + mesh.position.z;
+          if (Math.min(Math.abs(z - minDeckZ(p, x)), Math.abs(z - maxDeckZ(p, x))) > 1e-4) {
+            errors.push(at + ' has timber outside its end cuts');
+            break;
+          }
+        }
+      }
+      if (p.nextSpan) {
+        for (const u of [-1, 1]) {
+          const a = pointOnPlatform(p, { u, v: -1 });
+          const b = pointOnPlatform(p.nextSpan, { u, v: 1 });
+          if (Math.hypot(a.x - b.x, a.z - b.z) > 1e-4) {
+            errors.push(at + ' has mismatched corners at the next span');
+            break;
+          }
+        }
+      }
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => pointOnPlatform(p, { u, v }));
+      for (const rock of platforms) {
+        if (!rock.clearanceRadius || rock.topY < p.topY - p.height ||
+            rock.topY - rock.height > p.topY + 0.12) continue;
+        // Measure against the actual mitred edges, including their endpoints.
+        const { x, z } = rock.position;
+        const nearEdge = corners.some((a, i) => {
+          const b = corners[(i + 1) % corners.length];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+          return Math.hypot(x - a.x - t * dx, z - a.z - t * dz) < rock.clearanceRadius;
+        });
+        if (nearEdge || pointInsidePlatform(p, x, z)) {
+          errors.push(at + ` lacks clearance from the rock at (${x}, ${z})`);
+        }
+      }
+      for (const other of decks) {
+        if (p.topY <= other.p.topY - other.p.height || other.p.topY <= p.topY - p.height) continue;
+        if (decksOverlap(corners, other.corners)) errors.push(at + ' overlaps another deck');
+      }
+      decks.push({ p, corners });
+    }
+  }
+
   // Validates grounded props, habitat foliage, solid colliders, platform support chains, and campsite spawns.
   function validateLevel(world, level) {
     const errors = [];
@@ -405,6 +474,8 @@
         errors.push(`Foliage[${i}] (${item.type}) at (${item.x.toFixed(2)}, ${item.z.toFixed(2)}) is missing a solid collider`);
       }
     }
+
+    validateBoardwalks(platforms, errors);
 
     // 3. Platform support chains (no unanchored platforms or short pillars)
     for (let i = 0; i < platforms.length; i++) {
@@ -495,7 +566,7 @@
 
   window.QuietAscent.Placement = {
     ASSET_RULES,
-    pointInsidePlatform,
+    minDeckZ, maxDeckZ, pointInsidePlatform,
     surfaceAt,
     pointOnPlatform,
     yawTowards,

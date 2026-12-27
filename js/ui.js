@@ -190,15 +190,12 @@
         if (this.mapElevTag && mapData.elevTag) {
           this.mapElevTag.textContent = mapData.elevTag;
         }
-        if (this.mapYouAreHere && mapData.mapX !== undefined && mapData.mapY !== undefined) {
-          this.mapYouAreHere.setAttribute('transform', `translate(${mapData.mapX}, ${mapData.mapY})`);
+        if (this.mapYouAreHere && mapData.markerTransform) {
+          this.mapYouAreHere.setAttribute('transform', mapData.markerTransform);
           this.mapYouAreHere.style.display = '';
         }
         if (this.mapPinnedNote) {
-          this.mapPinnedNote.classList.remove('pos-bottom-right', 'pos-top-left', 'pos-top-right');
           if (mapData.note) {
-            const corner = mapData.noteCorner || 'pos-bottom-right';
-            this.mapPinnedNote.classList.add(corner);
             if (this.pinnedNoteTitle) this.pinnedNoteTitle.textContent = mapData.note.title || 'Climber’s Note';
             if (this.pinnedNoteCta) {
               if (inputMode === 'touch') {

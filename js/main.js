@@ -374,21 +374,7 @@
 
     // Horizontal footprint test against a platform (with forgiving foot padding)
     _isOverPlatform(plat, x, z, pad = 0.34) {
-      if (plat.type === 'cylinder') {
-        const dx = x - plat.position.x;
-        const dz = z - plat.position.z;
-        const r = plat.radius + pad;
-        return dx * dx + dz * dz <= r * r;
-      } else if (plat.type === 'box') {
-        const dx = x - plat.position.x;
-        const dz = z - plat.position.z;
-        const cos = Math.cos(plat.rotationY);
-        const sin = Math.sin(plat.rotationY);
-        const lx = dx * cos - dz * sin;
-        const lz = dx * sin + dz * cos;
-        return Math.abs(lx) <= plat.halfW + pad && Math.abs(lz) <= plat.halfD + pad;
-      }
-      return false;
+      return QA.Placement.pointInsidePlatform(plat, x, z, -pad);
     }
 
     // Compute closest point slightly INSIDE the platform edge for smooth Ledge Clamber landing
@@ -411,7 +397,8 @@
         const lx = dx * cos - dz * sin;
         const lz = dx * sin + dz * cos;
         const tx = THREE.MathUtils.clamp(lx, -Math.max(0.1, plat.halfW - 0.36), Math.max(0.1, plat.halfW - 0.36));
-        const tz = THREE.MathUtils.clamp(lz, -Math.max(0.1, plat.halfD - 0.36), Math.max(0.1, plat.halfD - 0.36));
+        const tz = THREE.MathUtils.clamp(lz, QA.Placement.minDeckZ(plat, tx) + 0.36,
+          QA.Placement.maxDeckZ(plat, tx) - 0.36);
         return new THREE.Vector3(
           plat.position.x + tx * cos + tz * sin,
           plat.topY,
@@ -465,8 +452,9 @@
         } else if (p.type === 'box') {
           const cos = Math.abs(Math.cos(p.rotationY));
           const sin = Math.abs(Math.sin(p.rotationY));
-          const ex = p.halfW * cos + p.halfD * sin + pad;
-          const ez = p.halfW * sin + p.halfD * cos + pad;
+          const depth = p.halfD + (p.cut ? p.halfW * Math.max(Math.abs(p.cut.start), Math.abs(p.cut.end)) : 0);
+          const ex = p.halfW * cos + depth * sin + pad;
+          const ez = p.halfW * sin + depth * cos + pad;
           this._insertGridItem(this._platGrid, p.position.x - ex, p.position.x + ex, p.position.z - ez, p.position.z + ez, p);
         }
       }
@@ -679,6 +667,7 @@
       this._updateCamera(0);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
+      this.world.updateShadowRegion(this.playerPos.z, this.renderer);
       this.world.update(0, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
       this.renderer.render(this.scene, this.camera);
@@ -735,7 +724,7 @@
       }
 
       // 2. Trigger the playable Mountain Reveal camera framing as Ada steps into Woodland Camp clearing
-      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -138 && this.playerPos.y >= 17.5) {
+      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -138 && this.playerPos.z > -165 && this.playerPos.y >= 17.5) {
         this._triggerMountainReveal();
       }
 
@@ -1403,7 +1392,7 @@
           if (plat.type === 'cylinder') {
             this._pushOutOfCylinder(plat.position.x, plat.position.z, plat.radius * 0.98, pR);
           } else if (plat.type === 'box') {
-            this._pushOutOfBox(plat.position.x, plat.position.z, plat.halfW, plat.halfD, plat.rotationY, pR);
+            this._pushOutOfBox(plat.position.x, plat.position.z, plat.halfW, plat.halfD, plat.rotationY, pR, plat.cut);
           }
         }
       }
@@ -1421,7 +1410,7 @@
       }
     }
 
-    _pushOutOfBox(cx, cz, halfW, halfD, rotY, pR) {
+    _pushOutOfBox(cx, cz, halfW, halfD, rotY, pR, cut) {
       const dx = this.playerPos.x - cx;
       const dz = this.playerPos.z - cz;
       const cos = Math.cos(rotY);
@@ -1430,7 +1419,9 @@
       let lz = dx * sin + dz * cos;
 
       const clampedX = THREE.MathUtils.clamp(lx, -halfW, halfW);
-      const clampedZ = THREE.MathUtils.clamp(lz, -halfD, halfD);
+      const lo = -halfD + (cut ? cut.end * clampedX : 0);
+      const hi = halfD + (cut ? cut.start * clampedX : 0);
+      const clampedZ = THREE.MathUtils.clamp(lz, lo, hi);
       const ox = lx - clampedX;
       const oz = lz - clampedZ;
       const distSq = ox * ox + oz * oz;
@@ -1443,9 +1434,9 @@
           lz += (oz / dist) * push;
         } else {
           const penX = halfW - Math.abs(lx) + pR;
-          const penZ = halfD - Math.abs(lz) + pR;
+          const penZ = Math.min(hi - lz, lz - lo) + pR;
           if (penX < penZ) lx += lx >= 0 ? penX : -penX;
-          else lz += lz >= 0 ? penZ : -penZ;
+          else lz += hi - lz <= lz - lo ? penZ : -penZ;
         }
         this.playerPos.x = cx + lx * cos + lz * sin;
         this.playerPos.z = cz - lx * sin + lz * cos;
@@ -1518,7 +1509,7 @@
       }
 
       // Subtle FOV breath when standing out in Woodland Camp clearing (58 -> 62 deg, widening to 66 during reveal)
-      const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48);
+      const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48) * this.world.ridgeExposure(this.playerPos);
       const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
       const targetFov = THREE.MathUtils.lerp(baseFov, 66, revealZoomWeight);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
@@ -1701,13 +1692,17 @@
       this._updateCamera(dt);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
+      this.world.updateShadowRegion(this.playerPos.z, this.renderer);
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this._updateDust(dt);
 
-      const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44);
+      const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44) * this.world.ridgeExposure(this.playerPos);
       const lowerBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x, this.playerPos.z + 18.5) / 34, 0, 1);
       const upperBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z + 124.5) / 36, 0, 1);
-      const brookProx = Math.max(lowerBrook, upperBrook);
+      const marsh = this.playerPos.z < -300 ? this.world.reedPool : this.world.fen;
+      const fenProx = 1 - THREE.MathUtils.clamp(this.world.graph._distanceToPolyline(
+        marsh.points, this.playerPos.x, this.playerPos.z) / 22, 0, 1);
+      const brookProx = Math.max(lowerBrook, upperBrook, fenProx * 0.35);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
 
@@ -1788,6 +1783,7 @@
     }
   }
 
+  QA.QuietAscentGame = QuietAscentGame;
   window.addEventListener('DOMContentLoaded', () => {
     window.game = new QuietAscentGame();
   });

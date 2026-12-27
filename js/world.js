@@ -216,6 +216,109 @@
         ],
       });
 
+      // Keep the original scatter domain stable as the trail grows north.
+      this.foothillBounds = this.graph.computeTerrainBounds();
+      this.graph.addEdge({
+        id: 'woodland_descent',
+        waypoints: [
+          [45, -152, 19], [45, -163, 19], [39, -173, 16],
+          [27, -180, 13], [20, -190, 10], [20, -198, 9],
+        ],
+      });
+      this.graph.addEdge({
+        id: 'fen_walk', kind: 'marsh', halfWidth: 7,
+        waypoints: [[20, -198, 9], [20, -220, 9], [36, -236, 9],
+          [36, -250, 9], [21, -265, 9], [6, -272, 9]],
+      });
+      this.graph.addEdge({
+        id: 'alder_spur', kind: 'marsh', halfWidth: 5,
+        waypoints: [[20, -217, 9], [10, -222, 10], [6, -232, 12],
+          [12, -243, 13], [19, -251, 11], [25, -261, 9]],
+      });
+      this.graph.addNode({ id: 'sun_pool', x: 6, z: -272, y: 9, radius: 11 });
+      this.graph.addEdge({
+        id: 'alder_bank',
+        waypoints: [[6, -272, 9], [-3, -283, 9], [-6, -292, 10],
+          [2, -301, 11.4], [13, -307, 10.8], [15, -316, 9.8], [6, -327, 9]],
+      });
+      // Each cross-section fixes the chamber centre, floor, clear half-width
+      // and vault height. The shell and the carved rock use the same survey.
+      this.cave = [
+        [-9, -340, 9, 3.9, 16], [-13, -344, 8.2, 5.3, 18.8],
+        [-17, -348, 7.6, 5.8, 21], [-17, -353, 7, 4.4, 19.5],
+        [-13, -357, 7.9, 4.7, 16.8], [-10, -361, 8.4, 5.6, 19.3],
+        [-11, -366, 7.5, 4.8, 17.9], [-8, -370, 9, 3.7, 15.8],
+      ];
+      this.graph.addEdge({
+        id: 'limestone_hollow', kind: 'cave',
+        waypoints: [[6, -327, 9], ...this.cave.map(row => row.slice(0, 4)), [6, -384, 9]],
+      });
+      this.graph.addEdge({
+        id: 'reed_walk', kind: 'marsh', halfWidth: 6,
+        waypoints: [[6, -327, 9], [17, -338, 9], [17, -351, 9],
+          [25, -359, 9], [25, -365, 9], [6, -384, 9]],
+      });
+      this.reedPool = this.graph.addWaterway({
+        id: 'reed_pool', points: [[17, -340], [17, -351], [25, -362], [14, -375]],
+        waterLevel: 8.45, innerWidth: 7, outerWidth: 10,
+        bedHeight: (x, z) => 8.36 + 0.37 * Math.sin(x * 0.6 + z * 0.24)
+          + 0.23 * Math.cos(z * 0.78) - 0.6 * Math.exp(-(((z + 346) / 3) ** 2)),
+        bounds: { minX: 3, maxX: 36, minZ: -386, maxZ: -329 },
+      });
+      this.graph.addEdge({
+        id: 'slate_rise', kind: 'rocky',
+        waypoints: [[6, -384, 9], [6, -397, 10.5], [6, -406, 21],
+          [6, -415, 23], [16, -424, 25], [19, -433, 27]],
+      });
+      // The washout exposes one continuous rock face across the stair line.
+      // A wide bench at its foot gives a safe return from a missed jump.
+      this.graph.addEdge({
+        id: 'slate_bench', kind: 'rocky', halfWidth: 6,
+        waypoints: [[6, -399, 10], [15, -399, 10]],
+      });
+      this.graph.addEdge({
+        id: 'slate_rim', kind: 'rocky', halfWidth: 4,
+        waypoints: [[15, -407, 21], [6, -407, 21]],
+      });
+      this.graph.heightProfile = (x, z, y) => {
+        if (x < 1 && z < -336 && z > -374) {
+          const fade = THREE.MathUtils.smoothstep(-z, 336, 343) * THREE.MathUtils.smoothstep(z, -374, -367);
+          // Sloping beds meet the west wall in the first chamber and the east
+          // wall in the second. Leave the opposite sides low for fall recovery.
+          const west = 4.7 * THREE.MathUtils.smoothstep(-x, 16, 21) * Math.exp(-(((z + 349) / 6) ** 2));
+          const east = 3.2 * THREE.MathUtils.smoothstep(x, -10, -5) * Math.exp(-(((z + 361) / 4) ** 2));
+          const rubble = 0.38 * Math.sin(x * 0.94 + z * 0.57) + 0.23 * Math.cos(z * 1.56);
+          return y + fade * THREE.MathUtils.smoothstep(-x, 0, 4) * (west + east + rubble);
+        }
+        // Leave the broken flight visible against the face. A projecting
+        // buttress backs the narrow shelves right up to the upper landing.
+        const buttress = THREE.MathUtils.smoothstep(x, 8, 10) * (1 - THREE.MathUtils.smoothstep(x, 15, 18));
+        const cliff = 10 + 9.6 * THREE.MathUtils.smoothstep(-z, 407, 411);
+        const strata = 10 + 9.6 * THREE.MathUtils.smoothstep(-z, 393, 407);
+        const face = THREE.MathUtils.lerp(cliff, strata, buttress)
+          + 3.75 * THREE.MathUtils.smoothstep(-z, 411, 418.6);
+        const weight = THREE.MathUtils.smoothstep(-z, 389, 397) *
+          (1 - THREE.MathUtils.smoothstep(-z, 418, 423));
+        return THREE.MathUtils.lerp(y, face, weight);
+      };
+      this.graph.addNode({ id: 'slate_camp', kind: 'campsite', x: 19, z: -433, y: 27, radius: 10 });
+      // One broad basin shared by both routes. Small changes in peat height
+      // expose islands of sedge between pools, even directly under the boards.
+      this.fen = this.graph.addWaterway({
+        id: 'alder_fen', points: [[20, -215], [24, -234], [28, -249]],
+        waterLevel: 8.45, innerWidth: 16, outerWidth: 20,
+        bedHeight: (x, z) => {
+          const peat = 8.53 + 0.32 * Math.sin(x * 0.51 + z * 0.23)
+            + 0.25 * Math.cos(z * 0.69 - x * 0.11) + 0.14 * Math.sin(x * 1.1 - z * 0.65);
+          const pool = (cx, cz, w, d) => Math.exp(-(((x - cx) / w) ** 2 + ((z - cz) / d) ** 2));
+          const channel = pool(21, -208, 10, 3) + pool(34, -242, 9, 4) + pool(28, -227, 4, 6);
+          // A wooded spur supports the high route and screens its first bend.
+          const spur = 5.1 * pool(10, -234, 8, 13) + 3.7 * pool(16, -246, 7, 8);
+          return Math.min(8.88, peat - channel) + spur;
+        },
+        bounds: { minX: -1, maxX: 49, minZ: -270, maxZ: -194 },
+      });
+
       // Waterways carved directly into the graph terrain
       this.graph.addWaterway({
         id: 'lower_creek',
@@ -266,6 +369,7 @@
       if (this._foliageFinalized) return;
       this._foliageFinalized = true;
       this._buildWoodlandFoliage();
+      this._buildAlderFen();
       this._flushStaticInstances();
     }
 
@@ -448,7 +552,7 @@
       const cx = (b.minX + b.maxX) * 0.5;
       const cz = (b.minZ + b.maxZ) * 0.5;
       const wSegs = Math.max(80, Math.min(140, Math.round(w / 0.95)));
-      const dSegs = Math.max(160, Math.min(280, Math.round(d / 1.1)));
+      const dSegs = Math.max(160, Math.min(600, Math.round(d / 1.1)));
 
       const geo = new THREE.PlaneGeometry(w, d, wSegs, dSegs);
       geo.rotateX(-Math.PI / 2);
@@ -497,7 +601,9 @@
         const s = this.graph.sampleSpine(x, z);
         const inWater = this.getWaterLevel(x, z) !== null;
 
-        if (inWater) {
+        if (s.kind === 'cave' && z < -337 && z > -373) {
+          col.lerpColors(cCragRock, cCreekSand, patch * 0.65).multiplyScalar(0.6);
+        } else if (inWater) {
           col.lerpColors(cCreekSand, cCragRock, 0.45);
         } else if (slope > 0.78) {
           // Continuous rocky cliff face wherever negative-space valley walls rise steeply!
@@ -505,10 +611,12 @@
           const rockCol = cCragRock.clone().lerp(cCliffHigh, THREE.MathUtils.clamp((safeY - 10) / 45, 0, 1));
           const grassCol = new THREE.Color().lerpColors(cShadeMoss, cLushGrass, patch);
           col.lerpColors(grassCol, rockCol, rockT);
-        } else if (s.dist < s.width * 0.85 && s.kind !== 'creek' && s.kind !== 'upperRiver') {
+        } else if (s.dist < s.width * 0.85 && s.kind !== 'cave' && s.kind !== 'marsh' && s.kind !== 'creek' && s.kind !== 'upperRiver') {
           const pathCol = s.kind === 'rocky' ? cRockyPath : cWarmPath;
           const edgeBlend = THREE.MathUtils.smoothstep(s.dist, s.width * 0.42, s.width * 0.85);
           col.lerpColors(pathCol, s.kind === 'rocky' ? cCragRock : cSunMeadow, edgeBlend);
+        } else if (z < -170 && Math.hypot(x - 6, z + 272) > 10) {
+          col.lerpColors(cShadeMoss, cCreekSand, 0.2 + patch * 0.48);
         } else if (z < -100 && z > -152 && x < 24) {
           col.lerpColors(cShadeMoss, cCragRock, 0.48 + patch * 0.35);
         } else if (z > 42 || safeY > 17.5) {
@@ -576,20 +684,22 @@
 
           void main() {
             vec2 p = vWorldPos.xz * 0.5;
-            float t = uTime * 0.92;
+            bool fen = vWorldPos.z < -190.0;
+            float t = uTime * (fen ? 0.24 : 0.92);
 
             float w1 = sin(p.x * 2.0 - t * 1.3 + sin(p.y * 1.5 - t * 0.8) * 1.1);
             float w2 = sin(p.y * 2.2 - cos(p.x * 1.6 - t * 0.9) * 1.15 + t * 0.85);
             float w3 = cos((p.x + p.y) * 1.7 - t * 0.8);
 
             float band = smoothstep(-0.35, 0.45, w1 * 0.5 + w3 * 0.5);
-            vec3 col = mix(uDeepColor, uShallowColor, band);
+            vec3 col = fen ? mix(vec3(0.025, 0.12, 0.12), vec3(0.09, 0.29, 0.22), band)
+                           : mix(uDeepColor, uShallowColor, band);
 
             float ridge = abs(w1 + w2);
             float foamLine = smoothstep(0.2, 0.09, ridge) * smoothstep(0.15, 0.65, w3 + 0.35);
             float glint = smoothstep(0.92, 0.985, sin(p.x * 3.8 - t * 1.6) * cos(p.y * 4.1 + t * 1.2));
 
-            col = mix(col, uFoamColor, foamLine * 0.52 + glint * 0.42);
+            col = mix(col, uFoamColor, foamLine * (fen ? 0.07 : 0.52) + glint * 0.42);
             float alpha = clamp(0.76 + foamLine * 0.18 + glint * 0.12, 0.0, 0.92);
 
             float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
@@ -617,6 +727,14 @@
       upperWater.matrixAutoUpdate = false;
       upperWater.updateMatrix();
       this.scene.add(upperWater);
+
+      for (const marsh of [this.fen, this.reedPool]) {
+        const { minX, maxX, minZ, maxZ } = marsh.bounds;
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX, maxZ - minZ), this.waterShaderMat);
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set((minX + maxX) / 2, marsh.waterLevel, (minZ + maxZ) / 2);
+        this.scene.add(pool);
+      }
 
       // Smooth river pebbles on both creek beds
       const ramp = this.textures ? this.textures.toonRamp : null;
@@ -818,6 +936,79 @@
       }
     }
 
+    _buildAlderFen() {
+      const P = window.QuietAscent.Placement;
+      const rand = mulberry32(4815);
+      const trees = [];
+      // Stagger the crowns on both banks, leaving the pool of sunlight open.
+      for (const id of ['woodland_descent', 'fen_walk', 'alder_spur', 'alder_bank', 'reed_walk', 'slate_rise']) {
+        const length = this.graph.getEdge(id).totalLen;
+        for (let d = 0; d < length; d += 0.8) {
+          const a = this.graph.sampleEdge(id, d / length);
+          const offset = id === 'fen_walk' ? 5 + rand() * 8 : a.halfWidth + 0.6 + rand() * 3;
+          const side = rand() < 0.5 ? -offset : offset;
+          const x = a.x + side * a.rightX;
+          const z = a.z + side * a.rightZ;
+          // Leave the broken stairs and the exposed rock visible from the approach.
+          if (x > -3 && x < 19 && z < -387 && z > -422) continue;
+          // Keep a window through the crowns from the high east-facing shelf.
+          if (x > 11 && x < 38 && z > -253 && z < -236) continue;
+          if (z > -166 || this.graph.isInsideClearing(x, z, 2) || this.distanceToTrail(x, z) < 4 ||
+              this.builder.isBlockedForFoliage(x, z, 2.6) ||
+              trees.some(t => Math.hypot(t.x - x, t.z - z) < 5.2)) continue;
+          const { ok, y } = P.checkHabitat(this, 'alder', x, z);
+          if (!ok) continue;
+          const scale = 3.4 + rand() * 1.5;
+          trees.push({ x, z });
+          this.placedFoliage.push({ type: 'alder', x, y, z, scale });
+          this._queueBroadleafInstance(x, y - 0.65, z, scale, rand() * Math.PI * 2);
+          this.builder.registry.register({
+            id: `alder-${trees.length}`, layer: 'foliage', type: 'circle', cx: x, cz: z,
+            radius: 0.31 * scale, minY: y - 1, maxY: y + 2.8 * scale, solid: true,
+          });
+        }
+      }
+
+      // Clumps of rushes in the shallows and pads floating farther out.
+      const stems = [], heads = [], pads = [], sedges = [];
+      const stamp = (batch, x, y, z, w, h, depth) => {
+        batch.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
+          new THREE.Quaternion(), new THREE.Vector3(w, h, depth)));
+      };
+      const water = this.fen.waterLevel;
+      for (let i = 0; i < 1950; i++) {
+        const a = this.graph.sampleEdge(i < 1250 ? 'fen_walk' : 'reed_walk', rand());
+        const offset = (rand() < 0.5 ? -1 : 1) * (2 + rand() * 13);
+        const x = a.x + offset * a.rightX, z = a.z + offset * a.rightZ;
+        if (this.builder.isBlockedForFoliage(x, z, 0.65)) continue;
+        const y = this.getGrottoGroundHeight(x, z);
+        if (y > water + 0.55) continue;
+        if (y > water - 0.13) {
+          for (let j = 0; j < 8; j++) {
+            const px = x + rand() - 0.5, pz = z + rand() - 0.5;
+            const h = 0.24 + rand() * 0.55;
+            const base = this.getGrottoGroundHeight(px, pz);
+            const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rand() - 0.5);
+            sedges.push(new THREE.Matrix4().compose(new THREE.Vector3(px, base + h * 0.32, pz),
+              lean, new THREE.Vector3(0.08, h, 0.08)));
+          }
+        } else if (water - y > 0.65) {
+          const r = 0.16 + rand() * 0.28;
+          stamp(pads, x, water + 0.025, z, r, 0.035, r * 0.8);
+        } else if (P.checkHabitat(this, 'reed', x, z).ok) {
+          this.placedFoliage.push({ type: 'reed', x, y, z, scale: 1 });
+          for (let j = 0; j < 7; j++) {
+            const px = x + rand() - 0.5, pz = z + rand() - 0.5;
+            const top = water + 0.35 + rand() * 0.85;
+            const base = this.getGrottoGroundHeight(px, pz) - 0.15;
+            stamp(stems, px, (top + base) / 2, pz, 0.035, top - base, 0.035);
+            if (j % 3 === 0) stamp(heads, px, top, pz, 0.065, 0.29, 0.065);
+          }
+        }
+      }
+      this._fenBatches = [[sedges, 0x829647, this.unitCone7], [stems, 0x84973c], [heads, 0x783e24], [pads, 0x589548]];
+    }
+
     _flushStaticInstances() {
       const makeInst = (geo, mat, matrices, castShadow = false) => {
         if (!matrices.length) return;
@@ -831,6 +1022,9 @@
         this.scene.add(inst);
       };
 
+      for (const [batch, color, geometry = this.unitCyl6] of this._fenBatches) {
+        makeInst(geometry, new THREE.MeshToonMaterial({ color }), batch);
+      }
       makeInst(this.unitCyl6, this.matBark, this._pineTrunkMatrices, false);
       makeInst(this.unitCone7, this.matPineA, this._pineFoliageMatricesA, false);
       makeInst(this.unitCone7, this.matPineB, this._pineFoliageMatricesB, false);
@@ -955,7 +1149,7 @@
 
     _buildWoodlandFoliage() {
       const P = window.QuietAscent.Placement;
-      const b = this.graph.computeTerrainBounds(26);
+      const b = this.foothillBounds;
 
       // Grounded habitat-checked broadleaf trees flanking Base Camp and every trail bend!
       // Exclusion is derived directly from LevelGraph clearings + WorldBuilder SpatialRegistry!
@@ -1138,6 +1332,8 @@
     _buildWoodlandSunbeams() {
       if (!this.textures || !this.textures.sunbeamTex) return;
       const beamSpecs = [
+        { x: 6, y: 22, z: -272, w: 14, h: 32, rotZ: -0.35, rotY: 0.2, op: 0.18 },
+        { x: 23, y: 21, z: -215, w: 5, h: 30, rotZ: -0.35, rotY: 0.2, op: 0.1 },
         { x: -8.5, y: 14, z: 78, w: 9.0, h: 32, rotZ: -0.4, rotY: 0.25, op: 0.12 },
         { x: -18.0, y: 16, z: 54, w: 10.0, h: 34, rotZ: -0.42, rotY: 0.18, op: 0.13 },
         { x: -7.5, y: 14, z: -3, w: 11.0, h: 34, rotZ: -0.38, rotY: 0.3, op: 0.14 },
@@ -1497,8 +1693,7 @@
             (94 + relief * 2) * bell((ridge - 345) / 40) +
             (140 + relief * 2.5) * bell((ridge - 455) / 47);
           const foot = 26 * bell((x - 240) / 72) * bell((z + 200) / 75);
-          const inPlayable = x > -46 && x < 64 && z > -182 && z < 120;
-          const ceiling = inPlayable ? -14 : -6 + 200 * THREE.MathUtils.smoothstep(r, 125, 240);
+          const ceiling = -6 + 200 * THREE.MathUtils.smoothstep(r, 125, 240);
           const y = Math.min(ceiling, -28 + Math.max(k >= 2 ? 6 : 0, hills) + peaks + foot);
           const tint = meadow
             .clone()
@@ -1510,34 +1705,59 @@
         }
       }
 
+      // Reserve the entire generated terrain, including future trail extensions.
+      // Lower whole overlapping cells before planting trees. Shared vertices keep
+      // the basin continuous, even where a coarse cell straddles the boundary.
+      const bounds = this.graph.computeTerrainBounds();
+      const ground = this.meadow.geometry.attributes.position;
+      let floor = Infinity;
+      for (let i = 0; i < ground.count; i++) floor = Math.min(floor, ground.getY(i));
+      const cells = [];
+      const treeMargin = 3; // maximum crown radius is 6.6 * 0.32
       for (let j = 1; j < rows.length; j++) {
         for (let i = 1; i < rows[j].length; i++) {
           const a = rows[j - 1][i - 1], b = rows[j - 1][i];
           const c = rows[j][i - 1], d = rows[j][i];
-          indices.push(a, c, b, b, c, d);
-          const x = positions[a * 3], z = positions[a * 3 + 2];
-          if (i >= 32 && i <= 35 && Math.abs(z + 65) < 235) {
-            const start = positions.length / 3;
+          // Rows run west to east, with monotonically increasing z.
+          const covered =
+            Math.min(positions[a * 3], positions[c * 3]) <= bounds.maxX + treeMargin &&
+            Math.max(positions[b * 3], positions[d * 3]) >= bounds.minX - treeMargin &&
+            positions[a * 3 + 2] <= bounds.maxZ + treeMargin &&
+            positions[c * 3 + 2] >= bounds.minZ - treeMargin;
+          if (covered) {
             for (const v of [a, b, c, d]) {
-              vertex(positions[v * 3], -26, positions[v * 3 + 2], water);
+              positions[v * 3 + 1] = Math.min(positions[v * 3 + 1], floor - 12);
             }
-            indices.push(start, start + 2, start + 1, start + 1, start + 2, start + 3);
           }
-          if (positions[a * 3 + 1] > 28 || Math.hypot(x, z + 65) > 265 || random() < 0.46) continue;
-          for (let n = 0; n < 4; n++) {
-            const u = random(), v = random() * (1 - u);
-            const sample = (axis) =>
-              positions[a * 3 + axis] * (1 - u - v) + positions[b * 3 + axis] * u + positions[c * 3 + axis] * v;
-            const tx = sample(0), ty = sample(1), tz = sample(2);
-            if (ty < -25 || (tx < 64 && tx > -48 && tz > -184 && tz < 122)) continue;
-            const h = 2.4 + random() * 4.2;
-            const p = vertex(tx, ty + h, tz, forest);
-            for (let m = 0; m < 3; m++) {
-              const angle = (m * Math.PI * 2) / 3;
-              vertex(tx + h * 0.32 * cos(angle), ty - 1, tz + h * 0.32 * sin(angle), forest);
-            }
-            indices.push(p, p + 2, p + 1, p, p + 3, p + 2, p, p + 1, p + 3);
+          cells.push({ a, b, c, d, i, covered });
+        }
+      }
+
+      for (const { a, b, c, d, i, covered } of cells) {
+        indices.push(a, c, b, b, c, d);
+        if (covered) continue;
+        const x = positions[a * 3], z = positions[a * 3 + 2];
+        if (i >= 32 && i <= 35 && Math.abs(z + 65) < 235) {
+          const start = positions.length / 3;
+          for (const v of [a, b, c, d]) {
+            vertex(positions[v * 3], -26, positions[v * 3 + 2], water);
           }
+          indices.push(start, start + 2, start + 1, start + 1, start + 2, start + 3);
+        }
+        if (positions[a * 3 + 1] > 28 || Math.hypot(x, z + 65) > 265 || random() < 0.46) continue;
+        for (let n = 0; n < 4; n++) {
+          const u = random(), v = random() * (1 - u);
+          const sample = (axis) =>
+            positions[a * 3 + axis] * (1 - u - v) + positions[b * 3 + axis] * u + positions[c * 3 + axis] * v;
+          const tx = sample(0), ty = sample(1), tz = sample(2);
+          if (ty < -25) continue;
+          const h = 2.4 + random() * 4.2;
+          const p = vertex(tx, ty + h, tz, forest);
+          for (let m = 0; m < 3; m++) {
+            const angle = (m * Math.PI * 2) / 3;
+            vertex(tx + h * 0.32 * cos(angle), ty - 1, tz + h * 0.32 * sin(angle), forest);
+          }
+          indices.push(p, p + 2, p + 1, p, p + 3, p + 2, p, p + 1, p + 3);
         }
       }
 
@@ -1546,6 +1766,7 @@
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.setIndex(indices);
       const basin = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+      this.distantBasin = basin;
       this.scene.add(basin);
     }
 
@@ -1601,8 +1822,23 @@
       });
     }
 
+    // Move the baked shadow volume once per crossing, preserving sun direction.
+    updateShadowRegion(z, renderer) {
+      const north = z < (this.northShadows ? -148 : -164);
+      if (north === !!this.northShadows) return;
+      this.northShadows = north;
+      const shift = north ? -250 : 250;
+      this.sunLight.position.z += shift;
+      this.sunLight.target.position.z += shift;
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    ridgeExposure(pos) {
+      return THREE.MathUtils.smoothstep(pos.z, -184, -160);
+    }
+
     update(dt, time, playerPos, sound, cameraUnderwater = false, camera = null) {
-      const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 26, 44) : 0;
+      const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 26, 44) * this.ridgeExposure(playerPos) : 0;
       if (cameraUnderwater) {
         this.currentFogColor.lerp(this.underwaterFogColor, Math.min(1, dt * 10));
         this.scene.fog.color.copy(this.currentFogColor);

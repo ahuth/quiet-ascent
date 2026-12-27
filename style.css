@@ -664,10 +664,11 @@ html, body {
   background: #d7e1c9;
 }
 
-/* Tactile pinned climber's note physically covering part of the Trail Map */
+/* Keep the note accessible without covering either route. */
 .map-pinned-note {
-  position: absolute;
-  width: 184px;
+  position: relative;
+  align-self: center;
+  width: min(100%, 210px);
   padding: 20px 14px 13px;
   background: linear-gradient(165deg, #fffaf0 0%, #f4e6c8 100%);
   border: 1px solid rgba(128, 102, 74, 0.36);
@@ -690,24 +691,6 @@ html, body {
 .map-pinned-note:hover {
   box-shadow: 0 14px 30px rgba(34, 24, 14, 0.42), 0 3px 8px rgba(34, 24, 14, 0.22);
   transform: scale(1.04) rotate(0deg) !important;
-}
-
-.map-pinned-note.pos-bottom-right {
-  right: 22px;
-  bottom: 18px;
-  transform: rotate(-3.5deg);
-}
-
-.map-pinned-note.pos-top-left {
-  left: 22px;
-  top: 18px;
-  transform: rotate(3.2deg);
-}
-
-.map-pinned-note.pos-top-right {
-  right: 22px;
-  top: 18px;
-  transform: rotate(-4deg);
 }
 
 .pinned-tack {

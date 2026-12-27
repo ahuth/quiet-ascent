@@ -13,7 +13,7 @@
     w.sunDisc.updateMatrix();
 
     // Rotate the fixed shadow footprint with the sun, keeping its long
-    // axis along the trail. It is still baked only on the first frame.
+    // axis along the trail. Each region reuses its shadows until Ada crosses the ridge.
     const sun = w.sunLight;
     sun.position.copy(sun.target.position).addScaledVector(direction, 195);
     sun.color.setHex(0xffb375);
@@ -130,7 +130,10 @@
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = 0; i < ground.index.count; i += 3) {
       a.fromBufferAttribute(points, ground.index.getX(i));
-      if (a.x < -30 || a.x > 56 || a.z < -164 || a.z > 102 || a.y < -0.2) continue;
+      if (a.x < -30 || a.x > 56 || a.z > 102 || a.y < -0.2) continue;
+      if (a.z < -336 && a.z > -374 && a.x < 1) continue;
+      if (a.z < -164 && (w.getWaterLevel(a.x, a.z) !== null ||
+          w.graph.signedDistanceToPlayable(a.x, a.z) > 3)) continue;
       if (Math.hypot(a.x + 8, a.z - 88) < 9.5) continue;
       if (w.distanceToTrail && w.distanceToTrail(a.x, a.z) < 2.9) continue;
       b.fromBufferAttribute(points, ground.index.getX(i + 1));

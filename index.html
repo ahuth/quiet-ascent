@@ -77,7 +77,7 @@
 
     <!-- Interactive Trail Map Modal (shows You Are Here + optional pinned climber note) -->
     <div id="map-modal" class="overlay hidden">
-      <div class="map-board" role="dialog" aria-label="Foothills Trail Map">
+      <div class="map-board" role="dialog" aria-label="Pinehead Mountain Trail Map">
         <span class="sign-bolt bolt-tl" aria-hidden="true"></span>
         <span class="sign-bolt bolt-tr" aria-hidden="true"></span>
         <span class="sign-bolt bolt-bl" aria-hidden="true"></span>
@@ -92,12 +92,12 @@
             </svg>
             <div class="map-sign-titles">
               <span id="map-location-tag" class="map-agency-tag">PINEHEAD BASE CAMP — FOOTHILLS TRAILHEAD</span>
-              <h2 class="map-title">Foothills Trail &amp; Woodland Camp</h2>
+              <h2 class="map-title">Pinehead Mountain Trail</h2>
             </div>
           </div>
           <div class="map-sign-meta">
             <span class="map-agency-sub">PINEHEAD NATIONAL FOREST</span>
-            <span id="map-elev-tag" class="map-elev-pill">SECTION 1 — BASE TO WOODLAND CAMP</span>
+            <span id="map-elev-tag" class="map-elev-pill">TRAILHEAD</span>
           </div>
         </div>
         <div class="map-accent-bar" aria-hidden="true"></div>
@@ -257,9 +257,43 @@
             <path d="M134,154 C118,154 104,156 88,156" fill="none" stroke="#f6f4ee" stroke-width="3.2" stroke-linecap="round" opacity="0.8"/>
             <path d="M134,154 C118,154 104,156 88,156" fill="none" stroke="#4b4238" stroke-width="1.5" stroke-dasharray="3 2.5" stroke-linecap="round"/>
 
-            <!-- Future Alpine Route beyond Woodland Camp -->
-            <path d="M342,102 C384,118 412,172 442,212 C470,248 514,224 506,178 C498,140 540,124 560,90 L572,50" fill="none" stroke="#f6f4ee" stroke-width="3.4" stroke-linecap="round" opacity="0.65"/>
-            <path d="M342,102 C384,118 412,172 442,212 C470,248 514,224 506,178 C498,140 540,124 560,90 L572,50" fill="none" stroke="#b54836" stroke-width="1.7" stroke-dasharray="3.5 3.5" stroke-linecap="round" opacity="0.88"/>
+            <!-- The two forks share a clearing and forest approach. -->
+            <g stroke-linejoin="round" stroke-linecap="round">
+              <path fill="#74a598" opacity=".8" d="M364 139 Q391 124 406 148 T396 190 Q372 204 360 177 T364 139Z"/>
+              <path fill="#77a99e" opacity=".82" d="M447 223 Q472 209 477 232 T463 269 Q434 265 439 246Z"/>
+              <g fill="none">
+                <defs><path id="fen-route" d="M342 102 Q383 100 389 132 L397 150 386 163 395 177 378 193 Q357 209 383 221 T424 245 L448 256 463 245 457 229 477 217 487 207 480 199 497 192 506 178"/></defs>
+                <use href="#fen-route" stroke="#fffaf0" stroke-width="5"/>
+                <use href="#fen-route" stroke="#c83d2b" stroke-width="2.6" stroke-dasharray="6 3"/>
+                <defs><path id="fen-spurs" d="M389 132 Q360 142 365 158 L357 171 378 193 M424 245 Q424 217 439 213 L456 216 477 217"/></defs>
+                <use href="#fen-spurs" stroke="#fffaf0" stroke-width="4"/>
+                <use href="#fen-spurs" stroke="#493f36" stroke-width="1.8" stroke-dasharray="2 3"/>
+                <path stroke="#273b36" stroke-width="1.5" d="M391 150l8 6m-11-2 8 6m-8 13 8-5m-6 9 8-5m54 76 6 7m-3-10 6 7m-6-17 9-3m-10-1 9-3"/>
+                <path stroke="#4a4037" stroke-width="2" d="M478 202l7-7m2 2 7-7m-2 1 7-7"/>
+              </g>
+              <circle cx="378" cy="193" r="4" fill="#e8c96b" stroke="#48523d"/>
+              <path d="M429 218l6-10 8 10Z" fill="#424243" stroke="#fffaf0"/>
+              <path d="M433 218q2-9 6 0Z" fill="#121d23"/>
+              <g font-size="9" font-weight="700" fill="#24382f" paint-order="stroke" stroke="#eef1dc" stroke-width="3">
+                <text x="405" y="159" fill="#235b57">Alder Fen</text>
+                <text x="351" y="164" text-anchor="end">Rock spur</text>
+                <text x="368" y="194" text-anchor="end">Clearing</text>
+                <text x="430" y="204" text-anchor="middle">Limestone cave</text>
+                <text x="469" y="265" fill="#235b57">Reed beds</text>
+                <text x="500" y="211">Broken stairs</text>
+                <text x="500" y="222" font-size="8">Climb the slate shelves</text>
+              </g>
+            </g>
+            <g data-camp="trail-map-slate" transform="translate(506 178)">
+              <rect x="-7" y="-7" width="14" height="14" rx="3" fill="#233029" stroke="#fbf9f3" stroke-width="1.8"/>
+              <path d="M0,-4 L4.2,3.5 L-4.2,3.5 Z" fill="#fbf9f3"/>
+              <rect x="13" y="-7" width="62" height="14" rx="3" fill="#1d2621"/>
+              <text x="44" y="3" text-anchor="middle" font-size="8.2" font-weight="700" fill="#fff">Slate Camp</text>
+            </g>
+
+            <!-- Future Alpine Route beyond Slate Camp -->
+            <path d="M506,178 C498,140 540,124 560,90 L572,50" fill="none" stroke="#f6f4ee" stroke-width="3.4" stroke-linecap="round" opacity="0.65"/>
+            <path d="M506,178 C498,140 540,124 560,90 L572,50" fill="none" stroke="#b54836" stroke-width="1.7" stroke-dasharray="3.5 3.5" stroke-linecap="round" opacity="0.88"/>
 
             <!-- Section 1 Primary Foothills Trail (white cartographic casing + crisp red dashed route) -->
             <path d="M126,282 C122,254 118,238 128,212 C136,190 124,174 134,154 C146,138 228,154 242,138 C254,124 140,122 128,104 C118,88 148,74 205,74 C258,74 302,88 342,102" fill="none" stroke="#fbf9f3" stroke-width="4.8" stroke-linecap="round" opacity="0.9"/>
@@ -296,7 +330,7 @@
 
             <!-- 7. High-Contrast Waypoint Badges (Base Camp, Woodland Camp, Summit) -->
             <!-- Base Camp Marker -->
-            <g transform="translate(126, 282)">
+            <g data-camp="trail-map-base" transform="translate(126, 282)">
               <rect x="-7.5" y="-7.5" width="15" height="15" rx="3" fill="#1f3b2c" stroke="#fbf9f3" stroke-width="1.8"/>
               <!-- Mini tent/trailhead icon -->
               <path d="M0,-4.2 L4.5,3.8 L-4.5,3.8 Z" fill="#fbf9f3"/>
@@ -309,7 +343,7 @@
             </g>
 
             <!-- Woodland Camp Marker -->
-            <g transform="translate(342, 102)">
+            <g data-camp="trail-map-woodland" transform="translate(342, 102)">
               <rect x="-7" y="-7" width="14" height="14" rx="3" fill="#233029" stroke="#fbf9f3" stroke-width="1.8"/>
               <path d="M0,-4 L4.2,3.5 L-4.2,3.5 Z" fill="#fbf9f3"/>
               <g transform="translate(-44, 12)">
@@ -382,7 +416,7 @@
               </g>
             </g>
 
-            <!-- 10. Dynamic "YOU ARE HERE" Marker (repositioned per Trail Map board!) -->
+            <!-- 10. Dynamic "YOU’RE HERE" Marker (repositioned per Trail Map board!) -->
             <g id="map-you-are-here" transform="translate(126, 282)">
               <circle r="15" fill="#e03131" opacity="0.24" class="map-here-pulse"/>
               <circle r="9.5" fill="none" stroke="#c92a2a" stroke-width="2.2"/>
@@ -390,7 +424,7 @@
               <!-- Sedona-style Red Header Pill -->
               <polygon points="0,-12 -4.5,-17 4.5,-17" fill="#c92a2a"/>
               <rect x="-38" y="-33" width="76" height="16.5" rx="3" fill="#c92a2a" stroke="#ffffff" stroke-width="1.2"/>
-              <text x="0" y="-22" text-anchor="middle" fill="#ffffff" font-size="8.2" font-weight="800" letter-spacing="0.7">YOU ARE HERE</text>
+              <text x="0" y="-22" text-anchor="middle" fill="#ffffff" font-size="8.2" font-weight="800" letter-spacing="0.7">YOU’RE HERE</text>
             </g>
 
             <!-- Cartographic Neatline & Coordinate Ticks -->
@@ -403,15 +437,6 @@
             </g>
           </svg>
 
-          <!-- Tactile pinned climber's note physically covering a corner of the map -->
-          <button id="map-pinned-note" type="button" class="map-pinned-note hidden">
-            <span class="pinned-tack" aria-hidden="true"></span>
-            <span id="pinned-note-title" class="pinned-note-title">Trailhead Register</span>
-            <span class="pinned-note-lines" aria-hidden="true">
-              <span></span><span></span><span></span>
-            </span>
-            <span id="pinned-note-cta" class="pinned-note-cta">Press Space to read</span>
-          </button>
         </div>
 
         <!-- USFS-style Trail Distances & Recreation Info Band -->
@@ -441,13 +466,19 @@
                   <td>Moderate</td>
                 </tr>
                 <tr>
+                <tr>
+                  <td>Slate Camp via Alder Fen</td>
+                  <td>~2.6 km</td>
+                  <td>+185 m</td>
+                  <td>More Difficult</td>
+                </tr>
                   <td>Woodland Camp (Overlook)</td>
                   <td>1.3 km</td>
                   <td>+130 m</td>
                   <td>More Difficult</td>
                 </tr>
                 <tr class="dist-beyond">
-                  <td>The Summit (Alpine Route)</td>
+                  <td>Summit (Future Route)</td>
                   <td>5.8 km</td>
                   <td>+960 m</td>
                   <td>Most Difficult</td>
@@ -465,13 +496,21 @@
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5 L16.8 16 L3.2 16 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 10.5 L12.4 16 L7.6 16 Z" fill="currentColor"/></svg>
                 <span>Camping</span>
               </span>
+            <button id="map-pinned-note" type="button" class="map-pinned-note hidden">
+              <span class="pinned-tack" aria-hidden="true"></span>
+              <span id="pinned-note-title" class="pinned-note-title">Trailhead Register</span>
+              <span class="pinned-note-lines" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
+              <span id="pinned-note-cta" class="pinned-note-cta">Press Space to read</span>
+            </button>
               <span class="rec-badge" title="Scenic Overlook">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 15 L8 7 L11.8 11.8 L14 9 L17.5 15 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="14.5" cy="5.2" r="1.4" fill="currentColor"/></svg>
                 <span>Overlook</span>
               </span>
             </div>
             <p id="map-caption" class="map-caption">
-              Follow dirt footpath, timber signposts, and coral-ribbon cairns. Pack out all trash &amp; stay on marked trail.
+              Follow the red trail to Slate Camp. Short brown dashes mark alternate routes. The alpine route beyond camp is closed.
             </p>
           </div>
         </div>

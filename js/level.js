@@ -64,6 +64,7 @@
       this._buildBeat4WoodlandInterior();
       this._buildBeat5RockyAscent();
       this._buildBeat6MountainReveal();
+      this._buildWoodlandOne();
       this._flushLevelInstances();
       this.builder.freezeStaticRoots();
 
@@ -100,15 +101,7 @@
           for (let i = 0; i < woodPlats.length; i++) {
             const p = woodPlats[i];
             if (Math.abs(b.y - p.topY) > 0.75) continue;
-            const dx = b.x - p.position.x;
-            const dz = b.z - p.position.z;
-            const cosR = Math.cos(p.rotationY || 0);
-            const sinR = Math.sin(p.rotationY || 0);
-            const lx = dx * cosR - dz * sinR;
-            const lz = dx * sinR + dz * cosR;
-            if (Math.abs(lx) <= p.halfW + 0.35 && Math.abs(lz) <= p.halfD + 0.35) {
-              return false;
-            }
+            if (window.QuietAscent.Placement.pointInsidePlatform(p, b.x, b.z, -0.35)) return false;
           }
           return true;
         });
@@ -144,6 +137,7 @@
       this.matCliffRock = new THREE.MeshToonMaterial({ color: 0x5c6b7c, gradientMap: ramp });
       this.matDarkRock = new THREE.MeshToonMaterial({ color: 0x445160, gradientMap: ramp });
       this.matCarvedStone = new THREE.MeshToonMaterial({ color: 0x8694a3, gradientMap: ramp });
+      this.matSlate = new THREE.MeshToonMaterial({ color: 0x939d98, gradientMap: ramp });
       this.matWarmStone = new THREE.MeshToonMaterial({ color: 0xc9b597, gradientMap: ramp });
       this.matWood = new THREE.MeshToonMaterial({ color: 0x945c32, gradientMap: ramp });
       this.matDarkWood = new THREE.MeshToonMaterial({ color: 0x59341b, gradientMap: ramp });
@@ -173,10 +167,9 @@
       });
 
       this.lightPoolTex = this._createLightPoolTexture();
-      this.trailMapTex = this._createTrailMapTexture();
     }
 
-    _createTrailMapTexture() {
+    _createTrailMapTexture(markerTransform) {
       const w = 1280;
       const h = 680;
       const canvas = document.createElement('canvas');
@@ -244,7 +237,7 @@
           ctx.fillText('PINEHEAD NATIONAL FOREST  •  FOOTHILLS RECREATION AREA', 92, 34);
           ctx.fillStyle = '#ffffff';
           ctx.font = '700 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-          ctx.fillText('Foothills Trail & Woodland Camp', 92, 69);
+          ctx.fillText('Pinehead Mountain Trail', 92, 69);
         }
 
         // Right-side section tag
@@ -257,7 +250,7 @@
           ctx.fillStyle = '#eef5ec';
           ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('TRAILHEAD MAP  •  SECTION 1', w - 157, 49);
+          ctx.fillText('FOREST TRAIL MAP', w - 157, 49);
           ctx.textAlign = 'left';
         }
       };
@@ -302,9 +295,9 @@
       const svgEl = typeof document !== 'undefined' && document.querySelector('#map-modal .trail-map-svg');
       if (svgEl && typeof XMLSerializer !== 'undefined') {
         const clone = svgEl.cloneNode(true);
-        // Strip the dynamic modal "You Are Here" overlay from the shared 3D board texture
+        // Bake the same camp marker into the physical sign and the interactive map.
         const hereEl = clone.querySelector('#map-you-are-here');
-        if (hereEl && hereEl.parentNode) hereEl.parentNode.removeChild(hereEl);
+        hereEl.setAttribute('transform', markerTransform);
         clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
         clone.setAttribute('width', '1236');
         clone.setAttribute('height', '556');
@@ -551,26 +544,68 @@
       );
     }
 
+    _addBoardwalk(points, heights = 9.25, width = 2.8) {
+      const angles = points.slice(1).map(([x, z], i) =>
+        Math.atan2(points[i][0] - x, points[i][1] - z));
+      let previous;
+      for (let i = 0; i < angles.length; i++) {
+        const [x, z] = points[i], [ex, ez] = points[i + 1];
+        const depth = Math.hypot(ex - x, ez - z);
+        const y = Array.isArray(heights) ? heights[i] : heights;
+        // Local +Z points back to the start. Both spans meet on the turn bisector.
+        const start = previous ? -previous.cut.end : 0;
+        const end = i + 1 < angles.length ? Math.tan((angles[i] - angles[i + 1]) / 2) : 0;
+        const trim = width / 2 * (Math.abs(start) + Math.abs(end));
+        if (!Number.isFinite(y) || depth - trim < 1.7) {
+          throw new Error(`Boardwalk at (${x}, ${z}) needs more room for its turns and supports`);
+        }
+        const center = new THREE.Vector3((x + ex) / 2, y, (z + ez) / 2);
+        const span = this._addBoxPlatform(center, width, 0.32, depth, angles[i], 'wood',
+          { cut: { start, end } });
+        if (previous) previous.nextSpan = span;
+        previous = span;
+      }
+    }
+
+    // Cut every longitudinal timber in deck coordinates, including off-centre rails.
+    _boardTimber(width, height, depth, offset, cut) {
+      const geo = new THREE.BoxGeometry(width, height, depth);
+      if (cut) {
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const z = pos.getZ(i);
+          pos.setZ(i, z + (offset + pos.getX(i)) * (z > 0 ? cut.start : cut.end));
+        }
+        geo.computeVertexNormals();
+      }
+      return geo;
+    }
+
     _addBoxPlatform(pos, width, height, depth, rotationY = 0, style = 'wood', options = {}) {
       if (style === 'wood') {
+        const cut = options.cut || { start: 0, end: 0 };
         const deckH = height === 'auto' ? 0.42 : height;
         return this.builder.mountSpan(
           () => {
             const group = new THREE.Group();
-            const deck = new THREE.Mesh(new THREE.BoxGeometry(width, deckH, depth), this.matWood);
+            const deck = new THREE.Mesh(this._boardTimber(width, deckH, depth, 0, cut), this.matWood);
             deck.position.y = -deckH / 2;
             deck.castShadow = true;
             deck.receiveShadow = true;
             group.add(deck);
             this.cameraOccluders.push(deck);
 
-            const railL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, depth + 0.06), this.matDarkWood);
-            railL.position.set(-width / 2 + 0.08, 0.05, 0);
-            const railR = railL.clone();
-            railR.position.x = width / 2 - 0.08;
-            group.add(railL, railR);
+            for (const side of [-1, 1]) {
+              const offset = side * (width / 2 - 0.08);
+              const rail = new THREE.Mesh(this._boardTimber(0.14, 0.14, depth, offset, cut), this.matDarkWood);
+              rail.position.set(offset, 0.05, 0);
+              group.add(rail);
+            }
 
-            const plankCount = Math.max(3, Math.floor(depth / 0.85));
+            // Leave the two angled end planks intact.
+            const lo = -depth / 2 + Math.abs(cut.end) * width / 2;
+            const hi = depth / 2 - Math.abs(cut.start) * width / 2;
+            const plankCount = Math.max(3, Math.floor((hi - lo) / 0.85));
             const cosR = Math.cos(rotationY);
             const sinR = Math.sin(rotationY);
             const mSeam = new THREE.Matrix4();
@@ -578,7 +613,7 @@
             const pSeam = new THREE.Vector3();
             const sSeam = new THREE.Vector3(width - 0.2, 1, 1);
             for (let i = 1; i < plankCount; i++) {
-              const lz = -depth / 2 + (i / plankCount) * depth;
+              const lz = lo + (i / plankCount) * (hi - lo);
               pSeam.set(pos.x + lz * sinR, pos.y + 0.005, pos.z + lz * cosR);
               mSeam.compose(pSeam, qSeam, sSeam);
               this._plankSeamMatrices.push(mSeam.clone());
@@ -592,6 +627,7 @@
             width,
             depth,
             deckHeight: deckH,
+            cut,
             rotY: rotationY,
             surface: 'wood',
           },
@@ -666,7 +702,11 @@
       const fallbackDrop = opts.dropHeight !== undefined && opts.dropHeight !== 'auto' ? opts.dropHeight : null;
       let deepestBottomY = deckWorldBottom - 0.6;
 
-      const zOffsets = d > 5.0 ? [-plat.halfD + 0.65, 0, plat.halfD - 0.65] : [-plat.halfD + 0.6, plat.halfD - 0.6];
+      const trimStart = plat.cut ? Math.abs(plat.cut.start) * plat.halfW : 0;
+      const trimEnd = plat.cut ? Math.abs(plat.cut.end) * plat.halfW : 0;
+      const inset = d > 5 ? 0.65 : 0.6;
+      const bays = d > 5 ? Math.max(2, Math.ceil((d - trimStart - trimEnd - 2 * inset) / 4)) : 1;
+      const zOffsets = Array.from({ length: bays + 1 }, (_, i) => THREE.MathUtils.lerp(-plat.halfD + trimEnd + inset, plat.halfD - trimStart - inset, i / bays));
       for (const zOff of zOffsets) {
         const clearances = [];
         for (const sx of [-1, 1]) {
@@ -702,7 +742,8 @@
       }
 
       for (const sx of [-1, 1]) {
-        const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, d - 0.3), this.matDarkWood);
+        const beam = this._boardTimber(0.16, 0.18, plat.cut ? d : d - 0.3, sx * (plat.halfW - 0.3), plat.cut);
+        const stringer = new THREE.Mesh(beam, this.matDarkWood);
         stringer.position.set(sx * (plat.halfW - 0.3), deckBottom - 0.09, 0);
         g.add(stringer);
       }
@@ -1144,9 +1185,11 @@
     }
 
     // Reusable 3D Trail Map Kiosk — displays the map + optional visibly pinned climber's note!
-    // Each board has its own (mapX, mapY) "You Are Here" position and its own notePin { x, y, rot } on the board.
+    // The shared SVG owns the location of every camp.
     _addTrailMapBoard(cfg) {
-      const { id, pos, rotY = 0, locationTag, elevTag, mapX, mapY, note = null, notePin = null } = cfg;
+      const { id, pos, rotY = 0, locationTag, elevTag, note = null, notePin = null } = cfg;
+      const badge = document.querySelector(`.trail-map-svg [data-camp="${id}"]`);
+      const markerTransform = badge?.getAttribute('transform');
       const kiosk = new THREE.Group();
       kiosk.position.copy(pos);
       kiosk.rotation.y = rotY;
@@ -1162,7 +1205,7 @@
       boardFrame.castShadow = true;
       kiosk.add(boardFrame);
 
-      const mapFrontMat = new THREE.MeshBasicMaterial({ color: 0xf4f5f0, map: this.trailMapTex });
+      const mapFrontMat = new THREE.MeshBasicMaterial({ color: 0xf4f5f0, map: this._createTrailMapTexture(markerTransform) });
       const mapPanel = new THREE.Mesh(
         new THREE.BoxGeometry(1.76, 0.935, 0.03),
         [this.matPaper, this.matPaper, this.matPaper, this.matPaper, mapFrontMat, this.matPaper]
@@ -1251,22 +1294,13 @@
       });
       const kioskWorldPos = mountedKiosk ? mountedKiosk.pos : pos.clone();
 
-      const noteCorner =
-        notePin && notePin.x < 0
-          ? 'pos-top-left'
-          : notePin && notePin.y > 0
-            ? 'pos-top-right'
-            : 'pos-bottom-right';
-
       const interactable = {
         type: 'map',
         id: id || `trail-map-${this.interactables.length}`,
         locationTag: locationTag || 'FOOTHILLS TRAIL MAP',
         elevTag: elevTag || 'SECTION 1',
-        mapX: mapX !== undefined ? mapX : 126,
-        mapY: mapY !== undefined ? mapY : 282,
+        markerTransform,
         note: note || null,
-        noteCorner,
         read: false,
         position: kioskWorldPos.clone(),
         mesh: mapPanel,
@@ -1295,30 +1329,41 @@
 
     // Natural flat-topped river stepping-stone boulder (always extruded to riverbed via mountExtruded!)
     _addRiverBoulder(pos, radius, options = {}) {
-      return this.builder.mountExtruded(
+      const baseRadius = radius * 1.18;
+      const ripple = 0.1, fracture = 0.06;
+      const rock = this.builder.mountExtruded(
         (resolvedHeight) => {
           const group = new THREE.Group();
-          const bodyH = Math.max(0.2, resolvedHeight - 0.14);
-          const rockGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 1.18, bodyH, 9, 2);
+          const lip = options.limestone ? 0 : options.slate ? 0.32 : 0.14;
+          const bodyH = Math.max(0.2, resolvedHeight - lip);
+          const rockGeo = new THREE.CylinderGeometry(radius * 0.96, baseRadius, bodyH, 9, 2);
           const rPos = rockGeo.attributes.position;
           for (let i = 0; i < rPos.count; i++) {
             const vx = rPos.getX(i);
             const vy = rPos.getY(i);
             const vz = rPos.getZ(i);
             const ang = Math.atan2(vz, vx);
-            const wobble = 1 + Math.sin(ang * 3 + pos.x) * 0.1 + Math.cos(ang * 5 + pos.z) * 0.06;
-            rPos.setXYZ(i, vx * wobble, vy, vz * wobble);
+            const wobble = 1 + Math.sin(ang * 3 + pos.x) * ripple + Math.cos(ang * 5 + pos.z) * fracture;
+            const bedding = options.limestone
+              ? 1 + 0.13 * Math.cos(ang * 2 + pos.z) * (0.5 - vy / bodyH)
+              : 1;
+            rPos.setXYZ(i, vx * wobble * bedding, vy, vz * wobble * bedding);
           }
           rockGeo.computeVertexNormals();
-          const body = new THREE.Mesh(rockGeo, this.matCarvedStone);
-          body.position.y = -bodyH / 2 - 0.14;
+          const body = new THREE.Mesh(rockGeo, options.limestone ? this.matSlate : this.matCarvedStone);
+          body.position.y = -bodyH / 2 - lip;
           body.castShadow = true;
           body.receiveShadow = true;
           group.add(body);
           this.cameraOccluders.push(body);
 
-          const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.96, 0.14, 9), this.matWarmStone);
-          top.position.y = -0.07;
+          // Cave outcrops expose the raw fractured surface without a trim course.
+          if (options.limestone) return group;
+          const top = options.slate
+            ? new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.06, lip, 7), this.matSlate)
+            : new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.96, lip, 9), this.matWarmStone);
+          if (options.slate) top.rotation.y = pos.x * 0.31;
+          top.position.y = -lip / 2;
           top.castShadow = true;
           top.receiveShadow = true;
           group.add(top);
@@ -1343,6 +1388,9 @@
           surface: 'stone',
         }
       );
+      // Reserve the flared stone base, which is wider than its walkable cap.
+      rock.clearanceRadius = baseRadius * (1 + ripple + fracture) * (options.limestone ? 1.13 : 1);
+      return rock;
     }
 
     // Weathered trail-retaining timber curb / stone lip marking a natural trail washout edge
@@ -1545,9 +1593,7 @@
         pos: new THREE.Vector3(-11.8, 0, 82.0),
         rotY: 0.38,
         locationTag: 'PINEHEAD BASE CAMP — FOOTHILLS TRAILHEAD',
-        elevTag: 'SECTION 1 — BASE TO WOODLAND CAMP',
-        mapX: 126,
-        mapY: 282,
+        elevTag: 'TRAILHEAD',
         notePin: { x: 0.56, y: -0.22, rot: -0.1 },
         note: {
           title: 'Trailhead Register',
@@ -1827,14 +1873,12 @@
         pos: new THREE.Vector3(48.8, y, -155.4),
         rotY: -0.55,
         locationTag: 'WOODLAND CAMP — FIRST RIDGE OVERLOOK',
-        elevTag: 'MOUNTAIN REVEAL',
-        mapX: 342,
-        mapY: 102,
+        elevTag: 'FIRST RIDGE',
         notePin: { x: 0.54, y: 0.22, rot: -0.14 },
         note: {
           title: 'First Sight of the Peak',
           body:
-            'There it is. All morning through the foothills you could barely see past the pines, and then the ridge opens and the whole mountain stands right across the valley.\n\nFrom here the trail dips deeper into the woods toward the lower bridge and the canyon beyond. Rest by the fire as long as you like—the mountain is not going anywhere.',
+            'There it is. All morning through the foothills you could barely see past the pines, and then the ridge opens and the whole mountain stands right across the valley.\n\nTake the path between the tent and the map board. Past the first missing planks, the boardwalk bends right. I like to take the rocks on the left and watch the light move across the pools below. Look for coral ribbons on the shelves above the clearing. Rest by the fire as long as you like—the mountain is not going anywhere.',
           signature: '- Arlo',
         },
       });
@@ -1852,6 +1896,288 @@
         spawnPos: new THREE.Vector3(39.0, y + 0.08, -152.0),
         triggerRadius: 11.5,
         note: null,
+      });
+    }
+
+    _buildSlatePassage() {
+      const sections = this.world.cave;
+      const vertices = [], indices = [], colors = [];
+      const stone = new THREE.Color(0x494452), seam = new THREE.Color(0x7a716a);
+      // Vary the span, roof pitch and bedding independently along the fissure.
+      // The outside returns below the floor, enclosing the rock at both mouths.
+      const count = 14;
+      for (const [row, [cx, z, , w, roof]] of sections.entries()) {
+        const tilt = Math.sin(row * 2.4);
+        const profile = [
+          [-w, 3], [-w, roof - 4.2], [-0.68 * w, roof - 1.4 + tilt],
+          [tilt, roof], [0.64 * w, roof - 1.3 - tilt], [w, roof - 3.7], [w, 3],
+          [w + 8, 3], [w + 6, roof + 1], [w + 3, roof + 4],
+          [-2, roof + 6], [-w - 2, roof + 4], [-w - 6, roof], [-w - 8, 3],
+        ];
+        for (let i = 0; i < count; i++) {
+          const [x, y] = profile[i];
+          const rough = Math.sin(i * 7 + row * 4.3);
+          const outer = i >= 7;
+          vertices.push(cx + x + (outer ? rough * 1.5 : 0), y + (outer ? rough * 2 : 0),
+            z + (outer ? rough * 1.9 : 0));
+          const tint = stone.clone().lerp(seam, 0.45 + rough * 0.32);
+          if (!outer && row && row < sections.length - 1) tint.multiplyScalar(0.55);
+          colors.push(tint.r, tint.g, tint.b);
+          if (!row) continue;
+          const a = (row - 1) * count + i, b = (row - 1) * count + (i + 1) % count;
+          indices.push(a, b, a + count, b, b + count, a + count);
+        }
+        if (!row) continue;
+        const [px, pz, , pw] = sections[row - 1];
+        for (const side of [-1, 1]) {
+          const x0 = px + side * pw, x1 = cx + side * w;
+          const yaw = Math.atan2(x0 - x1, pz - z);
+          // Keep the inner face of each collider on the corresponding wall.
+          this.builder.registry.register({
+            id: `cave-${row}-${side}`, layer: 'structure', type: 'box',
+            cx: (x0 + x1) / 2 + side * Math.cos(yaw),
+            cz: (pz + z) / 2 - side * Math.sin(yaw), rotY: yaw,
+            halfW: 1, halfD: Math.hypot(x1 - x0, z - pz) / 2 + 0.12,
+            minY: 3, maxY: roof, solid: true,
+          });
+          // Limestone teeth descend from the shoulders, clear of the jump arcs.
+          for (let j = 0; j < 3; j++) {
+            const length = 1.7 + 1.4 * Math.abs(Math.cos(row + j * 4));
+            const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.45 + 0.18 * j, length, 5), this.matCliffRock);
+            tooth.rotation.z = Math.PI + 0.15 * tilt;
+            tooth.position.set(cx + side * (w * 0.68 + j * 0.32), roof - 0.5 - side * tilt - length / 2, z);
+            this.scene.add(tooth);
+          }
+        }
+      }
+      for (const end of [0, (sections.length - 1) * count]) {
+        for (let i = 0; i < 6; i++) {
+          const a = end + i, b = end + count - 1 - i;
+          indices.push(a, b, a + 1, b, b - 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const shell = new THREE.Mesh(geo, new THREE.MeshToonMaterial({
+        vertexColors: true, side: THREE.DoubleSide, gradientMap: this.textures?.toonRamp,
+      }));
+      shell.receiveShadow = shell.castShadow = true;
+      this.scene.add(shell);
+      this.cameraOccluders.push(shell);
+
+      // Broken strata alternate between the walls, leaving a low scramble below.
+      const ledges = [
+        [-9, -340, 10.1, 2.1], [-13, -344, 11.6, 2.4], [-17.5, -348, 13, 3.1],
+        [-18, -353, 11.5, 2.4], [-13.5, -357, 9.7, 2.2], [-9, -361, 11.6, 2.8],
+        [-11.5, -366, 10.7, 2.1], [-8, -370, 9.9, 2.3],
+      ];
+      for (const [x, z, y, radius] of ledges) {
+        this._addRiverBoulder(new THREE.Vector3(x, y, z), radius, { limestone: true });
+      }
+    }
+
+    _buildBrokenStairs() {
+      const run = 0.5, rise = 0.25, width = 3.6;
+      const pitch = Math.atan2(rise, run);
+      const upperStart = 32;
+      const timber = (w, h, d, x, y, z, mat = this.matDarkWood, parent = this.scene) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = mesh.receiveShadow = true;
+        parent.add(mesh);
+        return mesh;
+      };
+
+      // Both remnants follow the same line. Treads 14–31 fell with the stringers.
+      for (const [first, last] of [[0, 13], [upperStart, 55]]) {
+        const mid = (first + last) / 2;
+        const span = (last - first) * Math.hypot(run, rise);
+        for (let i = first; i <= last; i++) {
+          this.builder.mountSpan(() => {
+            const group = new THREE.Group();
+            const plank = timber(width, 0.16, run - 0.016, 0, -0.08, 0, this.matWood, group);
+            this.cameraOccluders.push(plank);
+            return group;
+          }, {
+            x: 6, z: -390 - i * run, topY: 9.8 + i * rise,
+            width, depth: run, deckHeight: 0.16, surface: 'wood',
+          });
+        }
+        for (const side of [-1, 1]) {
+          const x = 6 + side * 1.52;
+          const y = 9.8 + mid * rise, z = -390 - mid * run;
+          timber(0.23, 0.34, span + 0.65, x, y - 0.27, z).rotation.x = pitch;
+          // Keep a bearing post below the open end even where the railing has snapped.
+          if (side > 0) {
+            const end = first || last;
+            const pz = -390 - end * run;
+            const ground = this.world.getGrottoGroundHeight(x, pz);
+            const top = 9.55 + end * rise;
+            timber(0.23, top - ground, 0.23, x, (ground + top) / 2, pz);
+            this.builder.registry.register({ layer: 'structure', type: 'box', cx: x, cz: pz,
+              halfW: 0.115, halfD: 0.115, minY: ground, maxY: top, solid: true });
+          }
+          // Leave the last few treads open on the rock side for the transfer.
+          const a = first && side > 0 ? 43 : first;
+          const b = last - (!first && side > 0 ? 4 : 0);
+          for (const i of [a, Math.floor((a + b) / 2), b]) {
+            const pz = -390 - i * run, top = 10.85 + i * rise;
+            const base = this.world.getGrottoGroundHeight(x, pz) - 0.2;
+            timber(0.16, top - base, 0.16, x, (top + base) / 2, pz);
+          }
+          const center = (a + b) / 2;
+          timber(0.18, 0.14, (b - a) * Math.hypot(run, rise) + 0.25,
+            x, 10.85 + center * rise, -390 - center * run, this.matWood).rotation.x = pitch;
+          this.builder.registry.register({ layer: 'structure', type: 'box',
+            cx: x, cz: -390 - center * run, halfW: 0.1, halfD: (b - a) * run / 2 + 0.12,
+            minY: 9.5 + a * rise, maxY: 11 + b * rise, solid: true });
+          // Splintered stubs projecting into the missing flight.
+          if (side > 0) continue;
+          const broken = first ? a : b;
+          const direction = first ? 1 : -1;
+          timber(0.13, 0.13, 1.05, x, 10.65 + broken * rise,
+            -390 - broken * run + direction * 0.48).rotation.x = direction * 0.48;
+        }
+      }
+
+      // A cross-braced timber bent exposes the snapped end against the cliff.
+      // Keep the east edge open beyond the bent for the transfer from the ledges.
+      const noseZ = -390 - upperStart * run, noseY = 9.8 + upperStart * rise;
+      const footY = this.world.getGrottoGroundHeight(6, noseZ);
+      timber(3.5, 0.28, 0.3, 6, noseY - 0.54, noseZ);
+      timber(3.3, 0.19, 0.2, 6, footY + 0.8, noseZ);
+      const braceRise = noseY - 0.6 - (footY + 0.8);
+      for (const side of [-1, 1]) {
+        const brace = timber(0.18, Math.hypot(3.04, braceRise), 0.14,
+          6, footY + 0.8 + braceRise / 2, noseZ + side * 0.17);
+        brace.rotation.z = side * Math.atan2(3.04, braceRise);
+      }
+      this.builder.registry.register({ layer: 'structure', type: 'box',
+        cx: 6, cz: noseZ, halfW: 1.7, halfD: 0.24,
+        minY: footY, maxY: noseY - 0.35, solid: true });
+      timber(0.16, 1.15, 0.16, 7.52, noseY + 0.45, noseZ);
+      timber(0.16, 0.16, 1.6, 7.52, noseY + 1.38, noseZ - 0.68, this.matWood).rotation.x = pitch;
+      this.builder.registry.register({ layer: 'structure', type: 'box', cx: 7.52,
+        cz: noseZ - 0.68, halfW: 0.1, halfD: 0.8, minY: noseY, maxY: noseY + 1.8, solid: true });
+
+      // A fallen panel still holds several treads. The rest have pulled loose.
+      const wreck = new THREE.Group();
+      const wreckY = this.world.getGrottoGroundHeight(5.6, -400);
+      for (const side of [-1, 1]) timber(0.23, 0.3, 3.6, side * 1.52, -0.31, 0, this.matDarkWood, wreck);
+      for (const i of [-3, -2, 0, 1, 2]) {
+        timber(width, 0.16, 0.48, 0, -0.08, i * run, this.matWood, wreck).rotation.y = i * 0.012;
+      }
+      this.builder.mountSpan(() => wreck, {
+        x: 5.6, z: -400, rotY: -0.38, width, depth: 3.6,
+        topY: wreckY + 0.34, deckHeight: 0.46, surface: 'wood',
+      });
+      for (const [x, z, len, angle] of [[3, -398, 2.3, 0.7], [7, -402.6, 3.5, -0.2],
+        [4, -402.4, 2.1, -0.65], [8.2, -399, 3, 1.1], [5, -397.6, 1.8, 0.12]]) {
+        const y = this.world.getGrottoGroundHeight(x, z);
+        timber(len, 0.16, 0.46, x, y + 0.08, z, this.matWood).rotation.y = angle;
+      }
+      timber(0.17, 0.16, 4.8, 5, wreckY + 0.42, -400).rotation.y = 0.76;
+
+      // Wide, shallow treads keyed into the same rock buttress.
+      const beds = [
+        [11.8, -396.7, 14.75, 6.4], [12.8, -399, 16.5, 7.4],
+        [12, -401.3, 18.25, 7.1], [12.8, -403.6, 19.75, 7.8],
+        [11.8, -405.9, 20.95, 6.8],
+      ];
+      for (const [i, [x, z, y, w]] of beds.entries()) {
+        const depth = 2.3;
+        const ledge = this.builder.mountExtruded(height => {
+          const group = new THREE.Group();
+          const layer = (top, thickness, material) => {
+            const geo = new THREE.BoxGeometry(w, thickness, depth, 5, 1, 1);
+            const pos = geo.attributes.position;
+            for (let j = 0; j < pos.count; j++) {
+              const vx = pos.getX(j), vy = pos.getY(j), vz = pos.getZ(j);
+              // Fractured edges and a recessed underside leave a distinct lip.
+              const bevel = vy < 0 ? 0.17 : 0;
+              pos.setXYZ(j, vx + 0.16 * Math.sin(i + vz) - (vx / w) * 2 * bevel,
+                vy, vz + (vz > 0 ? 0.1 * Math.sin(vx + i) - bevel : -0.32));
+            }
+            geo.computeVertexNormals();
+            const rock = new THREE.Mesh(geo, material);
+            rock.position.y = -top - thickness / 2;
+            rock.castShadow = rock.receiveShadow = true;
+            group.add(rock);
+            this.cameraOccluders.push(rock);
+          };
+          layer(0, 0.34, this.matSlate);
+          layer(0.34, height - 0.34, this.matCliffRock);
+          return group;
+        }, { type: 'box', x, z, topY: y, halfW: w / 2, halfD: depth / 2,
+          minDepth: 2, surface: 'stone' });
+        if (i === 0 || i === 4) this._placeCairnOn(ledge, { u: 0.78, v: 0 });
+      }
+      this._placeCairnAtTerrain(12, -409, true);
+      this._placeCairnAtTerrain(15, -425, true);
+    }
+
+    _buildWoodlandOne() {
+      const V = THREE.Vector3;
+      this._placeCairnAtTerrain(46.6, -162, true);
+      this._placeCairnAtTerrain(26, -179, false);
+      this._placeCairnAtTerrain(18.3, -195, false);
+
+      // Each polyline is continuous. Only a new run can introduce a break.
+      this._addBoardwalk([[20, -190], [20, -192], [20, -194], [20, -196], [20, -198], [20, -207]],
+        [10.25, 10, 9.75, 9.5, 9.25]);
+      this._addBoardwalk([[20, -209.4], [20, -220], [26, -226]]);
+      this._addBoardwalk([[28.3, -228.3], [36, -236], [36, -241]]);
+      this._addBoardwalk([[36, -244], [36, -250], [18, -268], [13, -270]]);
+
+      // Leave before the elbow, climb behind the alders and come back
+      // above the last straight. Broad shelves give room to pause and look east.
+      const spur = [
+        [15.5, -218, 10.1, 2.1], [11, -221, 11.4, 2.5], [7, -225, 12.8, 2.8],
+        [5, -230, 14.2, 2.9], [6, -235, 15.5, 3.1], [9, -240, 16.7, 3.3],
+        [14, -244, 17.4, 4], [19, -247, 16, 3.1], [21, -252, 14.3, 2.8],
+        [21, -257, 12.6, 2.6], [18.5, -260.5, 10.9, 2.1],
+      ];
+      for (const [i, [x, z, y, r]] of spur.entries()) {
+        const rock = this._addRiverBoulder(new V(x, y, z), r, { slate: true });
+        if (i === 0 || i === 6 || i === 10) {
+          this._placeCairnOn(rock, { angle: i === 0 ? Math.PI / 2 : Math.PI, rFrac: 0.72 });
+        }
+      }
+
+      this._placeCairnAtTerrain(17, -266, true);
+      this._addBench(new V(6, 9, -278), 0.69);
+      for (const [x, z] of [[1, -276], [2, -275], [8, -279], [12, -278], [10, -266], [8, -265]]) {
+        this._placeFlowerAt(x, z, 0xffdc88, 1.35);
+      }
+      this._placeCairnAtTerrain(-4, -292, true);
+      this._placeCairnAtTerrain(12, -309, false);
+      // Second fork: three short breaks across the reed beds, or dry rock under cover.
+      this._placeCairnAtTerrain(4, -326, true);
+
+      this._buildSlatePassage();
+      this._addBoardwalk([[6, -327], [17, -338], [17, -344.5]]);
+      this._addBoardwalk([[17, -347.5], [17, -351], [20, -354]]);
+      this._addBoardwalk([[22, -356], [25, -359], [25, -365], [19, -371]]);
+      this._addBoardwalk([[17, -373], [6, -384]]);
+      this._placeCairnAtTerrain(4, -385, true);
+      this._buildBrokenStairs();
+      this._addTrailMapBoard({
+        id: 'trail-map-slate', pos: new V(24, 27, -433), rotY: -0.85,
+        locationTag: 'SLATE CAMP — ABOVE ALDER FEN', elevTag: 'SLATE RIDGE',
+      });
+      this._addCampsiteFurnishings({
+        id: 2, name: 'Slate Camp', elevationLabel: 'Above Alder Fen',
+        pos: new V(19, 27, -433), spawnPos: new V(22, 27.08, -430), triggerRadius: 7,
+        tentOffset: new V(-4, 0, -3), tentRot: 0.75, tentMat: this.matTentTeal,
+        fireOffset: new V(0, 0, -1), noteOffset: new V(3, 0, -3),
+        note: {
+          title: 'Above the Alders',
+          body: 'I came up here with wet socks and a pocket full of alder cones. I hung the socks by the fire. The cones opened in the warmth.\n\nThere are tiny winged seeds all through my bedroll now.',
+          signature: '- Arlo',
+        },
       });
     }
 
