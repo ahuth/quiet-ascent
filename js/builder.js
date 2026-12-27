@@ -168,7 +168,7 @@
         rotY: entry.rotY || 0,
         minY: entry.minY,
         maxY: entry.maxY,
-        solid: Boolean(entry.solid),
+        solid: entry.solid !== false,
       };
       this.entries.push(fp);
 
@@ -755,7 +755,7 @@
         rotY,
         minY: elev.minY - 1.0,
         maxY: seatY + (spec.height || 3.0),
-        solid: Boolean(spec.solid),
+        solid: spec.solid !== false,
       };
 
       const conflictLayers = spec.conflictLayers !== undefined ? spec.conflictLayers : DEFAULT_CONFLICTS[layer] || [];
@@ -816,6 +816,7 @@
           pos: new THREE.Vector3(x, seatY, z),
           platform: elev.platform,
           grounded: true,
+          solid: spec.solid !== false,
         });
       }
 
@@ -974,6 +975,12 @@
       this.scene.add(object3D);
       if (spec.freeze !== false) this.staticRoots.push(object3D);
 
+      const isSolid = spec.solid !== false;
+      if (isSolid && !spec.footprint) {
+        throw new Error(
+          `WorldBuilder.mountOnPlatform("${spec.id || spec.layer || 'prop'}"): solid objects require a footprint (or pass solid: false explicitly)`
+        );
+      }
       if (spec.footprint) {
         this.registry.register({
           id: spec.id || `attached-${this.registry.entries.length}`,
@@ -987,7 +994,7 @@
           rotY,
           minY: pos.y,
           maxY: pos.y + (spec.height || 2.0),
-          solid: Boolean(spec.solid),
+          solid: isSolid,
         });
       }
 
@@ -997,6 +1004,7 @@
           pos: pos.clone(),
           platform,
           grounded: true,
+          solid: isSolid,
         });
       }
 

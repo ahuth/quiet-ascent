@@ -976,6 +976,17 @@
         const baseY = minFootprintY(spot.x, spot.z, 0.8 * sc, spot.y);
         this.placedFoliage.push({ type: 'pineTree', x: spot.x, y: spot.y, z: spot.z, scale: sc });
         this._queuePineInstance(spot.x, baseY - 0.8, spot.z, sc, this.rand() * Math.PI * 2);
+        this.builder.registry.register({
+          id: `pine-${this.placedFoliage.length}`,
+          layer: 'foliage',
+          type: 'circle',
+          cx: spot.x,
+          cz: spot.z,
+          radius: 0.35 * sc,
+          minY: baseY - 1.0,
+          maxY: baseY + 5.5 * sc,
+          solid: true,
+        });
       }
 
       // Bushes & mossy boulders tucked right along the flatter trail edges & clearings
@@ -1002,6 +1013,17 @@
         mInst.compose(pInst, qInst, sInst);
         this._bushMatrices.push(mInst.clone());
         this.placedFoliage.push({ type: 'bush', x: spot.x, y: spot.y, z: spot.z, scale: r });
+        this.builder.registry.register({
+          id: `bush-${this.placedFoliage.length}`,
+          layer: 'foliage',
+          type: 'circle',
+          cx: spot.x,
+          cz: spot.z,
+          radius: r * 1.0,
+          minY: baseY - 0.6,
+          maxY: baseY + r * 1.0,
+          solid: true,
+        });
       }
 
       const boulderSpots = P.scatterInHabitat(this, 'boulder', sampleTrees, 44, this.rand, {

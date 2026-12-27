@@ -1112,6 +1112,20 @@
       this.scene.add(postA, postB);
       this._staticRoots.push(postA, postB);
 
+      for (const p of [pA, pB]) {
+        this.builder.registry.register({
+          id: `pennant-post-${this.builder.registry.entries.length}`,
+          layer: 'prop',
+          type: 'circle',
+          cx: p.x,
+          cz: p.z,
+          radius: 0.14,
+          minY: p.y,
+          maxY: p.y + postHeight,
+          solid: true,
+        });
+      }
+
       const count = 7;
       for (let i = 0; i < count; i++) {
         const t = (i + 1) / (count + 1);
@@ -1610,6 +1624,7 @@
         maxSlope: 0.55,
         minAboveWater: 0.1,
         layer: 'foliage',
+        solid: false,
         freeze: false,
         register: false,
         conflictLayers: ['structure', 'platform'],

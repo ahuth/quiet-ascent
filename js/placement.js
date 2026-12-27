@@ -135,15 +135,16 @@
     };
   }
 
-  // Typed asset habitat & grounding rules enforced at build/load time.
+  // Typed asset habitat, grounding & collision rules enforced at build/load time.
+  // Placed world objects are solid by default; only explicitly soft clutter (e.g. reeds) opts out.
   const ASSET_RULES = {
-    broadleafTree: { grounded: true, minAboveWater: 0.2, maxSlope: 0.48, minSpacing: 3.0 },
-    pineTree: { grounded: true, minAboveWater: 1.0, maxSlope: 0.72, minSpacing: 4.5 },
-    bush: { grounded: true, minAboveWater: 0.1, maxSlope: 0.5, minSpacing: 1.1 },
-    boulder: { grounded: true, minAboveWater: -1.6, maxSlope: 0.42, minSpacing: 1.3 },
-    reed: { grounded: true, minAboveWater: -0.65, maxAboveWater: 0.9, maxSlope: 0.75 },
-    signpost: { grounded: true, minAboveWater: 0.05 },
-    cairn: { grounded: true, minAboveWater: 0.05 },
+    broadleafTree: { grounded: true, solid: true, minAboveWater: 0.2, maxSlope: 0.48, minSpacing: 3.0 },
+    pineTree: { grounded: true, solid: true, minAboveWater: 1.0, maxSlope: 0.72, minSpacing: 4.5 },
+    bush: { grounded: true, solid: true, minAboveWater: 0.1, maxSlope: 0.5, minSpacing: 1.1 },
+    boulder: { grounded: true, solid: true, minAboveWater: -1.6, maxSlope: 0.42, minSpacing: 1.3 },
+    reed: { grounded: true, solid: false, minAboveWater: -0.65, maxAboveWater: 0.9, maxSlope: 0.75 },
+    signpost: { grounded: true, solid: true, minAboveWater: 0.05 },
+    cairn: { grounded: true, solid: true, minAboveWater: 0.05 },
   };
 
   function estimateTerrainSlope(world, x, z, step = 1.2) {
@@ -328,7 +329,28 @@
     return Math.max(minDepth, topY - targetBottom);
   }
 
-  // Validates grounded props, habitat foliage, platform support chains, and campsite spawns.
+  function hasWallColliderAt(allWalls, x, z, tol = 0.05) {
+    for (let i = 0; i < allWalls.length; i++) {
+      const c = allWalls[i];
+      if (c.type === 'cylinder') {
+        const dx = x - c.cx;
+        const dz = z - c.cz;
+        const r = c.radius + tol;
+        if (dx * dx + dz * dz <= r * r) return true;
+      } else if (c.type === 'box') {
+        const dx = x - c.cx;
+        const dz = z - c.cz;
+        const cos = Math.cos(c.rotY || 0);
+        const sin = Math.sin(c.rotY || 0);
+        const lx = dx * cos - dz * sin;
+        const lz = dx * sin + dz * cos;
+        if (Math.abs(lx) <= c.halfW + tol && Math.abs(lz) <= c.halfD + tol) return true;
+      }
+    }
+    return false;
+  }
+
+  // Validates grounded props, habitat foliage, solid colliders, platform support chains, and campsite spawns.
   function validateLevel(world, level) {
     const errors = [];
     const platforms = (level && level.platforms) || [];
@@ -365,14 +387,22 @@
           errors.push(`Prop[${i}] (${prop.type}) at (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}) is below minAboveWater`);
         }
       }
+      const expectsSolid = prop.solid !== false && (!rule || rule.solid !== false);
+      if (expectsSolid && !hasWallColliderAt(allWalls, x, z)) {
+        errors.push(`Prop[${i}] (${prop.type}) at (${x.toFixed(2)}, ${z.toFixed(2)}) is missing a solid collider`);
+      }
     }
 
-    // 2. Habitat foliage (trees, bushes, boulders, reeds)
+    // 2. Habitat foliage (trees, bushes, boulders, reeds) + solid collider coverage
     for (let i = 0; i < foliage.length; i++) {
       const item = foliage[i];
       const res = checkHabitat(world, item.type, item.x, item.z);
       if (!res.ok) {
         errors.push(`Foliage[${i}] (${item.type}) at (${item.x.toFixed(2)}, ${item.z.toFixed(2)}) violates habitat: ${res.reason}`);
+      }
+      const rule = ASSET_RULES[item.type];
+      if ((!rule || rule.solid !== false) && !hasWallColliderAt(allWalls, item.x, item.z)) {
+        errors.push(`Foliage[${i}] (${item.type}) at (${item.x.toFixed(2)}, ${item.z.toFixed(2)}) is missing a solid collider`);
       }
     }
 
