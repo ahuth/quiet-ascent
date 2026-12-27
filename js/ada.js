@@ -551,7 +551,7 @@
     }
 
     updateAnimation(dt, state) {
-      const { horizSpeed, vy, grounded, crouching, sliding, longJumping, clambering, swimming, diving } = state;
+      const { horizSpeed, vy, grounded, crouching, sliding, longJumping, clambering, swimming, diving, sitBlend = 0 } = state;
 
       this.squash += (1 - this.squash) * Math.min(1, dt * 14);
       const invSqrt = 1 / Math.sqrt(Math.max(0.55, this.squash));
@@ -577,7 +577,33 @@
       let targetHeadRx = 0;
       let targetTorsoZ = 0;
 
-      if (sliding && grounded) {
+      if (sitBlend > 0.001) {
+        // Seated resting pose on a scenic overlook bench (smoothly blended via sitBlend 0..1)
+        const s = THREE.MathUtils.clamp(sitBlend, 0, 1);
+        this.animTime += dt * 1.8;
+        const breathe = Math.sin(this.animTime) * 0.012;
+        const footSway = Math.sin(this.animTime * 0.75) * 0.05;
+        targetHipY = lerp(0.37, 0.53, s);
+        targetHipX = lerp(0.105, 0.115, s);
+        targetHipZ = lerp(0, 0.04, s);
+        targetTorsoZ = lerp(0, -0.02, s);
+        targetHeadRx = lerp(0, -0.1, s);
+
+        const smooth = Math.min(1, dt * 10);
+        this.leftLeg.rotation.x += (-1.48 * s - this.leftLeg.rotation.x) * smooth;
+        this.rightLeg.rotation.x += (-1.48 * s - this.rightLeg.rotation.x) * smooth;
+        this.leftKnee.rotation.x += ((1.46 + footSway) * s - this.leftKnee.rotation.x) * smooth;
+        this.rightKnee.rotation.x += ((1.46 - footSway) * s - this.rightKnee.rotation.x) * smooth;
+        this.leftFoot.rotation.x += (0.1 * s - this.leftFoot.rotation.x) * smooth;
+        this.rightFoot.rotation.x += (0.1 * s - this.rightFoot.rotation.x) * smooth;
+        this.leftArm.rotation.x += (-0.24 * s - this.leftArm.rotation.x) * smooth;
+        this.rightArm.rotation.x += (-0.22 * s - this.rightArm.rotation.x) * smooth;
+        this.leftArm.rotation.z += (0.16 * s - this.leftArm.rotation.z) * smooth;
+        this.rightArm.rotation.z += (-0.16 * s - this.rightArm.rotation.z) * smooth;
+        this.torso.position.y = lerp(0.57, 0.72, s) + breathe;
+        this.torso.rotation.x += (-0.05 * s - this.torso.rotation.x) * smooth;
+        this.scarfTail.rotation.x = 0.28 + Math.sin(this.animTime * 1.4) * 0.1;
+      } else if (sliding && grounded) {
         // Athletic low forward slide! Lead foot out, trailing knee tucked, arms wide for balance
         this.animTime += dt * 7;
         targetHipY = 0.20;
@@ -770,7 +796,9 @@
       // Natural walking-stick angle across states (planted in idle/run, tucked sleekly during slides/swims/jumps!)
       if (this.walkingStick) {
         let targetStickRx = 0.24;
-        if (swimming || diving || sliding || longJumping || clambering) {
+        if (sitBlend > 0.001) {
+          targetStickRx = lerp(0.16, 0.36, sitBlend);
+        } else if (swimming || diving || sliding || longJumping || clambering) {
           targetStickRx = 0.95; // Tucked cleanly back along her forearm
         } else if (!grounded) {
           targetStickRx = 0.55;

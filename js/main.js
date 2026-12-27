@@ -69,6 +69,9 @@
       this.lastFrameTime = performance.now();
       this.respawning = false;
       this.respawnTimer = 0;
+      this.benchState = null;
+      this.benchCamBlend = 0;
+      this.benchCamPitchOff = 0;
 
       // Contextual control hint progression
       this.hasInteractPrompt = false;
@@ -1140,6 +1143,9 @@
 
       this.respawning = false;
       this.respawnTimer = 0;
+      this.benchState = null;
+      this.benchCamBlend = 0;
+      this.benchCamPitchOff = 0;
       this.hasInteractPrompt = false;
 
       this.playerPos.copy(camp.spawnPos);
@@ -1233,11 +1239,99 @@
           if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
+          } else if (nearest.type === 'bench' && this.grounded && !this.inWater && !this.clamberState) {
+            this._startBenchSit(nearest);
           }
         }
       } else {
         this.hasInteractPrompt = false;
         this.ui.hidePrompt();
+      }
+    }
+
+    _startBenchSit(bench) {
+      const baseCamYaw = Math.atan2(
+        bench.seatPos.x - bench.lookTarget.x,
+        bench.seatPos.z - bench.lookTarget.z
+      );
+      this.benchState = {
+        bench,
+        phase: 'sitting',
+        t: 0,
+        fromPos: this.playerPos.clone(),
+        fromYaw: this.playerYaw,
+        standFromPos: this.playerPos.clone(),
+        standFromSit: 0,
+        sitBlend: 0,
+        yawOffset: 0,
+        pitchOffset: 0,
+        baseCamYaw,
+        baseCamPitch: -0.44,
+      };
+      this.playerVel.set(0, 0, 0);
+      this.isCrouching = false;
+      this.isSliding = false;
+      this.isLongJumping = false;
+      this.hasInteractPrompt = false;
+      this.ui.hidePrompt();
+    }
+
+    _updateBench(dt) {
+      const bs = this.benchState;
+      if (!bs) return;
+
+      const wantsStand =
+        Math.hypot(this.input.moveX, this.input.moveZ) > 0.12 ||
+        this.input.jumpPressed ||
+        this.input.crouchPressed ||
+        this.input.interactPressed ||
+        this.input.cancelPressed;
+
+      if (bs.phase === 'sitting') {
+        bs.t = Math.min(1, bs.t + dt / 0.75);
+        const s = bs.t * bs.t * bs.t * (bs.t * (bs.t * 6 - 15) + 10);
+        this.playerPos.lerpVectors(bs.fromPos, bs.bench.seatPos, s);
+        this.playerPos.y += Math.sin(s * Math.PI) * 0.08;
+        const yawDiff = Math.atan2(
+          Math.sin(bs.bench.seatYaw - bs.fromYaw),
+          Math.cos(bs.bench.seatYaw - bs.fromYaw)
+        );
+        this.playerYaw = bs.fromYaw + yawDiff * s;
+        bs.sitBlend = s;
+        if (bs.t >= 1) {
+          this.playerPos.copy(bs.bench.seatPos);
+          this.playerYaw = bs.bench.seatYaw;
+          bs.sitBlend = 1;
+          bs.phase = 'seated';
+          bs.t = 0;
+        } else if (wantsStand && bs.t > 0.25) {
+          bs.phase = 'standing';
+          bs.t = 0;
+          bs.standFromPos.copy(this.playerPos);
+          bs.standFromSit = bs.sitBlend;
+        }
+      } else if (bs.phase === 'seated') {
+        this.playerPos.copy(bs.bench.seatPos);
+        this.playerYaw = bs.bench.seatYaw;
+        bs.sitBlend = 1;
+        if (wantsStand) {
+          bs.phase = 'standing';
+          bs.t = 0;
+          bs.standFromPos.copy(this.playerPos);
+          bs.standFromSit = bs.sitBlend;
+        }
+      } else if (bs.phase === 'standing') {
+        bs.t = Math.min(1, bs.t + dt / 0.5);
+        const s = bs.t * bs.t * bs.t * (bs.t * (bs.t * 6 - 15) + 10);
+        this.playerPos.lerpVectors(bs.standFromPos, bs.fromPos, s);
+        this.playerPos.y += Math.sin(s * Math.PI) * 0.05;
+        bs.sitBlend = bs.standFromSit * (1 - s);
+        if (bs.t >= 1) {
+          this.playerPos.copy(bs.fromPos);
+          this.playerVel.set(0, 0, 0);
+          this.grounded = true;
+          this.benchState = null;
+        }
       }
     }
 
@@ -1379,6 +1473,13 @@
     _updatePlayer(dt) {
       if (this.respawning) return;
       if (this.waterExitLockTimer > 0) this.waterExitLockTimer -= dt;
+
+      // Active scenic bench sit / stand transition
+      if (this.benchState) {
+        this._updateBench(dt);
+        this._syncAdaVisuals(dt);
+        return;
+      }
 
       // Active Ledge Clamber takes brief smooth control (0.22s)
       if (this.clamberState) {
@@ -1791,6 +1892,7 @@
         clambering: !!this.clamberState,
         swimming: this.inWater,
         diving: this.isDiving,
+        sitBlend: this.benchState ? this.benchState.sitBlend : 0,
       });
 
       this.ada.updateTrail(dt, this.isLongJumping && !this.grounded, this.playerPos);
@@ -1926,24 +2028,59 @@
       }
     }
 
+    _softLookOffset(offset, input, limit) {
+      const fraction = offset / limit;
+      const gain = offset * input > 0 ? 1 - fraction * fraction : 1;
+      return THREE.MathUtils.clamp(offset + input * gain, -limit, limit);
+    }
+
     _updateCamera(dt) {
-      this.camYaw -= this.input.lookX;
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
+      const bs = this.benchState;
+      const benchActive = !!bs && bs.phase !== 'standing';
+      this.benchCamBlend += (Number(benchActive) - this.benchCamBlend) * (1 - Math.exp(-(benchActive ? 2.0 : 2.8) * dt));
+      const benchEase = this.benchCamBlend * this.benchCamBlend * (3 - 2 * this.benchCamBlend);
+
+      if (benchActive) {
+        const yawOffset = this._softLookOffset(bs.yawOffset, -this.input.lookX, 0.42);
+        const pitchOffset = this._softLookOffset(bs.pitchOffset, this.input.lookY, 0.34);
+        this.camYaw += yawOffset - bs.yawOffset;
+        this.camPitch += pitchOffset - bs.pitchOffset;
+        bs.yawOffset = yawOffset;
+        bs.pitchOffset = pitchOffset;
+        this.benchCamPitchOff = pitchOffset;
+
+        const targetYaw = bs.baseCamYaw + bs.yawOffset;
+        const deltaYaw = targetYaw - this.camYaw;
+        const turnYaw = Math.atan2(Math.sin(deltaYaw), Math.cos(deltaYaw));
+        const tiltPitch = (bs.baseCamPitch + bs.pitchOffset) - this.camPitch;
+        const turnRate = 0.5 + 2.2 * benchEase;
+        const blend = 1 - Math.exp(-turnRate * dt);
+        this.camYaw += turnYaw * blend;
+        this.camPitch += tiltPitch * blend;
+      } else {
+        this.camYaw -= this.input.lookX;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
+        this.benchCamPitchOff *= Math.exp(-3.0 * dt);
+      }
 
       const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48) * this.world.ridgeExposure(this.playerPos);
-      const targetFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
+      const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
+      const benchFov = bs ? bs.bench.camFov : 65;
+      const targetFov = THREE.MathUtils.lerp(baseFov, benchFov, benchEase);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
-        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 2.6);
+        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * (benchActive ? 2.2 : 2.6));
         this.camera.fov = this.currentFov;
         this.camera.updateProjectionMatrix();
       }
 
-      this._baseTarget.set(this.playerPos.x, this.playerPos.y + (this.isCrouching || this.isSliding ? 0.85 : 1.18), this.playerPos.z);
-      this.camLookTarget.lerp(this._baseTarget, Math.min(1, dt * 15));
+      const targetHeight = this.isCrouching || this.isSliding ? 0.85 : THREE.MathUtils.lerp(1.18, 1.32, benchEase);
+      this._baseTarget.set(this.playerPos.x, this.playerPos.y + targetHeight, this.playerPos.z);
+      this.camLookTarget.lerp(this._baseTarget, Math.min(1, dt * (benchActive ? 7.5 : 15)));
 
       const skyTilt = Math.max(0, -this.camPitch - 0.06);
       const skyFrac = THREE.MathUtils.clamp(skyTilt / 0.92, 0, 1);
-      const boomPitch = Math.max(-0.06, this.camPitch);
+      const benchBoomPitch = THREE.MathUtils.clamp(0.08 + this.benchCamPitchOff * 0.45, -0.04, 0.24);
+      const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), benchBoomPitch, benchEase);
 
       this._boomDir
         .set(
@@ -1955,6 +2092,8 @@
 
       const openDist = THREE.MathUtils.lerp(this.camDist, 8.0, overlookOpen);
       let desiredDist = THREE.MathUtils.lerp(openDist, 3.8, skyFrac * 0.85);
+      const benchDist = bs ? bs.bench.camDist : 9.2;
+      desiredDist = THREE.MathUtils.lerp(desiredDist, benchDist, benchEase);
 
       // Fast bounding-sphere pre-filter: only raycast the ~3-6 occluders near Ada instead of all 130+ world meshes!
       this._nearbyOccluders.length = 0;
@@ -2002,9 +2141,11 @@
       const zoomSpeed =
         occluded && desiredDist < this.currentCamDist
           ? 18
-          : desiredDist < this.currentCamDist
-            ? 10
-            : 6.5;
+          : this.benchCamBlend > 0.01
+            ? 4.2
+            : desiredDist < this.currentCamDist
+              ? 10
+              : 6.5;
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
 
       this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, this.currentCamDist);

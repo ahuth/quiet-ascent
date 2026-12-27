@@ -1730,6 +1730,18 @@
       });
 
       this._addBench(new THREE.Vector3(55.0, y + 0.1, -152.0), 0);
+      this.interactables.push({
+        id: 'woodland-overlook-bench',
+        type: 'bench',
+        position: new THREE.Vector3(55.0, y + 0.1, -152.0),
+        seatPos: new THREE.Vector3(55.12, y + 0.1, -152.0),
+        seatYaw: Math.PI / 2,
+        lookTarget: new THREE.Vector3(248, 86, -200),
+        camDist: 9.2,
+        camFov: 65,
+        radius: 2.4,
+        promptText: 'Sit on Bench',
+      });
 
       const blossomTree = this.world.createBroadleafTree(0.95, true);
       this.builder.mountGround(blossomTree, {
