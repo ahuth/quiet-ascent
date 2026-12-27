@@ -451,6 +451,45 @@
       }
     }
 
+    // 5. Watertight terrain perimeter skirts: all 4 rims present and every triangle faces outward
+    if (world && Array.isArray(world.terrainSkirts)) {
+      const requiredSides = ['east', 'west', 'north', 'south'];
+      const presentSides = new Set(world.terrainSkirts.map((s) => s.side));
+      for (const side of requiredSides) {
+        if (!presentSides.has(side)) {
+          errors.push(`Terrain perimeter is missing "${side}" cliff skirt`);
+        }
+      }
+      for (const skirt of world.terrainSkirts) {
+        const geo = skirt.mesh && skirt.mesh.geometry;
+        const pos = geo && geo.attributes && geo.attributes.position;
+        const idx = geo && geo.index;
+        if (!pos || !idx || idx.count < 3) {
+          errors.push(`Terrain "${skirt.side}" cliff skirt has no indexed triangles`);
+          continue;
+        }
+        let invertedCount = 0;
+        const ox = skirt.outward.x;
+        const oz = skirt.outward.z;
+        for (let t = 0; t + 2 < idx.count; t += 3) {
+          const a = idx.getX(t);
+          const b = idx.getX(t + 1);
+          const c = idx.getX(t + 2);
+          const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+          const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
+          const cx = pos.getX(c), cy = pos.getY(c), cz = pos.getZ(c);
+          const abx = bx - ax, aby = by - ay, abz = bz - az;
+          const acx = cx - ax, acy = cy - ay, acz = cz - az;
+          const nx = aby * acz - abz * acy;
+          const nz = abx * acy - aby * acx;
+          if (nx * ox + nz * oz <= 0) invertedCount++;
+        }
+        if (invertedCount > 0) {
+          errors.push(`Terrain "${skirt.side}" cliff skirt has ${invertedCount} inward-facing (backface-culled) triangle(s)`);
+        }
+      }
+    }
+
     return errors;
   }
 

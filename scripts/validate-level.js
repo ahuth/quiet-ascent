@@ -100,14 +100,68 @@
   class BufferGeometry {
     constructor() {
       this.attributes = { position: new BufferAttribute(new Float32Array(18), 3) };
+      this.index = null;
     }
-    rotateX() { return this; }
-    rotateY() { return this; }
-    translate() { return this; }
+    rotateX(angle) {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const p = this.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i), z = p.getZ(i);
+        p.setY(i, y * c - z * s);
+        p.setZ(i, y * s + z * c);
+      }
+      return this;
+    }
+    rotateY(angle) {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const p = this.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i);
+        p.setX(i, x * c + z * s);
+        p.setZ(i, -x * s + z * c);
+      }
+      return this;
+    }
+    translate(tx, ty, tz) {
+      const p = this.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        p.setX(i, p.getX(i) + tx);
+        p.setY(i, p.getY(i) + ty);
+        p.setZ(i, p.getZ(i) + tz);
+      }
+      return this;
+    }
     setAttribute(k, v) { this.attributes[k] = v; }
-    setIndex() {}
+    setIndex(indices) {
+      this.index = Array.isArray(indices) ? new BufferAttribute(indices, 1) : indices;
+    }
     computeVertexNormals() {}
     toNonIndexed() { return this; }
+  }
+
+  class PlaneGeometry extends BufferGeometry {
+    constructor(width = 1, height = 1, widthSegments = 1, heightSegments = 1) {
+      super();
+      const gridX = Math.floor(widthSegments);
+      const gridY = Math.floor(heightSegments);
+      const gridX1 = gridX + 1;
+      const gridY1 = gridY + 1;
+      const segW = width / gridX;
+      const segH = height / gridY;
+      const halfW = width / 2;
+      const halfH = height / 2;
+      const verts = new Float32Array(gridX1 * gridY1 * 3);
+      let offset = 0;
+      for (let iy = 0; iy < gridY1; iy++) {
+        const y = iy * segH - halfH;
+        for (let ix = 0; ix < gridX1; ix++) {
+          verts[offset++] = ix * segW - halfW;
+          verts[offset++] = -y;
+          verts[offset++] = 0;
+        }
+      }
+      this.attributes.position = new BufferAttribute(verts, 3);
+    }
   }
 
   class Shape {
@@ -172,7 +226,7 @@
     Frustum,
     Float32BufferAttribute: BufferAttribute,
     BufferGeometry,
-    PlaneGeometry: BufferGeometry,
+    PlaneGeometry,
     SphereGeometry: BufferGeometry,
     BoxGeometry: BufferGeometry,
     CylinderGeometry: BufferGeometry,

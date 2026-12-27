@@ -534,9 +534,9 @@
       this.scene.add(floor);
       this.meadow = floor;
 
-      // Auto-Extruded Sheer Cliff Skirt along the Eastern boundary (x = b.maxX)
-      // Directly connects to the terrain's exact rim vertices — mathematically zero gaps or floating edges!
-      this._buildAutoVistaCliffSkirt(pos, wSegs, dSegs);
+      // Auto-Extruded Watertight Perimeter Cliff Skirts along all 4 terrain rims.
+      // Shares exact rim coordinates with the terrain mesh and orients every triangle outward by construction.
+      this._buildTerrainPerimeterSkirts(pos, wSegs, dSegs);
 
       // Crisp procedural vector water shader for the shallow Rocky Creek (z in [-29, 21])
       this.waterShaderMat = new THREE.ShaderMaterial({
@@ -651,57 +651,105 @@
       }
     }
 
-    // Auto-Extruded Sheer Cliff Skirt along the terrain's open Eastern rim (x = maxX).
-    // Shares exact rim coordinates with the terrain mesh so seam gaps are mathematically impossible.
-    _buildAutoVistaCliffSkirt(terrainPos, wSegs, dSegs) {
+    // Auto-Extruded Watertight Perimeter Cliff Skirts along all 4 terrain rims.
+    // Shares exact rim vertices with the terrain mesh and orients every triangle outward by construction
+    // so inverted/backface-culled cliff walls and open paper-thin terrain edges are impossible.
+    _buildTerrainPerimeterSkirts(terrainPos, wSegs, dSegs) {
       const colsPerRow = wSegs + 1;
-      const positions = [];
-      const colors = [];
-      const indices = [];
       const cTop = new THREE.Color(0x63768a);
       const cMid = new THREE.Color(0x4b5c6f);
       const cBot = new THREE.Color(0x344354);
       const bottomY = -46;
 
-      for (let r = 0; r <= dSegs; r++) {
-        const idx = r * colsPerRow + wSegs;
-        const x = terrainPos.getX(idx);
-        const y = terrainPos.getY(idx);
-        const z = terrainPos.getZ(idx);
-        const cragMid = Math.sin(z * 0.22) * 0.9 + Math.cos(z * 0.45) * 0.45;
-        const midY = y * 0.4 + bottomY * 0.6;
-
-        // 3 vertices per column: exact top rim, mid crag, deep valley base
-        positions.push(x, y + 0.05, z);
-        colors.push(cTop.r, cTop.g, cTop.b);
-
-        positions.push(x + 1.8 + cragMid, midY, z);
-        colors.push(cMid.r, cMid.g, cMid.b);
-
-        positions.push(x + 4.8 + cragMid * 1.4, bottomY, z);
-        colors.push(cBot.r, cBot.g, cBot.b);
-
-        if (r > 0) {
-          const prev = (r - 1) * 3;
-          const cur = r * 3;
-          // Top band (facing +X)
-          indices.push(prev, cur + 1, cur, prev, prev + 1, cur + 1);
-          // Bottom band (facing +X)
-          indices.push(prev + 1, cur + 2, cur + 1, prev + 1, prev + 2, cur + 2);
+      // Guarantee outward-facing winding by checking geometric normal against (outX, 0, outZ).
+      const pushOrientedTri = (indices, positions, a, b, c, outX, outZ) => {
+        const ax = positions[a * 3], ay = positions[a * 3 + 1], az = positions[a * 3 + 2];
+        const bx = positions[b * 3], by = positions[b * 3 + 1], bz = positions[b * 3 + 2];
+        const cx = positions[c * 3], cy = positions[c * 3 + 1], cz = positions[c * 3 + 2];
+        const abx = bx - ax, aby = by - ay, abz = bz - az;
+        const acx = cx - ax, acy = cy - ay, acz = cz - az;
+        const nx = aby * acz - abz * acy;
+        const nz = abx * acy - aby * acx;
+        if (nx * outX + nz * outZ >= 0) {
+          indices.push(a, b, c);
+        } else {
+          indices.push(a, c, b);
         }
+      };
+
+      const buildRim = (side, rimIndices, outX, outZ, startCorner, endCorner) => {
+        const positions = [];
+        const colors = [];
+        const indices = [];
+        const last = rimIndices.length - 1;
+
+        for (let i = 0; i <= last; i++) {
+          const idx = rimIndices[i];
+          const x = terrainPos.getX(idx);
+          const y = terrainPos.getY(idx);
+          const z = terrainPos.getZ(idx);
+          const isCorner = i === 0 || i === last;
+          const dirX = i === 0 ? startCorner[0] : i === last ? endCorner[0] : outX;
+          const dirZ = i === 0 ? startCorner[1] : i === last ? endCorner[1] : outZ;
+          const along = outX !== 0 ? z : x;
+          const cragMid = isCorner ? 0 : Math.sin(along * 0.22) * 0.9 + Math.cos(along * 0.45) * 0.45;
+          const midY = y * 0.4 + bottomY * 0.6;
+
+          // 3 vertices per rim sample: exact top rim, mid crag, deep valley base
+          positions.push(x, y + 0.02, z);
+          colors.push(cTop.r, cTop.g, cTop.b);
+
+          positions.push(x + dirX * (1.8 + cragMid), midY, z + dirZ * (1.8 + cragMid));
+          colors.push(cMid.r, cMid.g, cMid.b);
+
+          positions.push(x + dirX * (4.8 + cragMid * 1.4), bottomY, z + dirZ * (4.8 + cragMid * 1.4));
+          colors.push(cBot.r, cBot.g, cBot.b);
+
+          if (i > 0) {
+            const prev = (i - 1) * 3;
+            const cur = i * 3;
+            pushOrientedTri(indices, positions, prev, cur, cur + 1, outX, outZ);
+            pushOrientedTri(indices, positions, prev, cur + 1, prev + 1, outX, outZ);
+            pushOrientedTri(indices, positions, prev + 1, cur + 1, cur + 2, outX, outZ);
+            pushOrientedTri(indices, positions, prev + 1, cur + 2, prev + 2, outX, outZ);
+          }
+        }
+
+        const skirtGeo = new THREE.BufferGeometry();
+        skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        skirtGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        skirtGeo.setIndex(indices);
+        skirtGeo.computeVertexNormals();
+
+        const skirt = new THREE.Mesh(skirtGeo, this.matCliffRock);
+        skirt.receiveShadow = true;
+        skirt.matrixAutoUpdate = false;
+        skirt.updateMatrix();
+        this.scene.add(skirt);
+        this.cameraOccluders.push(skirt);
+
+        return { side, outward: { x: outX, z: outZ }, mesh: skirt };
+      };
+
+      const eastRim = [];
+      const westRim = [];
+      for (let r = 0; r <= dSegs; r++) {
+        eastRim.push(r * colsPerRow + wSegs);
+        westRim.push(r * colsPerRow);
+      }
+      const northRim = [];
+      const southRim = [];
+      for (let c = 0; c <= wSegs; c++) {
+        northRim.push(c);
+        southRim.push(dSegs * colsPerRow + c);
       }
 
-      const skirtGeo = new THREE.BufferGeometry();
-      skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      skirtGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      skirtGeo.setIndex(indices);
-      skirtGeo.computeVertexNormals();
-
-      const skirt = new THREE.Mesh(skirtGeo, this.matCliffRock);
-      skirt.receiveShadow = true;
-      skirt.matrixAutoUpdate = false;
-      skirt.updateMatrix();
-      this.scene.add(skirt);
+      this.terrainSkirts = [
+        buildRim('east', eastRim, 1, 0, [1, -1], [1, 1]),
+        buildRim('west', westRim, -1, 0, [-1, -1], [-1, 1]),
+        buildRim('north', northRim, 0, -1, [-1, -1], [1, -1]),
+        buildRim('south', southRim, 0, 1, [-1, 1], [1, 1]),
+      ];
     }
 
     _queuePineInstance(x, y, z, scale = 1, rotY = 0) {
