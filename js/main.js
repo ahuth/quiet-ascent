@@ -55,7 +55,6 @@
       this.loadingStatus = document.getElementById('loading-status');
       this.btnContinue = document.getElementById('btn-continue');
       this.btnNewClimb = document.getElementById('btn-new-climb');
-      this.continueCampLabel = document.getElementById('continue-camp-label');
       this.continuePopover = document.getElementById('continue-popover');
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
@@ -347,9 +346,6 @@
       const hasSave = !!this._savedProgress;
       if (this.btnContinue) {
         this.btnContinue.disabled = !hasSave;
-      }
-      if (this.continueCampLabel) {
-        this.continueCampLabel.textContent = hasSave ? this._savedProgress.campName : '';
       }
 
       const defaultBtn = hasSave && this.btnContinue ? this.btnContinue : this.btnNewClimb;
@@ -699,16 +695,10 @@
             this._closeContinuePopover(false);
             if (this.btnContinue && !this._pendingStartChoice) {
               this.btnContinue.disabled = true;
-              if (this.continueCampLabel) this.continueCampLabel.textContent = '';
               if (this.btnNewClimb) this.btnNewClimb.focus();
             }
-          } else {
-            if (this.continueCampLabel && !this.continueCampLabel.textContent) {
-              this.continueCampLabel.textContent = resolved.camp.name;
-            }
-            if (this._continuePopoverOpen) {
-              this._renderContinuePopover();
-            }
+          } else if (this._continuePopoverOpen) {
+            this._renderContinuePopover();
           }
         }
 

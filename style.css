@@ -296,18 +296,6 @@ html, body {
   cursor: default;
 }
 
-.loading-btn-sub {
-  font-size: 0.68rem;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: none;
-  color: rgba(255, 236, 206, 0.78);
-}
-
-.loading-btn-sub:empty {
-  display: none;
-}
-
 .loading-status {
   min-height: 1.4em;
   font-size: 0.78rem;
