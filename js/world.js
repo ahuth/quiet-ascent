@@ -246,10 +246,10 @@
       // and vault height. The shell and the carved rock use the same survey.
       this.caveOffset = -20;
       this.cave = [
-        [-9, -340, 9, 3.9, 16], [-13, -344, 8.2, 5.3, 18.8],
-        [-17, -348, 7.6, 5.8, 21], [-17, -353, 7, 4.4, 19.5],
-        [-13, -357, 7.9, 4.7, 16.8], [-10, -361, 8.4, 5.6, 19.3],
-        [-11, -366, 7.5, 4.8, 17.9], [-8, -370, 9, 3.7, 15.8],
+        [-9, -340, 9.0, 3.9, 16], [-13, -344, 9.3, 5.3, 18.8],
+        [-17, -348, 9.9, 5.8, 21], [-17, -353, 9.6, 4.4, 19.5],
+        [-13, -357, 8.3, 4.7, 16.8], [-10, -361, 8.9, 5.6, 19.3],
+        [-11, -366, 9.0, 4.8, 17.9], [-8, -370, 9.0, 3.7, 15.8],
       ].map(([x, ...section]) => [x + this.caveOffset, ...section]);
       this.graph.addEdge({
         id: 'limestone_hollow', kind: 'cave',
@@ -304,12 +304,8 @@
         if (x < this.caveOffset + 1 && z < -336 && z > -374) {
           x -= this.caveOffset;
           const fade = THREE.MathUtils.smoothstep(-z, 336, 343) * THREE.MathUtils.smoothstep(z, -374, -367);
-          // Sloping beds meet the west wall in the first chamber and the east
-          // wall in the second. Leave the opposite sides low for fall recovery.
-          const west = 4.7 * THREE.MathUtils.smoothstep(-x, 16, 21) * Math.exp(-(((z + 349) / 6) ** 2));
-          const east = 3.2 * THREE.MathUtils.smoothstep(x, -10, -5) * Math.exp(-(((z + 361) / 4) ** 2));
-          const rubble = 0.38 * Math.sin(x * 0.94 + z * 0.57) + 0.23 * Math.cos(z * 1.56);
-          return y + fade * THREE.MathUtils.smoothstep(-x, 0, 4) * (west + east + rubble);
+          const rubble = 0.28 * Math.sin(x * 0.94 + z * 0.57) + 0.18 * Math.cos(z * 1.56);
+          return y + fade * THREE.MathUtils.smoothstep(-x, 0, 4) * rubble;
         }
         // Leave the broken flight visible against the face. A projecting
         // buttress backs the narrow shelves right up to the upper landing.
@@ -335,7 +331,7 @@
           const channel = pool(21, -208, 10, 3) + pool(34, -242, 9, 4) + pool(28, -227, 4, 6);
           return Math.min(8.88, peat - channel) + fenRidge(x, z);
         },
-        bounds: { minX: -1, maxX: 57, minZ: -270, maxZ: -194 },
+        bounds: { minX: -1, maxX: 53, minZ: -270, maxZ: -194 },
       });
 
       // Waterways carved directly into the graph terrain

@@ -1791,25 +1791,45 @@
       const sections = this.world.cave;
       const vertices = [], indices = [], colors = [];
       const stone = new THREE.Color(0x494452), seam = new THREE.Color(0x7a716a);
-      // Vary the span, roof pitch and bedding independently along the fissure.
+      const toothMat = new THREE.MeshToonMaterial({
+        color: 0x3b3740, gradientMap: this.textures?.toonRamp,
+      });
+      // Vary the span, roof pitch and craggy inner walls along the cavern.
       // The outside returns below the floor, enclosing the rock at both mouths.
-      const count = 14;
+      const innerCount = 13;
+      const count = 20;
       for (const [row, [cx, z, , w, roof]] of sections.entries()) {
         const tilt = Math.sin(row * 2.4);
+        const isMouth = row === 0 || row === sections.length - 1;
         const profile = [
-          [-w, 3], [-w, roof - 4.2], [-0.68 * w, roof - 1.4 + tilt],
-          [tilt, roof], [0.64 * w, roof - 1.3 - tilt], [w, roof - 3.7], [w, 3],
+          [-w - 0.5, 3], [-w - 0.15, 8.6], [-w - 0.45, 11.8], [-w - 0.1, roof - 4.2],
+          [-0.72 * w, roof - 1.7 + tilt], [-0.32 * w, roof - 0.35 + tilt * 0.5],
+          [tilt * 0.7, roof + 0.35], [0.35 * w, roof - 0.4 - tilt * 0.5],
+          [0.70 * w, roof - 1.6 - tilt], [w + 0.1, roof - 3.8],
+          [w + 0.45, 11.6], [w + 0.15, 8.6], [w + 0.5, 3],
           [w + 8, 3], [w + 6, roof + 1], [w + 3, roof + 4],
           [-2, roof + 6], [-w - 2, roof + 4], [-w - 6, roof], [-w - 8, 3],
         ];
         for (let i = 0; i < count; i++) {
-          const [x, y] = profile[i];
+          let [x, y] = profile[i];
           const rough = Math.sin(i * 7 + row * 4.3);
-          const outer = i >= 7;
-          vertices.push(cx + x + (outer ? rough * 1.5 : 0), y + (outer ? rough * 2 : 0),
-            z + (outer ? rough * 1.9 : 0));
+          const outer = i >= innerCount;
+          let dz = 0;
+          if (outer) {
+            x += rough * 1.5;
+            y += rough * 2;
+            dz = rough * 1.9;
+          } else if (!isMouth) {
+            // Outward-only wall relief and upward roof relief preserve clear passage.
+            if (i <= 3) x -= Math.abs(rough) * 0.75;
+            else if (i >= 9) x += Math.abs(rough) * 0.75;
+            else y += Math.abs(rough) * 0.65;
+            if (i > 0 && i < innerCount - 1) y += rough * 0.35;
+            dz = rough * 0.35;
+          }
+          vertices.push(cx + x, y, z + dz);
           const tint = stone.clone().lerp(seam, 0.45 + rough * 0.32);
-          if (!outer && row && row < sections.length - 1) tint.multiplyScalar(0.55);
+          if (!outer && !isMouth) tint.multiplyScalar(0.55);
           colors.push(tint.r, tint.g, tint.b);
           if (!row) continue;
           const a = (row - 1) * count + i, b = (row - 1) * count + (i + 1) % count;
@@ -1828,20 +1848,28 @@
             halfW: 1, halfD: Math.hypot(x1 - x0, z - pz) / 2 + 0.12,
             minY: 3, maxY: roof, solid: true,
           });
-          // Limestone teeth descend from the shoulders, clear of the jump arcs.
-          for (let j = 0; j < 3; j++) {
-            const length = 1.7 + 1.4 * Math.abs(Math.cos(row + j * 4));
-            const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.45 + 0.18 * j, length, 5), this.matCliffRock);
-            tooth.rotation.z = Math.PI + 0.15 * tilt;
-            tooth.position.set(cx + side * (w * 0.68 + j * 0.32), roof - 0.5 - side * tilt - length / 2, z);
-            this.scene.add(tooth);
+          // Dark cave stalactites descend from the shoulders, clear of the jump arcs.
+          if (row < sections.length - 1) {
+            for (let j = 0; j < 3; j++) {
+              const length = 1.6 + 1.4 * Math.abs(Math.cos(row * 1.7 + j * 4));
+              const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.42 + 0.16 * j, length, 5), toothMat);
+              tooth.rotation.z = Math.PI + 0.12 * tilt;
+              tooth.position.set(cx + side * (w * 0.64 + j * 0.34), roof - 0.5 - side * tilt - length / 2, z + (j - 1) * 0.55);
+              this.scene.add(tooth);
+            }
           }
         }
       }
+      // Close both cave mouths cleanly between inner and outer rings.
+      const endCaps = [
+        [0, 19, 1, 19], [1, 19, 2, 18], [2, 18, 3, 18], [3, 18, 4, 17],
+        [4, 17, 5, 17], [5, 17, 6, 16], [6, 16, 7, 15], [7, 15, 8, 15],
+        [8, 15, 9, 14], [9, 14, 10, 14], [10, 14, 11, 13], [11, 13, 12, 13],
+      ];
       for (const end of [0, (sections.length - 1) * count]) {
-        for (let i = 0; i < 6; i++) {
-          const a = end + i, b = end + count - 1 - i;
-          indices.push(a, b, a + 1, b, b - 1, a + 1);
+        for (const [i0, o0, i1, o1] of endCaps) {
+          indices.push(end + i0, end + o0, end + i1);
+          if (o0 !== o1) indices.push(end + o0, end + o1, end + i1);
         }
       }
       const geo = new THREE.BufferGeometry();
@@ -1856,14 +1884,59 @@
       this.scene.add(shell);
       this.cameraOccluders.push(shell);
 
-      // Broken strata alternate between the walls, leaving a low scramble below.
-      const ledges = [
-        [-9, -340, 10.1, 2.1], [-13, -344, 11.6, 2.4], [-17.5, -348, 13, 3.1],
-        [-18, -353, 11.5, 2.4], [-13.5, -357, 9.7, 2.2], [-9, -361, 11.6, 2.8],
-        [-11.5, -366, 10.7, 2.1], [-8, -370, 9.9, 2.3],
+      // Full-width cave rock shelves keyed seamlessly into both cavern walls,
+      // matching the cave stone palette so they read as natural fractured strata.
+      const shelfMat = new THREE.MeshToonMaterial({
+        vertexColors: true, gradientMap: this.textures?.toonRamp,
+      });
+      const shelves = [
+        [-9, -341.1, 10.1, 1.05], [-13, -344.5, 11.5, 1.15],
+        [-17, -348.5, 12.9, 1.25], [-17, -353.0, 11.5, 1.20],
+        [-13, -357.0, 9.8, 1.20], [-10, -361.2, 11.4, 1.25],
+        [-11, -365.4, 10.7, 1.15], [-8, -368.9, 9.9, 1.05],
       ];
-      for (const [x, z, y, radius] of ledges) {
-        this._addRiverBoulder(new THREE.Vector3(x + this.world.caveOffset, y, z), radius, { limestone: true });
+      for (const [row, [rx, z, topY, halfD]] of shelves.entries()) {
+        const w = sections[row][3];
+        const halfW = w + 2.4;
+        const width = halfW * 2;
+        const depth = halfD * 2;
+        const cx = rx + this.world.caveOffset;
+        this.builder.mountExtruded(height => {
+          const group = new THREE.Group();
+          const boxGeo = new THREE.BoxGeometry(width, height, depth, 10, 4, 3);
+          const pos = boxGeo.attributes.position;
+          const vColors = new Float32Array(pos.count * 3);
+          for (let j = 0; j < pos.count; j++) {
+            const vx = pos.getX(j);
+            const vy = pos.getY(j);
+            let vz = pos.getZ(j);
+            const topFrac = THREE.MathUtils.clamp((vy + height / 2) / Math.max(0.01, height), 0, 1);
+            const isTop = vy > height / 2 - 0.05;
+            if (Math.abs(vz) > halfD * 0.45) {
+              const signZ = Math.sign(vz);
+              const wave = 0.24 * Math.sin(vx * 0.65 + row * 2.1) + 0.14 * Math.cos(vx * 1.35 - row * 1.3);
+              const strata = (1 - topFrac) * (0.42 + 0.16 * Math.sin(vy * 1.9 + vx * 0.4 + row));
+              vz += (isTop ? wave * 0.5 : wave) + signZ * strata;
+            }
+            pos.setXYZ(j, vx, vy, vz);
+            const rough = Math.sin(vx * 0.8 + vy * 1.4 + row * 3.1);
+            const tint = stone.clone().lerp(seam, 0.42 + rough * 0.26);
+            tint.multiplyScalar(isTop ? 0.66 : 0.46 + 0.14 * topFrac);
+            vColors[j * 3] = tint.r;
+            vColors[j * 3 + 1] = tint.g;
+            vColors[j * 3 + 2] = tint.b;
+          }
+          boxGeo.setAttribute('color', new THREE.Float32BufferAttribute(vColors, 3));
+          boxGeo.computeVertexNormals();
+          const rock = new THREE.Mesh(boxGeo, shelfMat);
+          rock.position.y = -height / 2;
+          rock.castShadow = rock.receiveShadow = true;
+          group.add(rock);
+          this.cameraOccluders.push(rock);
+          return group;
+        }, {
+          type: 'box', x: cx, z, topY, halfW, halfD, minDepth: 2.0, surface: 'stone',
+        });
       }
     }
 

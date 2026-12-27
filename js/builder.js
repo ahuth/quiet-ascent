@@ -692,6 +692,17 @@
         }
       }
 
+      // 4b. Enclose the eastern rim north of any vista arc so marsh waterways or wide
+      // trails near vistaCliffX can never open an abrupt world-edge dropoff.
+      if (b.vistaCliffX !== null && !this.isInVistaArc(x, z)) {
+        const northOfVista = THREE.MathUtils.smoothstep(-z, 168, 182);
+        const rimT = THREE.MathUtils.smoothstep(x, b.maxX - 9.0, b.maxX);
+        if (northOfVista > 0 && rimT > 0) {
+          const crag = 1.0 + 0.14 * Math.sin(z * 0.17 + 0.4) + 0.08 * Math.cos(z * 0.37 - x * 0.21);
+          y += 16.5 * Math.pow(rimT, 1.45) * crag * northOfVista;
+        }
+      }
+
       // 5. Carve local trail dips/gullies
       for (let i = 0; i < this.cuts.length; i++) {
         const cut = this.cuts[i];

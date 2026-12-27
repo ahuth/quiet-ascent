@@ -491,6 +491,26 @@
   }
   if (canWalk(stairLip, upperLip)) errors.push('Stair washout can be walked straight up');
 
+  // Outside a vista arc, players must not be able to jump/run off the eastern world edge.
+  for (const [startX, startY, startZ] of [
+    [46, 9.25, -236], [46, 9.25, -241], [46, 9.25, -246], [46, 9.25, -250],
+    [40, 9.25, -356], [40, 9.25, -365],
+  ]) {
+    const trial = Object.assign(Object.create(game), {
+      playerPos: new Vector3(startX, startY, startZ), playerVel: new Vector3(7.6, 0, 0),
+      grounded: true, crouchGraceTimer: 0, jumpBufferTimer: 0, waterExitLockTimer: 0, playerYaw: 0,
+      input: { moveX: 1, moveZ: 0, jumpPressed: true, jumpHeld: true },
+    });
+    for (let i = 0; i < 180; i++) {
+      trial._updatePlayer(1 / 60);
+      trial.input.jumpPressed = i % 35 === 0;
+      if (trial.playerPos.x >= bounds.maxX - 0.5) {
+        errors.push(`Player can reach eastern world edge near z=${startZ}`);
+        break;
+      }
+    }
+  }
+
   // Sample the full width, since a bank can bury just one side of a bend.
   for (const span of level.platforms) {
     if (span.surface !== 'wood' || span.position.z > -190) continue;
@@ -511,10 +531,17 @@
   const deck = (x, z) => new Vector3(x, 9.25, z);
   const detour = stoneTops(-215, -265);
   const cave = stoneTops(-338, -372);
-  // Missed landings in either chamber must leave a way back onto the rocks.
-  for (const [x, z, index] of [[-10, -344, 0], [-17, -356, 4], [-14, -361, 4]]) {
-    if (!cave[index] || ![4, 5, 6, 7.6].some(speed => canJump(groundPoint(x + world.caveOffset, z), cave[index], speed))) {
-      errors.push(`No recovery jump from cave floor at (${x}, ${z})`);
+  const cavePlats = level.platforms.filter(p => p.surface === 'stone' && p.position.z < -338 && p.position.z > -372);
+  if (cavePlats.length !== world.cave.length || cavePlats.some((p, i) => p.type !== 'box' || p.halfW <= world.cave[i][3])) {
+    errors.push('Cave ledges must be full-width stone shelves keyed into both cave walls');
+  }
+  // Missed landings in any trough between full-width shelves must be recoverable.
+  for (let i = 1; i < cave.length; i++) {
+    const midX = (cave[i - 1].x + cave[i].x) / 2;
+    const midZ = (cave[i - 1].z + cave[i].z) / 2;
+    const lower = cave[i - 1].y <= cave[i].y ? cave[i - 1] : cave[i];
+    if (![4, 5, 6, 7.6].some(speed => canJump(groundPoint(midX, midZ), lower, speed))) {
+      errors.push(`No recovery jump from cave trough ${i - 1}-${i} at (${midX.toFixed(1)}, ${midZ.toFixed(1)})`);
     }
   }
   const shelves = stoneTops(-396, -411).filter(p => p.x > 9);
