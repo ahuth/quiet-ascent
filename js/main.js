@@ -73,7 +73,7 @@
       this.respawning = false;
       this.respawnTimer = 0;
       this.revealTriggered = false;
-      this.revealCinematic = null; // { timer, duration, startPos, startLook, startFov }
+      this.revealCinematic = null; // { timer, duration, inDuration, holdEnd, startYaw, startPitch, holdPitch, holdZoomWeight, skipped }
 
       // Contextual control hint progression
       this.hasInteractPrompt = false;
@@ -680,7 +680,7 @@
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
       this.world.update(0, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
-      this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
+      this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
       this.renderer.render(this.scene, this.camera);
     }
 
@@ -688,36 +688,26 @@
       if (this.revealTriggered) return;
       this.revealTriggered = true;
 
-      // Smoothly freeze Ada's velocity and turn her toward the mountain vista
-      this.playerVel.set(0, 0, 0);
-      this.isLongJumping = false;
-      this.isCrouching = false;
-      this.isSliding = false;
-      this.playerYaw = Math.PI / 2; // Facing East (+X) out over the Cloud Sea!
-
-      // Capture exact current camera pose so the cut-in glide is 100% seamless
-      const startLook = new THREE.Vector3();
-      this.camera.getWorldDirection(startLook).multiplyScalar(30).add(this.camera.position);
-
+      // Keep full player movement control; only steer and frame the camera on Mount Quiet
       this.revealCinematic = {
         timer: 0,
-        duration: 3.6,
-        startPos: this.camera.position.clone(),
-        startLook: startLook,
-        startFov: this.currentFov,
+        duration: 7.0,
+        inDuration: 2.0,
+        holdEnd: 4.8,
+        startYaw: this.camYaw,
+        startPitch: this.camPitch,
+        holdPitch: -0.54,
+        holdZoomWeight: 1,
+        skipped: false,
       };
 
       this.sound.playRevealSwell();
-      this.ui.hidePrompt();
     }
 
     _endRevealCinematic() {
       this.revealCinematic = null;
       this.ui.showRevealBanner(false);
       this.ui.setLetterbox(false);
-      // Orient gameplay camera cleanly behind Ada facing the Mountain with a slight skyward gaze
-      this.camYaw = -Math.PI / 2 + 0.14;
-      this.camPitch = -0.18;
       this.ui.showToast('Woodland Camp reached. Progress saved.', 3400);
     }
 
@@ -744,10 +734,9 @@
         }
       }
 
-      // 2. Trigger the automatic CINEMATIC MOUNTAIN REVEAL as Ada steps into Woodland Camp clearing!
+      // 2. Trigger the playable Mountain Reveal camera framing as Ada steps into Woodland Camp clearing
       if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -138 && this.playerPos.y >= 17.5) {
         this._triggerMountainReveal();
-        return;
       }
 
       // 3. Nearest interactable (Notes & Base Camp Trail Map)
@@ -1468,73 +1457,72 @@
       return c * c * (3 - 2 * c);
     }
 
+    _smootherstep01(t) {
+      const c = THREE.MathUtils.clamp(t, 0, 1);
+      return c * c * c * (c * (c * 6 - 15) + 10);
+    }
+
     _updateCamera(dt) {
-      // 1. Subtle, Quick Mountain Reveal: zoom into Ada's head -> pan up Mount Quiet -> smoothly pull back
+      // 1. Free 3D Orbit Camera (or playable Mountain Reveal camera framing where movement stays live
+      //    while the camera smoothly turns toward Mount Quiet, zooms out, and looks up!)
+      let revealZoomWeight = 0;
+
       if (this.revealCinematic) {
         const rc = this.revealCinematic;
         rc.timer += dt;
 
-        // Subtle title banner during the upward pan
-        this.ui.showRevealBanner(rc.timer >= 1.1 && rc.timer <= 3.1);
+        // Subtle title banner while the mountain is framed
+        this.ui.showRevealBanner(!rc.skipped && rc.timer >= 1.0 && rc.timer <= 4.2);
 
-        // Close over-the-head perspective looking out past Ada toward the mountain
-        const headCamStart = this.playerPos.clone().add(new THREE.Vector3(-0.85, 1.56, 0.16));
-        const headCamEnd = this.playerPos.clone().add(new THREE.Vector3(-0.78, 1.64, 0.14));
+        const blendIn = this._smootherstep01(rc.timer / Math.max(0.01, rc.inDuration));
+        const blendOut =
+          rc.timer > rc.holdEnd
+            ? this._smootherstep01((rc.timer - rc.holdEnd) / Math.max(0.01, rc.duration - rc.holdEnd))
+            : 0;
+        revealZoomWeight = rc.timer > rc.holdEnd
+          ? rc.holdZoomWeight * (1 - blendOut)
+          : blendIn;
 
-        const lookValley = new THREE.Vector3(178, 38, -180);
-        const lookSummit = new THREE.Vector3(246, 178, -200);
-
-        // Compute Ada's seamless return third-person camera position & look target
-        const returnAnchor = this.playerPos.clone().add(new THREE.Vector3(0, 1.18, 0));
-        const returnCamPos = returnAnchor.clone().add(new THREE.Vector3(-7.6, 0.55, 1.0));
-        const returnLook = returnAnchor.clone().add(new THREE.Vector3(14, 3.6, -2.0));
-
-        const camPos = new THREE.Vector3();
-        const lookPt = new THREE.Vector3();
-        let targetFov = 60;
-
-        if (rc.timer < 1.0) {
-          // Beat 1: Quick, smooth zoom right into Ada's head facing the valley
-          const u = this._smoothstep01(rc.timer / 1.0);
-          camPos.lerpVectors(rc.startPos, headCamStart, u);
-          lookPt.lerpVectors(rc.startLook, lookValley, u);
-          targetFov = THREE.MathUtils.lerp(rc.startFov, 56, u);
-        } else if (rc.timer < 2.55) {
-          // Beat 2: Gentle pan upward from the valley floor to Mount Quiet's summit
-          const u = this._smoothstep01((rc.timer - 1.0) / 1.55);
-          camPos.lerpVectors(headCamStart, headCamEnd, u);
-          lookPt.lerpVectors(lookValley, lookSummit, u);
-          targetFov = THREE.MathUtils.lerp(56, 62, u);
+        // Steer yaw with zero-jerk ease-in toward Mount Quiet (248, -200) from Ada's live position,
+        // then gently track as Ada moves and ease steering off before returning control
+        const mdx = 248 - this.playerPos.x;
+        const mdz = -200 - this.playerPos.z;
+        const targetYaw = Math.atan2(-mdx, -mdz);
+        if (rc.timer < rc.inDuration && !rc.skipped) {
+          let totalYawDiff = targetYaw - rc.startYaw;
+          while (totalYawDiff > Math.PI) totalYawDiff -= Math.PI * 2;
+          while (totalYawDiff < -Math.PI) totalYawDiff += Math.PI * 2;
+          this.camYaw = rc.startYaw + totalYawDiff * blendIn;
         } else {
-          // Beat 3: Smoothly pull back to Ada's third-person camera and return full control
-          const u = this._smoothstep01((rc.timer - 2.55) / 1.05);
-          camPos.lerpVectors(headCamEnd, returnCamPos, u);
-          lookPt.lerpVectors(lookSummit, returnLook, u);
-          targetFov = THREE.MathUtils.lerp(62, 62, u);
+          let yawDiff = targetYaw - this.camYaw;
+          while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+          while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+          this.camYaw += yawDiff * Math.min(1, dt * 2.5 * (1 - blendOut));
         }
 
-        this.camera.position.copy(camPos);
-        this.camera.lookAt(lookPt);
-        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 8);
-        this.camera.fov = this.currentFov;
-        this.camera.updateProjectionMatrix();
+        // Smooth quintic ease-in-out for pitch: look up to frame Mount Quiet's summit
+        // while keeping Ada in the lower foreground, then ease gently back to gameplay pitch
+        if (rc.timer <= rc.holdEnd) {
+          this.camPitch = THREE.MathUtils.lerp(rc.startPitch, rc.holdPitch, blendIn);
+        } else {
+          this.camPitch = THREE.MathUtils.lerp(rc.holdPitch, -0.20, blendOut);
+        }
 
         if (rc.timer >= rc.duration) {
           this._endRevealCinematic();
         }
-        return;
+      } else {
+        this.camYaw -= this.input.lookX;
+        // Allow tilting deeply upward (-0.98 rad ~ 56 deg skyward) to admire the entire mountain!
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
       }
 
-      // 3. Free 3D Orbit Camera with Terrain-Aware Boom Pull-In + Ground-Slide (NEVER clips underground!)
-      this.camYaw -= this.input.lookX;
-      // Allow tilting deeply upward (-0.98 rad ~ 56 deg skyward) to admire the entire mountain!
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
-
-      // Subtle FOV breath when standing out in Woodland Camp clearing (58 -> 62 deg)
+      // Subtle FOV breath when standing out in Woodland Camp clearing (58 -> 62 deg, widening to 66 during reveal)
       const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48);
-      const targetFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
+      const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
+      const targetFov = THREE.MathUtils.lerp(baseFov, 66, revealZoomWeight);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
-        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 2.6);
+        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * (this.revealCinematic ? 4.0 : 2.6));
         this.camera.fov = this.currentFov;
         this.camera.updateProjectionMatrix();
       }
@@ -1544,7 +1532,7 @@
 
       const skyTilt = Math.max(0, -this.camPitch - 0.06);
       const skyFrac = THREE.MathUtils.clamp(skyTilt / 0.92, 0, 1);
-      const boomPitch = Math.max(-0.06, this.camPitch);
+      const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), 0.06, revealZoomWeight);
 
       this._boomDir
         .set(
@@ -1556,6 +1544,10 @@
 
       const openDist = THREE.MathUtils.lerp(this.camDist, 8.0, overlookOpen);
       let desiredDist = THREE.MathUtils.lerp(openDist, 3.8, skyFrac * 0.85);
+      if (revealZoomWeight > 0) {
+        // Zoom out during the reveal so both Ada and the full mountain stay framed together
+        desiredDist = THREE.MathUtils.lerp(desiredDist, 12.8, revealZoomWeight);
+      }
 
       // Fast bounding-sphere pre-filter: only raycast the ~3-6 occluders near Ada instead of all 130+ world meshes!
       this._nearbyOccluders.length = 0;
@@ -1573,6 +1565,7 @@
         }
       }
 
+      let occluded = false;
       if (this._nearbyOccluders.length > 0) {
         this.camRaycaster.set(this.camLookTarget, this._boomDir);
         this.camRaycaster.near = 0.25;
@@ -1580,6 +1573,7 @@
         const hits = this.camRaycaster.intersectObjects(this._nearbyOccluders, false);
         if (hits.length > 0) {
           desiredDist = Math.max(2.1, hits[0].distance - 0.45);
+          occluded = true;
         }
       }
 
@@ -1593,11 +1587,19 @@
         const groundY = this.world.getGrottoGroundHeight(sx, sz);
         if (groundY !== null && sy < groundY + 0.55) {
           desiredDist = Math.max(1.8, d - 0.45);
+          occluded = true;
           break;
         }
       }
 
-      const zoomSpeed = desiredDist < this.currentCamDist ? 18 : 6.5;
+      const zoomSpeed =
+        occluded && desiredDist < this.currentCamDist
+          ? 18
+          : this.revealCinematic
+            ? 5.5
+            : desiredDist < this.currentCamDist
+              ? 10
+              : 6.5;
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
 
       this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, this.currentCamDist);
@@ -1650,18 +1652,12 @@
         const muted = this.sound.toggleMute();
         this.ui.setMuted(muted);
       }
-      if (this.input.helpPressed && !this.ui.noteOpen && !this.ui.mapOpen && !this.revealCinematic) {
+      if (this.input.helpPressed && !this.ui.noteOpen && !this.ui.mapOpen) {
         if (this.ui.helpOpen) this.ui.closeHelp();
         else this.ui.openHelp();
       }
 
-      if (this.revealCinematic) {
-        // Keep Ada gently animated in idle awe during the Overlook Reveal cinematic
-        this._syncAdaVisuals(dt);
-        if (this.input.cancelPressed && this.revealCinematic.timer > 0.8) {
-          this._endRevealCinematic();
-        }
-      } else if (this.ui.noteOpen) {
+      if (this.ui.noteOpen) {
         if (this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeNote();
         }
@@ -1682,6 +1678,20 @@
         this.ui.hideControlHint();
         return; // Freeze 3D rendering while viewing controls help
       } else {
+        if (this.revealCinematic && !this.revealCinematic.skipped && this.input.cancelPressed && this.revealCinematic.timer > 0.8) {
+          const rc = this.revealCinematic;
+          const curIn = this._smootherstep01(rc.timer / Math.max(0.01, rc.inDuration));
+          const curOut =
+            rc.timer > rc.holdEnd
+              ? this._smootherstep01((rc.timer - rc.holdEnd) / Math.max(0.01, rc.duration - rc.holdEnd))
+              : 0;
+          rc.holdZoomWeight = rc.timer > rc.holdEnd ? rc.holdZoomWeight * (1 - curOut) : curIn;
+          rc.holdPitch = this.camPitch;
+          rc.holdEnd = rc.timer;
+          rc.duration = rc.timer + 0.9;
+          rc.skipped = true;
+          this.ui.showRevealBanner(false);
+        }
         this._updatePlayer(dt);
       }
 
@@ -1699,7 +1709,7 @@
       const upperBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z + 124.5) / 36, 0, 1);
       const brookProx = Math.max(lowerBrook, upperBrook);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
-      this.ui.updateBreath(this.diveBreath, !this.revealCinematic && (this.isDiving || this.diveBreath < 0.99));
+      this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
 
       if (render) {
         this.renderer.render(this.scene, this.camera);
