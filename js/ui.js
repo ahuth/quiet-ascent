@@ -1,4 +1,4 @@
-// Minimal HUD, Field Notes, Interactive Trail Map & Reveal Overlays
+// Minimal HUD, Field Notes, Interactive Trail Map & Vista Overlays
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
@@ -20,7 +20,6 @@
       this.breathMeter = document.getElementById('breath-meter');
       this.breathFill = document.getElementById('breath-fill');
 
-      this.revealBanner = document.getElementById('reveal-banner');
 
       this.saveToast = document.getElementById('save-toast');
       this.saveToastText = document.getElementById('save-toast-text');
@@ -47,7 +46,6 @@
       this.helpCloseBtn = document.getElementById('help-close-btn');
 
       this.toastTimer = null;
-      this.revealTimer = null;
       this.noteOpen = false;
       this.mapOpen = false;
       this.helpOpen = false;
@@ -138,10 +136,6 @@
       this.toastTimer = setTimeout(() => {
         this.saveToast.classList.add('hidden');
       }, durationMs);
-    }
-
-    showRevealBanner(show) {
-      this.revealBanner.classList.toggle('hidden', !show);
     }
 
     setLetterbox(active) {

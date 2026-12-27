@@ -67,13 +67,12 @@
       }
       this.ada = new QA.AdaCharacter(this.scene, this.textures);
 
-      // Game progression & automatic Reveal cinematic state
+      // Game progression & Woodland Camp view
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
       this.respawning = false;
       this.respawnTimer = 0;
-      this.revealTriggered = false;
-      this.revealCinematic = null; // { timer, duration, inDuration, holdEnd, startYaw, startPitch, holdPitch, holdZoomWeight, skipped }
+      this._resetCampView();
 
       // Contextual control hint progression
       this.hasInteractPrompt = false;
@@ -294,7 +293,7 @@
     }
 
     _updateContextualHints(dt) {
-      if (this.revealCinematic || this.ui.isModalOpen() || this.hasInteractPrompt) {
+      if (this.ui.isModalOpen() || this.hasInteractPrompt) {
         this.ui.hideControlHint();
         return;
       }
@@ -595,7 +594,6 @@
       if (this.ui.helpOpen) this.ui.closeHelp();
       this.ui.setFade(false);
       this.ui.setLetterbox(false);
-      this.ui.showRevealBanner(false);
       this.ui.hidePrompt();
       this.ui.hideControlHint();
 
@@ -603,7 +601,6 @@
       if (idx === 0) {
         this.highestCampId = 0;
         this.elapsedTime = 0;
-        this.revealTriggered = false;
         this.moveHintAccum = 0;
         this.lookHintAccum = 0;
         this.moveLookHintDone = false;
@@ -621,7 +618,7 @@
 
       this.respawning = false;
       this.respawnTimer = 0;
-      this.revealCinematic = null;
+      this._resetCampView();
       this.hasInteractPrompt = false;
 
       this.playerPos.copy(camp.spawnPos);
@@ -673,33 +670,6 @@
       this.renderer.render(this.scene, this.camera);
     }
 
-    _triggerMountainReveal() {
-      if (this.revealTriggered) return;
-      this.revealTriggered = true;
-
-      // Keep full player movement control; only steer and frame the camera on Mount Quiet
-      this.revealCinematic = {
-        timer: 0,
-        duration: 7.0,
-        inDuration: 2.0,
-        holdEnd: 4.8,
-        startYaw: this.camYaw,
-        startPitch: this.camPitch,
-        holdPitch: -0.54,
-        holdZoomWeight: 1,
-        skipped: false,
-      };
-
-      this.sound.playRevealSwell();
-    }
-
-    _endRevealCinematic() {
-      this.revealCinematic = null;
-      this.ui.showRevealBanner(false);
-      this.ui.setLetterbox(false);
-      this.ui.showToast('Woodland Camp reached. Progress saved.', 3400);
-    }
-
     _checkCampsitesAndInteractables() {
       // 1. Check Campsite auto-save zones
       for (const camp of this.level.campsites) {
@@ -712,10 +682,8 @@
             if (camp.id > this.highestCampId) this.highestCampId = camp.id;
             if (!camp.visited) {
               camp.visited = true;
-              if (camp.id !== 1) {
-                this.sound.playCampSave();
-                this.ui.showToast('Campsite reached. Progress saved.', 3200);
-              }
+              this.sound.playCampSave();
+              this.ui.showToast('Campsite reached. Progress saved.', 3200);
             } else {
               this.ui.showToast('Resting at camp.', 1800);
             }
@@ -723,12 +691,7 @@
         }
       }
 
-      // 2. Trigger the playable Mountain Reveal camera framing as Ada steps into Woodland Camp clearing
-      if (!this.revealTriggered && this.playerPos.x >= 39.5 && this.playerPos.z < -138 && this.playerPos.z > -165 && this.playerPos.y >= 17.5) {
-        this._triggerMountainReveal();
-      }
-
-      // 3. Nearest interactable (Notes & Base Camp Trail Map)
+      // 2. Nearest interactable
       let nearest = null;
       let nearestDist = Infinity;
       for (const item of this.level.interactables) {
@@ -919,8 +882,14 @@
       }
 
       // Camera-relative movement direction (reusing scratch vectors for zero GC!)
-      this._camFwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-      this._camRight.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+      const held = this.heldMove;
+      if (held && (Math.hypot(this.input.moveX, this.input.moveZ) <= 0.01 ||
+          Math.hypot(this.input.moveX - held.moveX, this.input.moveZ - held.moveZ) > 0.15)) {
+        this.heldMove = null;
+      }
+      const moveYaw = this.heldMove ? this.heldMove.yaw : this.camYaw;
+      this._camFwd.set(-Math.sin(moveYaw), 0, -Math.cos(moveYaw));
+      this._camRight.set(Math.cos(moveYaw), 0, -Math.sin(moveYaw));
 
       const inputDir = this._inputDir.set(0, 0, 0);
       inputDir.addScaledVector(this._camRight, this.input.moveX);
@@ -1443,77 +1412,60 @@
       }
     }
 
-    _smoothstep01(t) {
-      const c = THREE.MathUtils.clamp(t, 0, 1);
-      return c * c * (3 - 2 * c);
+    _resetCampView() {
+      this.mountainView = false;
+      this.campBlend = 0;
+      this.returnYaw = null;
+      this.heldMove = null;
     }
 
-    _smootherstep01(t) {
-      const c = THREE.MathUtils.clamp(t, 0, 1);
-      return c * c * c * (c * (c * 6 - 15) + 10);
+    _updateCampView(dt) {
+      const camp = this.level.campsites.find(c => c.id === 1);
+      const { x, y, z } = this.playerPos;
+      const inside = !!camp && Math.hypot(x - camp.pos.x, z - camp.pos.z) <= camp.triggerRadius
+        && y >= camp.pos.y - 1.5;
+      if (inside !== this.mountainView) {
+        this.mountainView = inside;
+        this.returnYaw = inside ? null : this.playerYaw - Math.PI;
+      }
+
+      const { lookX, lookY, moveX, moveZ } = this.input;
+      if (!inside && (lookX || lookY)) {
+        this.returnYaw = null;
+        this.heldMove = null;
+      }
+      if (!inside && this.returnYaw === null) {
+        this.camYaw -= lookX;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + lookY, -0.98, 1.08);
+        return;
+      }
+
+      // Keep a held direction stable while the camera turns independently.
+      if (!this.heldMove && Math.hypot(moveX, moveZ) > 0.01) {
+        this.heldMove = { moveX, moveZ, yaw: this.camYaw };
+      }
+      const yaw = inside ? Math.atan2(x - 248, z + 200) : this.returnYaw;
+      const delta = yaw - this.camYaw;
+      const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+      const tilt = (inside ? -0.54 : 0.2) - this.camPitch;
+      // Ease into the pan as the view widens, keeping the return responsive.
+      const turnRate = inside ? 2 * this.campBlend : 4;
+      const blend = 1 - Math.exp(-turnRate * dt);
+      this.camYaw += turn * blend;
+      this.camPitch += tilt * blend;
+      if (!inside && Math.abs(turn) < 0.001 && Math.abs(tilt) < 0.001) {
+        this.returnYaw = null;
+      }
     }
 
     _updateCamera(dt) {
-      // 1. Free 3D Orbit Camera (or playable Mountain Reveal camera framing where movement stays live
-      //    while the camera smoothly turns toward Mount Quiet, zooms out, and looks up!)
-      let revealZoomWeight = 0;
-
-      if (this.revealCinematic) {
-        const rc = this.revealCinematic;
-        rc.timer += dt;
-
-        // Subtle title banner while the mountain is framed
-        this.ui.showRevealBanner(!rc.skipped && rc.timer >= 1.0 && rc.timer <= 4.2);
-
-        const blendIn = this._smootherstep01(rc.timer / Math.max(0.01, rc.inDuration));
-        const blendOut =
-          rc.timer > rc.holdEnd
-            ? this._smootherstep01((rc.timer - rc.holdEnd) / Math.max(0.01, rc.duration - rc.holdEnd))
-            : 0;
-        revealZoomWeight = rc.timer > rc.holdEnd
-          ? rc.holdZoomWeight * (1 - blendOut)
-          : blendIn;
-
-        // Steer yaw with zero-jerk ease-in toward Mount Quiet (248, -200) from Ada's live position,
-        // then gently track as Ada moves and ease steering off before returning control
-        const mdx = 248 - this.playerPos.x;
-        const mdz = -200 - this.playerPos.z;
-        const targetYaw = Math.atan2(-mdx, -mdz);
-        if (rc.timer < rc.inDuration && !rc.skipped) {
-          let totalYawDiff = targetYaw - rc.startYaw;
-          while (totalYawDiff > Math.PI) totalYawDiff -= Math.PI * 2;
-          while (totalYawDiff < -Math.PI) totalYawDiff += Math.PI * 2;
-          this.camYaw = rc.startYaw + totalYawDiff * blendIn;
-        } else {
-          let yawDiff = targetYaw - this.camYaw;
-          while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-          while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-          this.camYaw += yawDiff * Math.min(1, dt * 2.5 * (1 - blendOut));
-        }
-
-        // Smooth quintic ease-in-out for pitch: look up to frame Mount Quiet's summit
-        // while keeping Ada in the lower foreground, then ease gently back to gameplay pitch
-        if (rc.timer <= rc.holdEnd) {
-          this.camPitch = THREE.MathUtils.lerp(rc.startPitch, rc.holdPitch, blendIn);
-        } else {
-          this.camPitch = THREE.MathUtils.lerp(rc.holdPitch, -0.20, blendOut);
-        }
-
-        if (rc.timer >= rc.duration) {
-          this._endRevealCinematic();
-        }
-      } else {
-        this.camYaw -= this.input.lookX;
-        // Allow tilting deeply upward (-0.98 rad ~ 56 deg skyward) to admire the entire mountain!
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.input.lookY, -0.98, 1.08);
-      }
-
-      // Subtle FOV breath when standing out in Woodland Camp clearing (58 -> 62 deg, widening to 66 during reveal)
+      this._updateCampView(dt);
+      this.campBlend += (Number(this.mountainView) - this.campBlend) * (1 - Math.exp(-4 * dt));
       const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48) * this.world.ridgeExposure(this.playerPos);
       const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
-      const targetFov = THREE.MathUtils.lerp(baseFov, 66, revealZoomWeight);
+      const targetFov = THREE.MathUtils.lerp(baseFov, 66, this.campBlend);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
-        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * (this.revealCinematic ? 4.0 : 2.6));
+        this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * (this.mountainView ? 4.0 : 2.6));
         this.camera.fov = this.currentFov;
         this.camera.updateProjectionMatrix();
       }
@@ -1523,7 +1475,7 @@
 
       const skyTilt = Math.max(0, -this.camPitch - 0.06);
       const skyFrac = THREE.MathUtils.clamp(skyTilt / 0.92, 0, 1);
-      const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), 0.06, revealZoomWeight);
+      const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), 0.06, this.campBlend);
 
       this._boomDir
         .set(
@@ -1535,10 +1487,7 @@
 
       const openDist = THREE.MathUtils.lerp(this.camDist, 8.0, overlookOpen);
       let desiredDist = THREE.MathUtils.lerp(openDist, 3.8, skyFrac * 0.85);
-      if (revealZoomWeight > 0) {
-        // Zoom out during the reveal so both Ada and the full mountain stay framed together
-        desiredDist = THREE.MathUtils.lerp(desiredDist, 12.8, revealZoomWeight);
-      }
+      desiredDist = THREE.MathUtils.lerp(desiredDist, 12.8, this.campBlend);
 
       // Fast bounding-sphere pre-filter: only raycast the ~3-6 occluders near Ada instead of all 130+ world meshes!
       this._nearbyOccluders.length = 0;
@@ -1586,7 +1535,7 @@
       const zoomSpeed =
         occluded && desiredDist < this.currentCamDist
           ? 18
-          : this.revealCinematic
+          : this.mountainView
             ? 5.5
             : desiredDist < this.currentCamDist
               ? 10
@@ -1669,20 +1618,6 @@
         this.ui.hideControlHint();
         return; // Freeze 3D rendering while viewing controls help
       } else {
-        if (this.revealCinematic && !this.revealCinematic.skipped && this.input.cancelPressed && this.revealCinematic.timer > 0.8) {
-          const rc = this.revealCinematic;
-          const curIn = this._smootherstep01(rc.timer / Math.max(0.01, rc.inDuration));
-          const curOut =
-            rc.timer > rc.holdEnd
-              ? this._smootherstep01((rc.timer - rc.holdEnd) / Math.max(0.01, rc.duration - rc.holdEnd))
-              : 0;
-          rc.holdZoomWeight = rc.timer > rc.holdEnd ? rc.holdZoomWeight * (1 - curOut) : curIn;
-          rc.holdPitch = this.camPitch;
-          rc.holdEnd = rc.timer;
-          rc.duration = rc.timer + 0.9;
-          rc.skipped = true;
-          this.ui.showRevealBanner(false);
-        }
         this._updatePlayer(dt);
       }
 

@@ -99,7 +99,7 @@
         inWater: g.inWater,
         campId: g.currentCamp ? g.currentCamp.id : 0,
         respawning: g.respawning,
-        reveal: !!g.revealCinematic,
+        reveal: !!g.mountainView,
         modal: g.ui.noteOpen ? 'note' : g.ui.mapOpen ? 'map' : g.ui.helpOpen ? 'help' : null,
         hasPrompt: g.hasInteractPrompt,
       };
@@ -413,7 +413,7 @@
           modal,
           modalContent,
           interactPrompt: activePrompt,
-          revealCinematic: !!g.revealCinematic,
+          mountainView: !!g.mountainView,
         },
         nearby: {
           interactables: nearbyInteractables,
@@ -575,10 +575,7 @@
               endPos: [r2(g.clamberState.endPos.x), r2(g.clamberState.endPos.y), r2(g.clamberState.endPos.z)],
             }
           : null,
-        revealTriggered: g.revealTriggered,
-        revealCinematic: g.revealCinematic
-          ? { timer: r3(g.revealCinematic.timer), duration: r3(g.revealCinematic.duration) }
-          : null,
+        mountainView: g.mountainView,
         campsites: g.level.campsites.map((c) => ({
           id: c.id,
           name: c.name,

@@ -65,7 +65,7 @@ html, body {
   opacity: 0.92;
 }
 
-/* Subtle cinematic letterbox bars for Reveal & Vista Survey */
+/* Subtle cinematic letterbox bars for Vista Survey */
 .cinema-bar {
   position: absolute;
   left: 0;
@@ -118,11 +118,11 @@ html, body {
   opacity: 0;
 }
 
-#hud > *:not(#reveal-banner) {
+#hud > * {
   transition: opacity 0.5s ease;
 }
 
-#hud.cinematic > *:not(#reveal-banner) {
+#hud.cinematic > * {
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -320,41 +320,6 @@ html, body {
 
 .breath-fill.low {
   background: linear-gradient(90deg, #ef5d5d 0%, #f5b95b 100%);
-}
-
-/* Reveal Title Banner */
-.reveal-banner {
-  position: absolute;
-  top: 15%;
-  left: 50%;
-  transform: translateX(-50%);
-  text-align: center;
-  pointer-events: none;
-  transition: opacity 1.1s ease, transform 1.1s ease;
-}
-
-.reveal-banner.hidden {
-  opacity: 0;
-  transform: translateX(-50%) translateY(14px);
-}
-
-.reveal-eyebrow {
-  font-size: 12px;
-  letter-spacing: 0.32em;
-  text-transform: uppercase;
-  color: #ffe3b0;
-  font-weight: 700;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
-  margin-bottom: 6px;
-}
-
-.reveal-heading {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 46px;
-  font-weight: 500;
-  color: #ffffff;
-  text-shadow: 0 6px 32px rgba(10, 20, 32, 0.65);
-  letter-spacing: 0.03em;
 }
 
 /* Vista Mode Caption */
@@ -997,9 +962,6 @@ html, body {
 @media (max-width: 660px) {
   .help-grid {
     grid-template-columns: 1fr;
-  }
-  .reveal-heading {
-    font-size: 32px;
   }
   .map-sign-header {
     flex-direction: column;

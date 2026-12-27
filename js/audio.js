@@ -325,38 +325,6 @@
       });
     }
 
-    // Lush, awe-inspiring warm major-9th swell when stepping out onto Cloudbreak Overlook
-    playRevealSwell() {
-      if (!this.initialized || this.muted) return;
-      const now = this.ctx.currentTime;
-      // Rich Dmaj9 chord: D3, A3, D4, F#4, A4, C#5, E5
-      const chord = [146.83, 220.0, 293.66, 369.99, 440.0, 554.37, 659.25];
-      chord.forEach((freq, idx) => {
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        const filter = this.ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(600, now);
-        filter.frequency.exponentialRampToValueAtTime(2400, now + 1.8);
-        filter.frequency.exponentialRampToValueAtTime(900, now + 5.2);
-
-        osc.type = idx < 2 ? 'triangle' : 'sine';
-        const startT = now + idx * 0.12;
-        osc.frequency.setValueAtTime(freq, startT);
-
-        const peak = idx < 2 ? 0.06 : 0.048;
-        gain.gain.setValueAtTime(0.0005, startT);
-        gain.gain.linearRampToValueAtTime(peak, startT + 1.1);
-        gain.gain.exponentialRampToValueAtTime(0.0005, startT + 5.0);
-
-        osc.connect(filter);
-        filter.connect(gain);
-        gain.connect(this.master);
-        osc.start(startT);
-        osc.stop(startT + 5.2);
-      });
-    }
-
     playNoteOpen() {
       if (!this.initialized || this.muted) return;
       const now = this.ctx.currentTime;
