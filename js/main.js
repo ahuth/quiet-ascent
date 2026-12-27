@@ -1549,6 +1549,13 @@
       this.heldMove = null;
     }
 
+    _campLookOffset(offset, input, limit) {
+      // Soften motion toward the edge, but respond immediately when reversing.
+      const fraction = offset / limit;
+      const gain = offset * input > 0 ? 1 - fraction * fraction : 1;
+      return THREE.MathUtils.clamp(offset + input * gain, -limit, limit);
+    }
+
     _updateCampView(dt) {
       const camp = this.level.campsites.find(c => c.id === 1);
       const { x, y, z } = this.playerPos;
@@ -1556,6 +1563,8 @@
         && y >= camp.pos.y - 1.5;
       if (inside !== this.mountainView) {
         this.mountainView = inside;
+        this.campYawOffset = 0;
+        this.campPitchOffset = 0;
         this.returnYaw = inside ? null : this.playerYaw - Math.PI;
       }
 
@@ -1574,10 +1583,19 @@
       if (!this.heldMove && Math.hypot(moveX, moveZ) > 0.01) {
         this.heldMove = { moveX, moveZ, yaw: this.camYaw };
       }
-      const yaw = inside ? Math.atan2(x - 248, z + 200) : this.returnYaw;
+      if (inside) {
+        // Apply input directly so it doesn't lag behind the slower automatic pan.
+        const yawOffset = this._campLookOffset(this.campYawOffset, -lookX, 0.28);
+        const pitchOffset = this._campLookOffset(this.campPitchOffset, lookY, 0.14);
+        this.camYaw += yawOffset - this.campYawOffset;
+        this.camPitch += pitchOffset - this.campPitchOffset;
+        this.campYawOffset = yawOffset;
+        this.campPitchOffset = pitchOffset;
+      }
+      const yaw = inside ? Math.atan2(x - 248, z + 200) + this.campYawOffset : this.returnYaw;
       const delta = yaw - this.camYaw;
       const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-      const tilt = (inside ? -0.54 : 0.2) - this.camPitch;
+      const tilt = (inside ? -0.54 + this.campPitchOffset : 0.2) - this.camPitch;
       // Ease into the pan as the view widens, keeping the return responsive.
       const turnRate = inside ? 2 * this.campBlend : 4;
       const blend = 1 - Math.exp(-turnRate * dt);
