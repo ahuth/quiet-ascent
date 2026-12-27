@@ -343,7 +343,7 @@
       if (!this.moveLookHintDone) {
         if (isTouch) {
           this.ui.showControlHint([
-            { key: 'Hold Left', label: 'Forward' },
+            { key: 'Swipe Up Left', label: 'Forward' },
             { key: 'Swipe Right', label: 'Look' },
           ]);
         } else if (isGamepad) {
@@ -359,7 +359,7 @@
         }
       } else if (!this.jumpHintDone && nearFirstJumps) {
         this.ui.showControlHint([
-          { key: isTouch ? 'Swipe Up Left' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
+          { key: isTouch ? 'Push Up Left (while moving)' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
         ]);
       } else {
         this.ui.hideControlHint();
