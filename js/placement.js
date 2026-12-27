@@ -153,23 +153,28 @@
     cairn: { grounded: true, solid: true, minAboveWater: 0.05 },
   };
 
-  function estimateTerrainSlope(world, x, z, step = 1.2) {
+  function estimateTerrainSlope(world, x, z, step = 1.2, centerY = undefined, earlyExitSlope = Infinity) {
     if (!world || !world.getGrottoGroundHeight) return 0;
-    const hC = world.getGrottoGroundHeight(x, z);
+    const hC = centerY !== undefined ? centerY : world.getGrottoGroundHeight(x, z);
     if (hC === null) return Infinity;
+    const diag = step * 0.7;
+    const invStep = 1 / step;
+    const invDiag = 1 / Math.hypot(diag, diag);
     const offsets = [
-      [step, 0], [-step, 0], [0, step], [0, -step],
-      [step * 0.7, step * 0.7], [-step * 0.7, step * 0.7],
-      [step * 0.7, -step * 0.7], [-step * 0.7, -step * 0.7],
+      [step, 0, invStep], [-step, 0, invStep], [0, step, invStep], [0, -step, invStep],
+      [diag, diag, invDiag], [-diag, diag, invDiag],
+      [diag, -diag, invDiag], [-diag, -diag, invDiag],
     ];
     let maxSlope = 0;
     for (let i = 0; i < offsets.length; i++) {
-      const [ox, oz] = offsets[i];
+      const [ox, oz, invD] = offsets[i];
       const hN = world.getGrottoGroundHeight(x + ox, z + oz);
       if (hN === null) return Infinity;
-      const dist = Math.hypot(ox, oz);
-      const s = Math.abs(hN - hC) / dist;
-      if (s > maxSlope) maxSlope = s;
+      const s = Math.abs(hN - hC) * invD;
+      if (s > maxSlope) {
+        maxSlope = s;
+        if (maxSlope > earlyExitSlope) return maxSlope;
+      }
     }
     return maxSlope;
   }
@@ -180,6 +185,21 @@
     if (!rule) {
       throw new Error(`Placement.checkHabitat: unknown assetType "${assetType}"`);
     }
+
+    // Fast spacing rejection first (pure arithmetic, 0 terrain queries)
+    const minSpacing = opts.minSpacing !== undefined ? opts.minSpacing : rule.minSpacing;
+    if (!opts.strict && minSpacing && opts.placed) {
+      const minSq = minSpacing * minSpacing;
+      for (let i = 0; i < opts.placed.length; i++) {
+        const p = opts.placed[i];
+        const dx = p.x - x;
+        const dz = p.z - z;
+        if (dx * dx + dz * dz < minSq) {
+          return { ok: false, reason: `too close to another ${assetType}`, y: null };
+        }
+      }
+    }
+
     const y = world && world.getGrottoGroundHeight ? world.getGrottoGroundHeight(x, z) : null;
     if (y === null) {
       const fail = { ok: false, reason: 'outside terrain bounds', y: null };
@@ -189,7 +209,12 @@
       return fail;
     }
 
-    const wl = world.getWaterLevel?.(x, z) ?? world.waterLevel ?? -Infinity;
+    // Fast region exclusion before expensive 8-neighbor slope checks (when not strict)
+    if (!opts.strict && opts.exclude && opts.exclude(x, z, y)) {
+      return { ok: false, reason: 'excluded by region filter', y };
+    }
+
+    const wl = world.getWaterLevel?.(x, z, y) ?? world.waterLevel ?? -Infinity;
     if (rule.minAboveWater !== undefined && y < wl + rule.minAboveWater) {
       const fail = {
         ok: false,
@@ -215,7 +240,7 @@
 
     let slope = 0;
     if (rule.maxSlope !== undefined) {
-      slope = estimateTerrainSlope(world, x, z);
+      slope = estimateTerrainSlope(world, x, z, 1.2, y, rule.maxSlope);
       if (slope > rule.maxSlope) {
         const fail = { ok: false, reason: `slope too steep (${slope.toFixed(2)} > ${rule.maxSlope})`, y };
         if (opts.strict && !opts.allowOverride) {
@@ -225,19 +250,19 @@
       }
     }
 
-    if (opts.exclude && opts.exclude(x, z, y)) {
-      return { ok: false, reason: 'excluded by region filter', y };
-    }
-
-    const minSpacing = opts.minSpacing !== undefined ? opts.minSpacing : rule.minSpacing;
-    if (minSpacing && opts.placed) {
-      const minSq = minSpacing * minSpacing;
-      for (let i = 0; i < opts.placed.length; i++) {
-        const p = opts.placed[i];
-        const dx = p.x - x;
-        const dz = p.z - z;
-        if (dx * dx + dz * dz < minSq) {
-          return { ok: false, reason: `too close to another ${assetType}`, y };
+    if (opts.strict) {
+      if (opts.exclude && opts.exclude(x, z, y)) {
+        return { ok: false, reason: 'excluded by region filter', y };
+      }
+      if (minSpacing && opts.placed) {
+        const minSq = minSpacing * minSpacing;
+        for (let i = 0; i < opts.placed.length; i++) {
+          const p = opts.placed[i];
+          const dx = p.x - x;
+          const dz = p.z - z;
+          if (dx * dx + dz * dz < minSq) {
+            return { ok: false, reason: `too close to another ${assetType}`, y };
+          }
         }
       }
     }

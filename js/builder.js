@@ -231,6 +231,9 @@
       this.waterways = [];
       this.cuts = [];
       this._bounds = null;
+      this._segIndex = null;
+      this._lastSpine = null;
+      this._lastSdf = 0;
     }
 
     addNode(spec) {
@@ -285,6 +288,7 @@
       this.edges.set(edge.id, edge);
       this.edgeList.push(edge);
       this._bounds = null;
+      this._segIndex = null;
       return edge;
     }
 
@@ -392,15 +396,20 @@
       return minD;
     }
 
-    // Smoothly-blended closest-point & elevation sampler across all edges (zero bend seams)
-    sampleSpine(x, z) {
-      let bestDist = Infinity;
-      let bestY = 0;
-      let bestW = 3.0;
-      let bestKind = 'dirt';
-      let wSum = 0;
-      let ySum = 0;
-      let widthSum = 0;
+    _buildSegmentIndex() {
+      const segAx = [];
+      const segAz = [];
+      const segVx = [];
+      const segVz = [];
+      const segInvLenSq = [];
+      const segAy = [];
+      const segDy = [];
+      const segAw = [];
+      const segDw = [];
+      const segKindA = [];
+      const segKindB = [];
+      let minZ = Infinity;
+      let maxZ = -Infinity;
 
       for (let e = 0; e < this.edgeList.length; e++) {
         const pts = this.edgeList[e].waypoints;
@@ -410,27 +419,127 @@
           const vx = b.x - a.x;
           const vz = b.z - a.z;
           const lenSq = vx * vx + vz * vz;
-          const t = THREE.MathUtils.clamp(((x - a.x) * vx + (z - a.z) * vz) / lenSq, 0, 1);
-          const px = a.x + vx * t;
-          const pz = a.z + vz * t;
-          const d = Math.hypot(x - px, z - pz);
-          const sy = a.y + (b.y - a.y) * t;
-          const sw = a.halfWidth + (b.halfWidth - a.halfWidth) * t;
-          if (d < bestDist) {
-            bestDist = d;
-            bestY = sy;
-            bestW = sw;
-            bestKind = t < 0.5 ? a.kind : b.kind;
-          }
-          const w = 1 / Math.pow(d + 1.2, 6);
-          wSum += w;
-          ySum += sy * w;
-          widthSum += sw * w;
+          segAx.push(a.x);
+          segAz.push(a.z);
+          segVx.push(vx);
+          segVz.push(vz);
+          segInvLenSq.push(lenSq > 0 ? 1 / lenSq : 0);
+          segAy.push(a.y);
+          segDy.push(b.y - a.y);
+          segAw.push(a.halfWidth);
+          segDw.push(b.halfWidth - a.halfWidth);
+          segKindA.push(a.kind);
+          segKindB.push(b.kind);
+          if (a.z < minZ) minZ = a.z;
+          if (b.z < minZ) minZ = b.z;
+          if (a.z > maxZ) maxZ = a.z;
+          if (b.z > maxZ) maxZ = b.z;
         }
       }
 
+      const count = segAx.length;
+      const cellSize = 32;
+      const padZ = 180;
+      const useBuckets = count > 140;
+      let bucketMinZ = 0;
+      let bucketCount = 0;
+      let typedBuckets = null;
+
+      if (useBuckets) {
+        bucketMinZ = Math.floor((minZ - padZ) / cellSize) * cellSize;
+        bucketCount = Math.max(1, Math.ceil((maxZ + padZ - bucketMinZ) / cellSize) + 1);
+        const buckets = new Array(bucketCount);
+        for (let b = 0; b < bucketCount; b++) buckets[b] = [];
+
+        for (let s = 0; s < count; s++) {
+          const z0 = Math.min(segAz[s], segAz[s] + segVz[s]) - padZ;
+          const z1 = Math.max(segAz[s], segAz[s] + segVz[s]) + padZ;
+          const b0 = Math.max(0, Math.floor((z0 - bucketMinZ) / cellSize));
+          const b1 = Math.min(bucketCount - 1, Math.floor((z1 - bucketMinZ) / cellSize));
+          for (let b = b0; b <= b1; b++) {
+            buckets[b].push(s);
+          }
+        }
+
+        typedBuckets = new Array(bucketCount);
+        for (let b = 0; b < bucketCount; b++) {
+          typedBuckets[b] = new Int32Array(buckets[b]);
+        }
+      }
+
+      this._segIndex = {
+        count,
+        ax: new Float64Array(segAx),
+        az: new Float64Array(segAz),
+        vx: new Float64Array(segVx),
+        vz: new Float64Array(segVz),
+        invLenSq: new Float64Array(segInvLenSq),
+        ay: new Float64Array(segAy),
+        dy: new Float64Array(segDy),
+        aw: new Float64Array(segAw),
+        dw: new Float64Array(segDw),
+        kindA: segKindA,
+        kindB: segKindB,
+        cellSize,
+        bucketMinZ,
+        bucketCount,
+        buckets: typedBuckets,
+      };
+      return this._segIndex;
+    }
+
+    // Smoothly-blended closest-point & elevation sampler across all edges (zero bend seams)
+    sampleSpine(x, z) {
+      const idx = this._segIndex || this._buildSegmentIndex();
+      let bestDistSq = Infinity;
+      let bestY = 0;
+      let bestW = 3.0;
+      let bestKind = 'dirt';
+      let wSum = 0;
+      let ySum = 0;
+      let widthSum = 0;
+
+      const { ax, az, vx, vz, invLenSq, ay, dy, aw, dw, kindA, kindB, buckets } = idx;
+      let bucket = null;
+      if (buckets !== null) {
+        const bIdx = Math.floor((z - idx.bucketMinZ) / idx.cellSize);
+        if (bIdx >= 0 && bIdx < idx.bucketCount && buckets[bIdx].length > 0) {
+          bucket = buckets[bIdx];
+        }
+      }
+      const len = bucket !== null ? bucket.length : idx.count;
+
+      for (let k = 0; k < len; k++) {
+        const s = bucket !== null ? bucket[k] : k;
+        const sax = ax[s];
+        const saz = az[s];
+        const svx = vx[s];
+        const svz = vz[s];
+        let t = ((x - sax) * svx + (z - saz) * svz) * invLenSq[s];
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const dx = x - (sax + svx * t);
+        const dz = z - (saz + svz * t);
+        const dSq = dx * dx + dz * dz;
+        const d = Math.sqrt(dSq);
+        const sy = ay[s] + dy[s] * t;
+        const sw = aw[s] + dw[s] * t;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestY = sy;
+          bestW = sw;
+          bestKind = t < 0.5 ? kindA[s] : kindB[s];
+        }
+        const u = d + 1.2;
+        const u2 = u * u;
+        const w = 1 / (u2 * u2 * u2);
+        wSum += w;
+        ySum += sy * w;
+        widthSum += sw * w;
+      }
+
       return {
-        dist: bestDist,
+        dist: bestDistSq < Infinity ? Math.sqrt(bestDistSq) : Infinity,
         y: wSum > 0 ? ySum / wSum : bestY,
         width: wSum > 0 ? widthSum / wSum : bestW,
         kind: bestKind,
@@ -438,8 +547,8 @@
     }
 
     // Signed distance to the carved playable region (<= 0 means inside a clearing or trail corridor)
-    signedDistanceToPlayable(x, z) {
-      const s = this.sampleSpine(x, z);
+    signedDistanceToPlayable(x, z, precomputedSpine = null) {
+      const s = precomputedSpine || this.sampleSpine(x, z);
       let sdf = s.dist - s.width;
       for (let i = 0; i < this.nodeList.length; i++) {
         const n = this.nodeList[i];
@@ -515,6 +624,7 @@
     // Carve-first continuous heightfield evaluation:
     // Playable nodes/edges are carved smoothly; everything outside rises into continuous cliff walls!
     getGroundHeight(x, z) {
+      this._lastSpine = null;
       const b = this.computeTerrainBounds();
       if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return null;
 
@@ -532,11 +642,13 @@
 
       // 2. Sample continuous trail spine
       const s = this.sampleSpine(x, z);
+      this._lastSpine = s;
       let y = this.heightProfile ? this.heightProfile(x, z, s.y) : s.y;
 
       // 3. Natural wooded embankments + continuous enclosing cliff walls in the NEGATIVE SPACE of the graph!
       // Any new edge or node added to the graph automatically carves through these walls.
-      const sdf = this.signedDistanceToPlayable(x, z);
+      const sdf = this.signedDistanceToPlayable(x, z, s);
+      this._lastSdf = sdf;
       if (sdf > 0) {
         const inVista = this.isInVistaArc(x, z);
         // Gentle wooded shoulder right beside the trail
@@ -611,12 +723,13 @@
       return y;
     }
 
-    getWaterLevel(x, z) {
+    getWaterLevel(x, z, precomputedGroundY) {
+      let gy = precomputedGroundY;
       for (let i = 0; i < this.waterways.length; i++) {
         const ww = this.waterways[i];
         const wb = ww.bounds;
         if (wb && (x < wb.minX || x > wb.maxX || z < wb.minZ || z > wb.maxZ)) continue;
-        const gy = this.getGroundHeight(x, z);
+        if (gy === undefined) gy = this.getGroundHeight(x, z);
         if (gy !== null && gy < ww.waterLevel - 0.06) return ww.waterLevel;
       }
       return null;

@@ -44,28 +44,15 @@
       this.renderer.toneMappingExposure = 1.08;
 
       this.scene = new THREE.Scene();
-      this.textures = new QA.TextureLibrary(this.renderer);
-      if (this.textures.envMap) {
-        this.scene.environment = this.textures.envMap;
-      }
       this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 700);
 
-      // Core modules
+      // Core non-world modules
       this.sound = new QA.SoundManager();
       this.input = new QA.InputManager(this.canvas);
       this.ui = new QA.UIManager();
-      this.world = new QA.MountainWorld(this.scene, this.textures);
-      this.level = new QA.Phase1Level(this.scene, this.world, this.textures);
-      if (QA.Placement && QA.Placement.validateLevel) {
-        const levelErrors = QA.Placement.validateLevel(this.world, this.level);
-        if (levelErrors.length > 0) {
-          this._showValidationBanner(levelErrors);
-        }
-      }
-      if (new URLSearchParams(location.search).get('style') !== 'classic') {
-        QA.applyEvening(this.world, this.level);
-      }
-      this.ada = new QA.AdaCharacter(this.scene, this.textures);
+      this.loadingScreen = document.getElementById('loading-screen');
+      this.loadingBarFill = document.getElementById('loading-bar-fill');
+      this.loadingStatus = document.getElementById('loading-status');
 
       // Game progression & Woodland Camp view
       this.elapsedTime = 0;
@@ -83,10 +70,10 @@
       this.jumpHintDone = false;
       this.jumpHintDismissTimer = 0;
 
-      // Player physics state
-      this.currentCamp = this.level.campsites[0];
+      // Player physics state (populated once level is built)
+      this.currentCamp = null;
       this.highestCampId = 0;
-      this.playerPos = this.currentCamp.spawnPos.clone();
+      this.playerPos = new THREE.Vector3();
       this.playerVel = new THREE.Vector3();
       this.playerYaw = Math.PI; // Facing North (-Z) through Base Camp toward the Timber Archway!
       this.grounded = true;
@@ -121,29 +108,18 @@
 
       // Orbit Camera state
       this.camYaw = 0.0; // 0 = camera behind Ada at +Z looking toward -Z (Archway & Grotto)
-      this.camPitch = 0.22;
+      this.camPitch = 0.2;
       this.camDist = 7.4;
       this.currentCamDist = 7.4;
       this.currentFov = 58;
-      this.camLookTarget = this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0));
+      this.camLookTarget = new THREE.Vector3();
       this.camRaycaster = new THREE.Raycaster();
-      this.cameraOccluders = [...this.level.cameraOccluders, ...this.world.cameraOccluders];
-      this.allWallColliders = [...this.level.wallColliders, ...this.world.wallColliders];
-
-      // Build 2D spatial hash grids (12m cells) for O(1) collision & ground lookups as world grows
+      this.cameraOccluders = [];
+      this.allWallColliders = [];
       this._gridCellSize = 12;
       this._wallGrid = new Map();
       this._platGrid = new Map();
-      this._buildSpatialGrids();
-
-      // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
-      this.scene.updateMatrixWorld(true);
-      this.occluderBounds = this.cameraOccluders.map((mesh) => {
-        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-        const sphere = mesh.geometry.boundingSphere.clone();
-        sphere.applyMatrix4(mesh.matrixWorld);
-        return { mesh, center: sphere.center, radius: sphere.radius };
-      });
+      this.occluderBounds = [];
       this._nearbyOccluders = [];
 
       // Reusable scratch vectors for zero-GC 60fps loops
@@ -156,12 +132,7 @@
       this._baseTarget = new THREE.Vector3();
       this._fwdHoriz = new THREE.Vector3();
 
-      // Place Ada at Base Camp and start directly in gameplay
-      this.ada.group.position.copy(this.playerPos);
-      this.ada.group.rotation.y = this.playerYaw;
       this.input.allowPointerLock = !this.playtestMode;
-      this.camYaw = 0.0;
-      this.camPitch = 0.2;
 
       this._bindUIEvents();
       this._bindAudioUnlock();
@@ -176,6 +147,12 @@
       });
 
       if (this.playtestMode) {
+        this._hideLoadingScreen(true);
+        this._initTexturesAndWorld();
+        this._initLevel();
+        this._initEveningAndAda();
+        this._runLevelValidation();
+        this._finishWorldSetup();
         this.input.setVirtualMode(true);
         this.renderCurrentFrame();
         if (QA.PlaytestController) {
@@ -183,8 +160,106 @@
           window.playtest = this.playtest;
         }
       } else {
-        this._loop();
+        this._startStagedInit();
       }
+    }
+
+    _setLoadingProgress(pct, label) {
+      if (this.loadingBarFill) this.loadingBarFill.style.width = `${pct}%`;
+      if (this.loadingStatus && label) this.loadingStatus.textContent = label;
+    }
+
+    _hideLoadingScreen(immediate = false) {
+      if (!this.loadingScreen) return;
+      if (immediate) {
+        this.loadingScreen.classList.add('hidden');
+        return;
+      }
+      this.loadingScreen.classList.add('fade-out');
+      setTimeout(() => {
+        if (this.loadingScreen) this.loadingScreen.classList.add('hidden');
+      }, 450);
+    }
+
+    _initTexturesAndWorld() {
+      this.textures = new QA.TextureLibrary(this.renderer);
+      if (this.textures.envMap) {
+        this.scene.environment = this.textures.envMap;
+      }
+      this.world = new QA.MountainWorld(this.scene, this.textures);
+    }
+
+    _initLevel() {
+      this.level = new QA.Phase1Level(this.scene, this.world, this.textures);
+    }
+
+    _initEveningAndAda() {
+      if (new URLSearchParams(location.search).get('style') !== 'classic') {
+        QA.applyEvening(this.world, this.level);
+      }
+      this.ada = new QA.AdaCharacter(this.scene, this.textures);
+    }
+
+    _runLevelValidation() {
+      if (QA.Placement && QA.Placement.validateLevel) {
+        const levelErrors = QA.Placement.validateLevel(this.world, this.level);
+        if (levelErrors.length > 0) {
+          this._showValidationBanner(levelErrors);
+        }
+      }
+    }
+
+    _finishWorldSetup() {
+      this.currentCamp = this.level.campsites[0];
+      this.playerPos.copy(this.currentCamp.spawnPos);
+      this.camLookTarget.copy(this.playerPos).add(new THREE.Vector3(0, 1.15, 0));
+
+      this.cameraOccluders = [...this.level.cameraOccluders, ...this.world.cameraOccluders];
+      this.allWallColliders = [...this.level.wallColliders, ...this.world.wallColliders];
+      this._buildSpatialGrids();
+
+      // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
+      this.scene.updateMatrixWorld(true);
+      this.occluderBounds = this.cameraOccluders.map((mesh) => {
+        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+        const sphere = mesh.geometry.boundingSphere.clone();
+        sphere.applyMatrix4(mesh.matrixWorld);
+        return { mesh, center: sphere.center, radius: sphere.radius };
+      });
+
+      this.ada.group.position.copy(this.playerPos);
+      this.ada.group.rotation.y = this.playerYaw;
+    }
+
+    _startStagedInit() {
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      (async () => {
+        this._setLoadingProgress(24, 'Shaping the valley…');
+        await nextFrame();
+        this._initTexturesAndWorld();
+
+        this._setLoadingProgress(56, 'Building the trail…');
+        await nextFrame();
+        this._initLevel();
+
+        this._setLoadingProgress(82, 'Lighting the foothills…');
+        await nextFrame();
+        this._initEveningAndAda();
+        this._finishWorldSetup();
+
+        this._setLoadingProgress(95, 'Preparing the view…');
+        await nextFrame();
+        // Compile WebGL shaders & render the initial shadow map behind the loading veil
+        this.renderCurrentFrame();
+
+        this._setLoadingProgress(100, 'Ready');
+        this.lastFrameTime = performance.now();
+        this._hideLoadingScreen(false);
+        this._loop();
+
+        // Run dev invariant check right after the first interactive frame
+        setTimeout(() => this._runLevelValidation(), 0);
+      })();
     }
 
     _initDustPool() {

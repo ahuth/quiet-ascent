@@ -528,8 +528,8 @@
       return this.graph.getGroundHeight(x, z);
     }
 
-    getWaterLevel(x, z) {
-      return this.graph.getWaterLevel(x, z);
+    getWaterLevel(x, z, precomputedGroundY) {
+      return this.graph.getWaterLevel(x, z, precomputedGroundY);
     }
 
     // Continuous terrain gradient (dh/dx, dh/dz) for smooth slope-based cliff collision
@@ -559,7 +559,13 @@
       geo.translate(cx, 0, cz);
 
       const pos = geo.attributes.position;
-      const colors = [];
+      const vertCount = pos.count;
+      const colors = new Float32Array(vertCount * 3);
+      const vertDist = new Float32Array(vertCount);
+      const vertWidth = new Float32Array(vertCount);
+      const vertKind = new Array(vertCount);
+      const vertSdf = new Float32Array(vertCount);
+      const vertInWater = new Uint8Array(vertCount);
 
       const cLushGrass = new THREE.Color(0x3a9e30);
       const cSunMeadow = new THREE.Color(0x52b83e);
@@ -570,51 +576,70 @@
       const cCragRock = new THREE.Color(0x526375);
       const cCliffHigh = new THREE.Color(0x6d7f91);
 
-      // Pass A: set vertex heights first so we can compute exact per-vertex slopes
-      for (let i = 0; i < pos.count; i++) {
+      // Pass A: set vertex heights first and cache spine/water metadata for Pass B & evening meadow
+      for (let i = 0; i < vertCount; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
         const y = this.getGrottoGroundHeight(x, z);
-        pos.setY(i, y === null ? -2.0 : y);
+        const safeY = y === null ? -2.0 : y;
+        pos.setY(i, safeY);
+
+        let s = this.graph._lastSpine;
+        let sdf = this.graph._lastSdf;
+        if (!s) {
+          s = this.graph.sampleSpine(x, z);
+          sdf = this.graph.signedDistanceToPlayable(x, z, s);
+        }
+        vertDist[i] = s.dist;
+        vertWidth[i] = s.width;
+        vertKind[i] = s.kind;
+        vertSdf[i] = sdf;
+        vertInWater[i] = this.getWaterLevel(x, z, safeY) !== null ? 1 : 0;
       }
 
       // Pass B: color by trail surface, waterbed, and steep continuous cliff rock faces!
       const colsPerRow = wSegs + 1;
-      const dxStep = w / wSegs;
-      const dzStep = d / dSegs;
+      const inv2Dx = 1 / (2 * (w / wSegs));
+      const inv2Dz = 1 / (2 * (d / dSegs));
+      const col = new THREE.Color();
+      const rockCol = new THREE.Color();
+      const grassCol = new THREE.Color();
 
-      for (let i = 0; i < pos.count; i++) {
+      for (let i = 0; i < vertCount; i++) {
         const x = pos.getX(i);
         const safeY = pos.getY(i);
         const z = pos.getZ(i);
 
         const colIdx = i % colsPerRow;
-        const rowIdx = Math.floor(i / colsPerRow);
+        const rowIdx = (i - colIdx) / colsPerRow;
         const yL = colIdx > 0 ? pos.getY(i - 1) : safeY;
         const yR = colIdx < wSegs ? pos.getY(i + 1) : safeY;
         const yU = rowIdx > 0 ? pos.getY(i - colsPerRow) : safeY;
         const yD = rowIdx < dSegs ? pos.getY(i + colsPerRow) : safeY;
-        const slope = Math.hypot((yR - yL) / (2 * dxStep), (yD - yU) / (2 * dzStep));
+        const sx = (yR - yL) * inv2Dx;
+        const sz = (yD - yU) * inv2Dz;
+        const slope = Math.sqrt(sx * sx + sz * sz);
 
-        const col = new THREE.Color();
         const patch = 0.5 + 0.5 * Math.sin(x * 0.13 + 0.6) * Math.cos(z * 0.11 - 0.3);
-        const s = this.graph.sampleSpine(x, z);
-        const inWater = this.getWaterLevel(x, z) !== null;
+        const sDist = vertDist[i];
+        const sWidth = vertWidth[i];
+        const sKind = vertKind[i];
+        const inWater = vertInWater[i] === 1;
 
-        if (s.kind === 'cave' && z < -337 && z > -373) {
+        if (sKind === 'cave' && z < -337 && z > -373) {
           col.lerpColors(cCragRock, cCreekSand, patch * 0.65).multiplyScalar(0.6);
         } else if (inWater) {
           col.lerpColors(cCreekSand, cCragRock, 0.45);
         } else if (slope > 0.78) {
           // Continuous rocky cliff face wherever negative-space valley walls rise steeply!
           const rockT = THREE.MathUtils.smoothstep(slope, 0.78, 1.35);
-          const rockCol = cCragRock.clone().lerp(cCliffHigh, THREE.MathUtils.clamp((safeY - 10) / 45, 0, 1));
-          const grassCol = new THREE.Color().lerpColors(cShadeMoss, cLushGrass, patch);
+          rockCol.lerpColors(cCragRock, cCliffHigh, THREE.MathUtils.clamp((safeY - 10) / 45, 0, 1));
+          grassCol.lerpColors(cShadeMoss, cLushGrass, patch);
           col.lerpColors(grassCol, rockCol, rockT);
-        } else if (s.dist < s.width * 0.85 && s.kind !== 'cave' && s.kind !== 'marsh' && s.kind !== 'creek' && s.kind !== 'upperRiver') {
-          const pathCol = s.kind === 'rocky' ? cRockyPath : cWarmPath;
-          const edgeBlend = THREE.MathUtils.smoothstep(s.dist, s.width * 0.42, s.width * 0.85);
-          col.lerpColors(pathCol, s.kind === 'rocky' ? cCragRock : cSunMeadow, edgeBlend);
+        } else if (sDist < sWidth * 0.85 && sKind !== 'cave' && sKind !== 'marsh' && sKind !== 'creek' && sKind !== 'upperRiver') {
+          const pathCol = sKind === 'rocky' ? cRockyPath : cWarmPath;
+          const edgeBlend = THREE.MathUtils.smoothstep(sDist, sWidth * 0.42, sWidth * 0.85);
+          col.lerpColors(pathCol, sKind === 'rocky' ? cCragRock : cSunMeadow, edgeBlend);
         } else if (z < -170 && Math.hypot(x - 6, z + 272) > 10) {
           col.lerpColors(cShadeMoss, cCreekSand, 0.2 + patch * 0.48);
         } else if (z < -100 && z > -152 && x < 24) {
@@ -625,7 +650,10 @@
           col.lerpColors(cShadeMoss, cLushGrass, patch);
         }
 
-        colors.push(col.r, col.g, col.b);
+        const c3 = i * 3;
+        colors[c3] = col.r;
+        colors[c3 + 1] = col.g;
+        colors[c3 + 2] = col.b;
       }
 
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -636,6 +664,7 @@
         gradientMap: this.textures ? this.textures.toonRampSoft : null,
       });
       const floor = new THREE.Mesh(geo, floorMat);
+      floor.userData = { vertDist, vertSdf, vertInWater };
       floor.receiveShadow = true;
       floor.matrixAutoUpdate = false;
       floor.updateMatrix();
@@ -1239,10 +1268,13 @@
       const sInst = new THREE.Vector3();
 
       const bushSpots = P.scatterInHabitat(this, 'bush', sampleTrees, 48, this.rand, {
-        exclude: (x, z) =>
-          excludeTrailAndClearings(x, z) ||
-          this.distanceToTrail(x, z) < 3.6 ||
-          this.distanceToTrail(x, z) > 12.0,
+        exclude: (x, z) => {
+          if (this.graph.isInsideClearing(x, z)) return true;
+          const d = this.distanceToTrail(x, z);
+          if (d < 4.5 || d > 12.0) return true;
+          if (this.builder && this.builder.isBlockedForFoliage(x, z, 2.2)) return true;
+          return false;
+        },
         maxAttempts: 1800,
       });
       for (const spot of bushSpots) {

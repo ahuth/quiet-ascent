@@ -124,18 +124,28 @@
   function seedMeadow(w, random) {
     const ground = w.meadow.geometry;
     const points = ground.attributes.position;
+    const meta = w.meadow.userData || {};
+    const vertDist = meta.vertDist || null;
+    const vertSdf = meta.vertSdf || null;
+    const vertInWater = meta.vertInWater || null;
     const positions = [], colors = [];
     const gold = new THREE.Color(0xe8bf58), green = new THREE.Color(0x596530);
     const blossom = new THREE.Color(), grass = new THREE.Color();
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = 0; i < ground.index.count; i += 3) {
-      a.fromBufferAttribute(points, ground.index.getX(i));
+      const ia = ground.index.getX(i);
+      a.fromBufferAttribute(points, ia);
       if (a.x < -30 || a.x > 56 || a.z > 102 || a.y < -0.2) continue;
       if (a.z < -336 && a.z > -374 && a.x < 1) continue;
-      if (a.z < -164 && (w.getWaterLevel(a.x, a.z) !== null ||
-          w.graph.signedDistanceToPlayable(a.x, a.z) > 3)) continue;
+      if (a.z < -164) {
+        const inW = vertInWater ? vertInWater[ia] === 1 : w.getWaterLevel(a.x, a.z, a.y) !== null;
+        if (inW) continue;
+        const sdf = vertSdf ? vertSdf[ia] : w.graph.signedDistanceToPlayable(a.x, a.z);
+        if (sdf > 3) continue;
+      }
       if (Math.hypot(a.x + 8, a.z - 88) < 9.5) continue;
-      if (w.distanceToTrail && w.distanceToTrail(a.x, a.z) < 2.9) continue;
+      const trailDist = vertDist ? vertDist[ia] : (w.distanceToTrail ? w.distanceToTrail(a.x, a.z) : Infinity);
+      if (trailDist < 2.9) continue;
       b.fromBufferAttribute(points, ground.index.getX(i + 1));
       c.fromBufferAttribute(points, ground.index.getX(i + 2));
       const patch = Math.sin(a.x * 0.92 + a.z * 0.36) + Math.cos(a.z * 1.24);
