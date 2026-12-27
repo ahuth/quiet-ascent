@@ -15,6 +15,16 @@
       const ptParam = urlParams.get('playtest');
       this.playtestMode = ptParam === 'true' || ptParam === '1';
 
+      // Native display refresh rate (120Hz+ on ProMotion / high-refresh displays) with
+      // optional ?fps=60 override and lightweight adaptive 60fps fallback for slower GPUs.
+      const fpsParam = Number(urlParams.get('fps'));
+      this._forcedFpsCap = fpsParam === 60 ? 60 : 0;
+      this._adaptiveCap60 = this._forcedFpsCap === 60;
+      this._avgFrameIntervalMs = 16.67;
+      this._avgFrameWorkMs = 2.0;
+      this._slowHighRefreshFrames = 0;
+      this._fastCappedFrames = 0;
+
       this.canvas = document.getElementById('game-canvas');
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
@@ -1656,13 +1666,48 @@
 
       const now = performance.now();
       const elapsedMs = now - this.lastFrameTime;
-      // Cap at 60 FPS so 120Hz ProMotion displays don't double CPU/GPU heat
-      if (elapsedMs < 15.5) return;
+
+      // Only throttle to 60fps if explicitly requested (?fps=60) or adaptive fallback engaged
+      if (this._adaptiveCap60 && elapsedMs < 15.5) return;
+      if (elapsedMs < 1.0) return;
 
       const dt = Math.min(0.05, elapsedMs / 1000);
       this.lastFrameTime = now;
 
       this._step(dt, true);
+
+      // Lightweight adaptive high-refresh pacing: if a >60Hz device can't sustain smooth
+      // high refresh (juddering between 10.5–15.2ms or >7.2ms JS/render work), lock cleanly
+      // to 60fps; unlock back to native refresh if work drops comfortably below 4.2ms.
+      if (!this._forcedFpsCap && elapsedMs < 50) {
+        const workMs = performance.now() - now;
+        this._avgFrameIntervalMs = this._avgFrameIntervalMs * 0.92 + elapsedMs * 0.08;
+        this._avgFrameWorkMs = this._avgFrameWorkMs * 0.92 + workMs * 0.08;
+
+        if (!this._adaptiveCap60) {
+          const judderingHighHz = this._avgFrameIntervalMs > 10.5 && this._avgFrameIntervalMs < 15.2;
+          if (judderingHighHz || this._avgFrameWorkMs > 7.2) {
+            this._slowHighRefreshFrames++;
+            if (this._slowHighRefreshFrames > 90) {
+              this._adaptiveCap60 = true;
+              this._slowHighRefreshFrames = 0;
+              this._fastCappedFrames = 0;
+            }
+          } else {
+            this._slowHighRefreshFrames = Math.max(0, this._slowHighRefreshFrames - 2);
+          }
+        } else {
+          if (this._avgFrameWorkMs < 4.2) {
+            this._fastCappedFrames++;
+            if (this._fastCappedFrames > 240) {
+              this._adaptiveCap60 = false;
+              this._fastCappedFrames = 0;
+            }
+          } else {
+            this._fastCappedFrames = 0;
+          }
+        }
+      }
     }
 
     _showValidationBanner(errors) {
