@@ -1837,8 +1837,11 @@
         this.stepTimer = 0.12;
       }
 
-      // Gentle respawn only if Ada leaps off the sheer Woodland Camp cliff overlook into the valley below
-      const fellOffWorldEdge = (this.playerPos.x >= 58.2 && this.playerPos.y < 14.0) || this.playerPos.y < -15.0;
+      // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
+      const overVistaDrop = this.world && this.world.graph && this.world.graph._vistaCliffDrop
+        ? this.world.graph._vistaCliffDrop(this.playerPos.x, this.playerPos.z) > 0
+        : this.playerPos.x >= 58.2;
+      const fellOffWorldEdge = (overVistaDrop && this.playerPos.y < 14.0) || this.playerPos.y < -15.0;
       if (fellOffWorldEdge) {
         this._triggerRespawn();
         return;

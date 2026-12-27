@@ -613,12 +613,28 @@
 
       this._bounds = {
         minX: minX - margin,
-        maxX: vistaCliffX !== null ? vistaCliffX : maxX + margin,
+        maxX: Math.max(maxX + margin, vistaCliffX !== null ? vistaCliffX : -Infinity),
         minZ: minZ - margin,
         maxZ: maxZ + margin,
         vistaCliffX,
       };
       return this._bounds;
+    }
+
+    // Smooth 0..1 weight for carving a sheer dropoff past a node's declared vistaArc.cliffX.
+    _vistaCliffDrop(x, z) {
+      let drop = 0;
+      for (let i = 0; i < this.nodeList.length; i++) {
+        const va = this.nodeList[i].vistaArc;
+        if (!va || va.cliffX === undefined || x <= va.cliffX) continue;
+        let zWeight = 1;
+        if (va.zMin !== undefined) zWeight *= THREE.MathUtils.smoothstep(z, va.zMin - 4, va.zMin + 1);
+        if (va.zMax !== undefined) zWeight *= 1 - THREE.MathUtils.smoothstep(z, va.zMax - 1, va.zMax + 4);
+        if (zWeight <= 0) continue;
+        const xWeight = THREE.MathUtils.smoothstep(x, va.cliffX, va.cliffX + 6);
+        drop = Math.max(drop, xWeight * zWeight);
+      }
+      return drop;
     }
 
     // Carve-first continuous heightfield evaluation:
@@ -692,17 +708,6 @@
         }
       }
 
-      // 4b. Enclose the eastern rim north of any vista arc so marsh waterways or wide
-      // trails near vistaCliffX can never open an abrupt world-edge dropoff.
-      if (b.vistaCliffX !== null && !this.isInVistaArc(x, z)) {
-        const northOfVista = THREE.MathUtils.smoothstep(-z, 168, 182);
-        const rimT = THREE.MathUtils.smoothstep(x, b.maxX - 9.0, b.maxX);
-        if (northOfVista > 0 && rimT > 0) {
-          const crag = 1.0 + 0.14 * Math.sin(z * 0.17 + 0.4) + 0.08 * Math.cos(z * 0.37 - x * 0.21);
-          y += 16.5 * Math.pow(rimT, 1.45) * crag * northOfVista;
-        }
-      }
-
       // 5. Carve local trail dips/gullies
       for (let i = 0; i < this.cuts.length; i++) {
         const cut = this.cuts[i];
@@ -729,6 +734,23 @@
             y = THREE.MathUtils.lerp(n.y, y, fade);
           }
         }
+      }
+
+      // 7. Universal non-vista perimeter enclosure: guarantees no waterway, cut,
+      // clearing, or wide trail can ever open a dropoff at any of the 4 terrain rims.
+      if (!this.isInVistaArc(x, z)) {
+        const edgeDist = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
+        const rimT = 1 - THREE.MathUtils.smoothstep(edgeDist, 0, 10);
+        if (rimT > 0) {
+          const crag = 1.0 + 0.14 * Math.sin(x * 0.19 + z * 0.17) + 0.08 * Math.cos(z * 0.31 - x * 0.23);
+          y += 22 * Math.pow(rimT, 1.45) * crag;
+        }
+      }
+
+      // 8. Local vista cliff plunge: carves sheer overlook dropoffs only past declared vistaArc.cliffX.
+      const vistaDrop = this._vistaCliffDrop(x, z);
+      if (vistaDrop > 0) {
+        y = THREE.MathUtils.lerp(y, -38, vistaDrop);
       }
 
       return y;

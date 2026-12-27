@@ -491,6 +491,33 @@
   }
   if (canWalk(stairLip, upperLip)) errors.push('Stair washout can be walked straight up');
 
+  // Universal non-vista perimeter invariant: all 4 terrain rims outside declared
+  // vista arcs must have an impassable enclosing slope (> 1.28) within 10m of the edge.
+  const rimChecks = [
+    { name: 'west', fixed: bounds.minX, dir: 1, axis: 'x', from: bounds.minZ + 4, to: bounds.maxZ - 4 },
+    { name: 'east', fixed: bounds.maxX, dir: -1, axis: 'x', from: bounds.minZ + 4, to: bounds.maxZ - 4 },
+    { name: 'north', fixed: bounds.minZ, dir: 1, axis: 'z', from: bounds.minX + 4, to: bounds.maxX - 4 },
+    { name: 'south', fixed: bounds.maxZ, dir: -1, axis: 'z', from: bounds.minX + 4, to: bounds.maxX - 4 },
+  ];
+  for (const rim of rimChecks) {
+    for (let t = rim.from; t <= rim.to; t += 4) {
+      const rx = rim.axis === 'x' ? rim.fixed + rim.dir * 0.5 : t;
+      const rz = rim.axis === 'z' ? rim.fixed + rim.dir * 0.5 : t;
+      if (world.graph.isInVistaArc(rx, rz)) continue;
+      let maxSlope = 0;
+      for (let d = 1; d <= 10; d++) {
+        const px = rim.axis === 'x' ? rim.fixed + rim.dir * d : t;
+        const pz = rim.axis === 'z' ? rim.fixed + rim.dir * d : t;
+        const grad = world.getTerrainGradient(px, pz, 0.65);
+        if (grad && grad.slope > maxSlope) maxSlope = grad.slope;
+      }
+      if (maxSlope <= 1.28) {
+        errors.push(`Unenclosed ${rim.name} terrain perimeter near (${rx.toFixed(1)}, ${rz.toFixed(1)}) (max slope ${maxSlope.toFixed(2)})`);
+        break;
+      }
+    }
+  }
+
   // Outside a vista arc, players must not be able to jump/run off the eastern world edge.
   for (const [startX, startY, startZ] of [
     [46, 9.25, -236], [46, 9.25, -241], [46, 9.25, -246], [46, 9.25, -250],
