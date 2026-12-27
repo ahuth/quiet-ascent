@@ -111,26 +111,47 @@
       const matMouth = new THREE.MeshToonMaterial({ color: 0xb85c54, gradientMap: rampSoft });
       const matCheek = new THREE.MeshToonMaterial({ color: 0xeda090, gradientMap: rampSoft });
 
-      // Legs (nimble child-like proportions, standing height ~1.30m)
-      this.leftLeg = new THREE.Group();
-      this.leftLeg.position.set(-0.105, 0.37, 0);
-      const lLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.28, 8), matPants);
-      lLeg.position.y = -0.14;
-      lLeg.castShadow = true;
-      const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.1, 0.165), matBoots);
-      lBoot.position.set(0, -0.32, 0.03);
-      lBoot.castShadow = true;
-      this.leftLeg.add(lLeg, lBoot);
+      // Articulated legs (thigh -> knee -> shin -> ankle/boot; standing height ~1.30m, sole at y = 0)
+      const buildLeg = (side) => {
+        const hip = new THREE.Group();
+        hip.position.set(side * 0.105, 0.37, 0);
 
-      this.rightLeg = new THREE.Group();
-      this.rightLeg.position.set(0.105, 0.37, 0);
-      const rLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.28, 8), matPants);
-      rLeg.position.y = -0.14;
-      rLeg.castShadow = true;
-      const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.1, 0.165), matBoots);
-      rBoot.position.set(0, -0.32, 0.03);
-      rBoot.castShadow = true;
-      this.rightLeg.add(rLeg, rBoot);
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.052, 0.145, 8), matPants);
+        thigh.position.y = -0.0725;
+        thigh.castShadow = true;
+        hip.add(thigh);
+
+        const knee = new THREE.Group();
+        knee.position.set(0, -0.145, 0);
+        const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), matPants);
+        knee.add(kneeCap);
+
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.145, 8), matPants);
+        shin.position.y = -0.0725;
+        shin.castShadow = true;
+        knee.add(shin);
+
+        const foot = new THREE.Group();
+        foot.position.set(0, -0.145, 0);
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.1, 0.165), matBoots);
+        boot.position.set(0, -0.03, 0.03);
+        boot.castShadow = true;
+        foot.add(boot);
+
+        knee.add(foot);
+        hip.add(knee);
+        return { hip, knee, foot };
+      };
+
+      const leftRig = buildLeg(-1);
+      this.leftLeg = leftRig.hip;
+      this.leftKnee = leftRig.knee;
+      this.leftFoot = leftRig.foot;
+
+      const rightRig = buildLeg(1);
+      this.rightLeg = rightRig.hip;
+      this.rightKnee = rightRig.knee;
+      this.rightFoot = rightRig.foot;
 
       this.bodyPivot.add(this.leftLeg, this.rightLeg);
 
@@ -536,26 +557,39 @@
       const invSqrt = 1 / Math.sqrt(Math.max(0.55, this.squash));
 
       const targetCrouch = crouching && grounded && !clambering && !swimming && !sliding ? 1 : 0;
-      this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 16);
+      this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 13);
 
       // Smooth forward horizontal tilt when underwater diving/swimming, or lean back during a Slide!
       const targetDiveTilt = diving ? 1.12 : swimming && horizSpeed > 0.8 ? 0.34 : sliding ? -0.44 : 0;
       this.diveTilt += (targetDiveTilt - this.diveTilt) * Math.min(1, dt * 11);
       this.bodyPivot.rotation.x = this.diveTilt;
 
-      const crouchScaleY = sliding ? 0.78 : 1 - this.crouchBlend * 0.34;
-      const crouchScaleXZ = sliding ? 1.08 : 1 + this.crouchBlend * 0.14;
-      this.bodyPivot.scale.set(invSqrt * crouchScaleXZ, this.squash * crouchScaleY, invSqrt * crouchScaleXZ);
+      // Preserve Ada's true proportions during crouch/slide (only transient jump/land squash-and-stretch applies here)
+      this.bodyPivot.scale.set(invSqrt, this.squash, invSqrt);
 
       const speedNorm = Math.min(1, horizSpeed / 7.2);
+      const lerp = THREE.MathUtils.lerp;
+
+      // Default standing hip offsets & head pitch (overridden smoothly by crouch/slide below)
+      let targetHipY = 0.37;
+      let targetHipX = 0.105;
+      let targetHipZ = 0;
+      let targetHeadRx = 0;
+      let targetTorsoZ = 0;
 
       if (sliding && grounded) {
         // Athletic low forward slide! Lead foot out, trailing knee tucked, arms wide for balance
         this.animTime += dt * 7;
-        this.torso.position.y = 0.34;
-        this.torso.rotation.x = -0.18;
+        targetHipY = 0.20;
+        targetHeadRx = 0.34;
+        this.torso.position.y = 0.36;
+        this.torso.rotation.x = -0.14;
         this.leftLeg.rotation.x = -1.28;
-        this.rightLeg.rotation.x = 0.78;
+        this.leftKnee.rotation.x = 0.24;
+        this.leftFoot.rotation.x = 0.38;
+        this.rightLeg.rotation.x = -0.42;
+        this.rightKnee.rotation.x = 1.92;
+        this.rightFoot.rotation.x = -0.62;
         this.leftArm.rotation.x = 0.35;
         this.rightArm.rotation.x = -0.55;
         this.leftArm.rotation.z = 0.48;
@@ -568,6 +602,10 @@
         const stroke = Math.sin(this.animTime) * 0.85;
         this.leftLeg.rotation.x = kick;
         this.rightLeg.rotation.x = -kick;
+        this.leftKnee.rotation.x = Math.max(0, -kick) * 0.45;
+        this.rightKnee.rotation.x = Math.max(0, kick) * 0.45;
+        this.leftFoot.rotation.x = 0.35;
+        this.rightFoot.rotation.x = 0.35;
         this.leftArm.rotation.x = -1.7 + stroke * 0.55;
         this.rightArm.rotation.x = -1.7 + stroke * 0.55;
         this.leftArm.rotation.z = 0.55 + Math.cos(this.animTime) * 0.55;
@@ -582,6 +620,10 @@
         const paddle = Math.sin(this.animTime) * (0.45 + speedNorm * 0.45);
         this.leftLeg.rotation.x = kick;
         this.rightLeg.rotation.x = -kick;
+        this.leftKnee.rotation.x = Math.max(0, -kick) * 0.55;
+        this.rightKnee.rotation.x = Math.max(0, kick) * 0.55;
+        this.leftFoot.rotation.x = 0.22;
+        this.rightFoot.rotation.x = 0.22;
         this.leftArm.rotation.x = -0.65 + paddle;
         this.rightArm.rotation.x = -0.65 - paddle;
         this.leftArm.rotation.z = 0.28 + Math.cos(this.animTime) * 0.22;
@@ -597,68 +639,133 @@
         this.torso.rotation.x = 0.36;
         this.leftArm.rotation.x = -2.1;
         this.rightArm.rotation.x = -2.0;
-        this.leftLeg.rotation.x = 0.65;
-        this.rightLeg.rotation.x = -0.25;
+        this.leftLeg.rotation.x = -0.75;
+        this.leftKnee.rotation.x = 1.35;
+        this.leftFoot.rotation.x = -0.35;
+        this.rightLeg.rotation.x = 0.25;
+        this.rightKnee.rotation.x = 0.55;
+        this.rightFoot.rotation.x = 0.1;
         this.scarfTail.rotation.x = 0.8;
       } else if (longJumping && !grounded) {
         this.animTime += dt * 7;
         this.leftArm.rotation.z *= 0.8;
         this.rightArm.rotation.z *= 0.8;
+        targetHeadRx = -0.35;
         this.torso.position.y = 0.52;
         this.torso.rotation.x = 0.62;
         this.leftArm.rotation.x = -1.65;
         this.rightArm.rotation.x = -1.45;
-        this.leftLeg.rotation.x = 0.95;
-        this.rightLeg.rotation.x = -0.65;
+        this.leftLeg.rotation.x = -0.75;
+        this.leftKnee.rotation.x = 0.45;
+        this.leftFoot.rotation.x = 0.2;
+        this.rightLeg.rotation.x = 0.72;
+        this.rightKnee.rotation.x = 0.78;
+        this.rightFoot.rotation.x = 0.25;
         this.scarfTail.rotation.x = 1.25 + Math.sin(this.animTime * 2.5) * 0.18;
       } else if (!grounded) {
         this.animTime += dt * 4.5;
         this.leftArm.rotation.z *= 0.8;
         this.rightArm.rotation.z *= 0.8;
         const tuck = vy > 0 ? 0.58 : -0.22;
-        this.leftLeg.rotation.x = tuck;
-        this.rightLeg.rotation.x = -tuck * 0.68;
+        this.leftLeg.rotation.x = -tuck;
+        this.rightLeg.rotation.x = tuck * 0.68;
+        this.leftKnee.rotation.x = vy > 0 ? 0.95 : 0.38;
+        this.rightKnee.rotation.x = vy > 0 ? 0.55 : 0.28;
+        this.leftFoot.rotation.x = 0.15;
+        this.rightFoot.rotation.x = 0.15;
         this.leftArm.rotation.x = vy > 0 ? -1.15 : -0.62;
         this.rightArm.rotation.x = vy > 0 ? -0.95 : -0.45;
         this.torso.rotation.x = 0.12;
         this.torso.position.y = 0.57;
         this.scarfTail.rotation.x = 0.8 + Math.sin(this.animTime * 2.2) * 0.14;
-      } else if (this.crouchBlend > 0.35) {
-        this.animTime += dt * (4 + speedNorm * 8);
-        this.leftArm.rotation.z *= 0.8;
-        this.rightArm.rotation.z *= 0.8;
-        const waddle = Math.sin(this.animTime) * 0.45 * speedNorm;
-        this.torso.position.y = 0.44 + Math.abs(Math.cos(this.animTime)) * 0.02 * speedNorm;
-        this.torso.rotation.x = 0.32;
-        this.leftLeg.rotation.x = waddle + 0.35;
-        this.rightLeg.rotation.x = -waddle + 0.35;
-        this.leftArm.rotation.x = -waddle * 0.6 - 0.25;
-        this.rightArm.rotation.x = waddle * 0.6 - 0.25;
-        this.scarfTail.rotation.x = 0.42 + speedNorm * 0.3;
-      } else if (speedNorm > 0.06) {
-        this.animTime += dt * (8 + speedNorm * 6.8);
-        this.leftArm.rotation.z *= 0.8;
-        this.rightArm.rotation.z *= 0.8;
-        const swing = Math.sin(this.animTime) * 0.74 * speedNorm;
-        this.leftLeg.rotation.x = swing;
-        this.rightLeg.rotation.x = -swing;
-        this.leftArm.rotation.x = -swing * 0.88;
-        this.rightArm.rotation.x = swing * 0.88;
-        this.torso.position.y = 0.57 + Math.abs(Math.cos(this.animTime)) * 0.048 * speedNorm;
-        this.torso.rotation.x = 0.16 * speedNorm;
-        this.scarfTail.rotation.x = 0.38 + speedNorm * 0.58 + Math.sin(this.animTime * 1.5) * 0.14;
       } else {
-        this.animTime += dt * 2.2;
-        this.leftArm.rotation.z *= 0.8;
-        this.rightArm.rotation.z *= 0.8;
-        this.leftLeg.rotation.x *= 0.82;
-        this.rightLeg.rotation.x *= 0.82;
-        this.leftArm.rotation.x *= 0.82;
-        this.rightArm.rotation.x *= 0.82;
-        this.torso.position.y = 0.57 + Math.sin(this.animTime) * 0.012;
-        this.torso.rotation.x *= 0.85;
-        this.scarfTail.rotation.x = 0.2 + Math.sin(this.animTime * 1.3) * 0.08;
+        // Grounded Idle / Run seamlessly blended with articulated Crouch / Crouch-Walk via crouchBlend
+        const c = this.crouchBlend;
+        const standRate = speedNorm > 0.06 ? 8 + speedNorm * 6.8 : 2.2;
+        const crouchRate = 3.2 + speedNorm * 8.5;
+        this.animTime += dt * lerp(standRate, crouchRate, c);
+
+        // Standing / running pose
+        let standLThigh = 0;
+        let standRThigh = 0;
+        let standLKnee = 0;
+        let standRKnee = 0;
+        let standLArmX = 0;
+        let standRArmX = -0.14;
+        let standTorsoY = 0.57 + Math.sin(this.animTime) * 0.012;
+        let standTorsoRx = 0;
+        let standScarfRx = 0.2 + Math.sin(this.animTime * 1.3) * 0.08;
+
+        if (speedNorm > 0.06) {
+          const swing = Math.sin(this.animTime) * 0.74 * speedNorm;
+          standLThigh = swing;
+          standRThigh = -swing;
+          standLKnee = Math.max(0, swing) * 0.62;
+          standRKnee = Math.max(0, -swing) * 0.62;
+          standLArmX = -swing * 0.88;
+          standRArmX = swing * 0.88;
+          standTorsoY = 0.57 + Math.abs(Math.cos(this.animTime)) * 0.048 * speedNorm;
+          standTorsoRx = 0.16 * speedNorm;
+          standScarfRx = 0.38 + speedNorm * 0.58 + Math.sin(this.animTime * 1.5) * 0.14;
+        }
+
+        // Articulated crouch / crouch-walk pose (real knee bend, lowered hips, forward torso lean, eyes forward)
+        const baseThigh = -1.22;
+        const baseKnee = 2.12;
+        const waddle = Math.sin(this.animTime) * 0.42 * speedNorm;
+        const crouchLThigh = baseThigh + waddle;
+        const crouchRThigh = baseThigh - waddle;
+        const crouchLKnee = baseKnee - waddle * 0.45;
+        const crouchRKnee = baseKnee + waddle * 0.45;
+        const crouchLFoot = -(crouchLThigh + crouchLKnee) * 0.88;
+        const crouchRFoot = -(crouchRThigh + crouchRKnee) * 0.88;
+
+        // Exact leg kinematics for neutral squat at current blend `c` so boots stay planted at y = 0!
+        const neutralThigh = baseThigh * c;
+        const neutralKnee = baseKnee * c;
+        targetHipY = 0.08 + 0.145 * Math.cos(neutralThigh) + 0.145 * Math.cos(neutralThigh + neutralKnee);
+        targetHipX = 0.105 + 0.015 * c;
+        targetHipZ = -0.02 * c;
+        targetTorsoZ = -0.02 * c;
+        targetHeadRx = -0.46 * c;
+
+        const crouchBob =
+          Math.abs(Math.cos(this.animTime)) * 0.018 * speedNorm +
+          Math.sin(this.animTime) * 0.008 * (1 - speedNorm);
+        const crouchTorsoY = targetHipY + 0.165 + crouchBob;
+        const crouchTorsoRx = 0.74 + 0.08 * speedNorm;
+        const crouchLArmX = -0.74 - waddle * 0.55;
+        const crouchRArmX = -0.68 + waddle * 0.55;
+        const crouchScarfRx = 0.46 + speedNorm * 0.32;
+
+        const smooth = Math.min(1, dt * 16);
+        this.leftLeg.rotation.x += (lerp(standLThigh, crouchLThigh, c) - this.leftLeg.rotation.x) * smooth;
+        this.rightLeg.rotation.x += (lerp(standRThigh, crouchRThigh, c) - this.rightLeg.rotation.x) * smooth;
+        this.leftKnee.rotation.x += (lerp(standLKnee, crouchLKnee, c) - this.leftKnee.rotation.x) * smooth;
+        this.rightKnee.rotation.x += (lerp(standRKnee, crouchRKnee, c) - this.rightKnee.rotation.x) * smooth;
+        this.leftFoot.rotation.x += (lerp(0, crouchLFoot, c) - this.leftFoot.rotation.x) * smooth;
+        this.rightFoot.rotation.x += (lerp(0, crouchRFoot, c) - this.rightFoot.rotation.x) * smooth;
+
+        this.leftArm.rotation.x += (lerp(standLArmX, crouchLArmX, c) - this.leftArm.rotation.x) * smooth;
+        this.rightArm.rotation.x += (lerp(standRArmX, crouchRArmX, c) - this.rightArm.rotation.x) * smooth;
+        this.leftArm.rotation.z += (lerp(0, 0.14, c) - this.leftArm.rotation.z) * smooth;
+        this.rightArm.rotation.z += (lerp(0, -0.14, c) - this.rightArm.rotation.z) * smooth;
+
+        this.torso.position.y = lerp(standTorsoY, crouchTorsoY, c);
+        this.torso.rotation.x += (lerp(standTorsoRx, crouchTorsoRx, c) - this.torso.rotation.x) * smooth;
+        this.scarfTail.rotation.x = lerp(standScarfRx, crouchScarfRx, c);
       }
+
+      // Apply hip offsets, torso Z, and head counter-tilt cleanly across all states
+      const jointSmooth = Math.min(1, dt * 16);
+      this.leftLeg.position.x += (-targetHipX - this.leftLeg.position.x) * jointSmooth;
+      this.rightLeg.position.x += (targetHipX - this.rightLeg.position.x) * jointSmooth;
+      this.leftLeg.position.y += (targetHipY - this.leftLeg.position.y) * jointSmooth;
+      this.rightLeg.position.y += (targetHipY - this.rightLeg.position.y) * jointSmooth;
+      this.leftLeg.position.z += (targetHipZ - this.leftLeg.position.z) * jointSmooth;
+      this.rightLeg.position.z += (targetHipZ - this.rightLeg.position.z) * jointSmooth;
+      this.torso.position.z += (targetTorsoZ - this.torso.position.z) * jointSmooth;
+      this.headGroup.rotation.x += (targetHeadRx - this.headGroup.rotation.x) * jointSmooth;
 
       // Natural walking-stick angle across states (planted in idle/run, tucked sleekly during slides/swims/jumps!)
       if (this.walkingStick) {
@@ -667,13 +774,13 @@
           targetStickRx = 0.95; // Tucked cleanly back along her forearm
         } else if (!grounded) {
           targetStickRx = 0.55;
-        } else if (this.crouchBlend > 0.35) {
-          targetStickRx = 0.72;
+        } else if (this.crouchBlend > 0.05) {
+          const baseStick = speedNorm > 0.06 ? 0.28 + speedNorm * 0.18 : 0.16;
+          targetStickRx = lerp(baseStick, 0.68, this.crouchBlend);
         } else if (speedNorm > 0.06) {
           targetStickRx = 0.28 + speedNorm * 0.18;
         } else {
           // Planted comfortably near her right boot while standing idle
-          this.rightArm.rotation.x += (-0.14 - this.rightArm.rotation.x) * Math.min(1, dt * 8);
           targetStickRx = 0.16;
         }
         this.walkingStick.rotation.x += (targetStickRx - this.walkingStick.rotation.x) * Math.min(1, dt * 12);
@@ -687,7 +794,7 @@
             ? 0.34
             : !grounded
             ? THREE.MathUtils.clamp(-vy * 0.022, 0.02, 0.28)
-            : speedNorm * 0.16;
+            : speedNorm * 0.16 + this.crouchBlend * 0.14;
         for (const s of this.wavyStrands) {
           const flutter = Math.sin(this.animTime * 1.8 + s.phase) * swayAmp;
           s.pivot.rotation.x = Math.max(0, streamBack + flutter);
