@@ -184,11 +184,112 @@
       canvas.height = h;
       const ctx = canvas.getContext('2d');
 
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, '#e5d2ae');
-      grad.addColorStop(1, '#cfb689');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      const drawSignChrome = () => {
+        // Weatherproof off-white enamel backing
+        ctx.fillStyle = '#f3f1ea';
+        ctx.fillRect(0, 0, w, h);
+
+        // Dark forest header band (NPS / USFS style)
+        const headerH = 88;
+        const hGrad = ctx.createLinearGradient(0, 0, 0, headerH);
+        hGrad.addColorStop(0, '#1f2c24');
+        hGrad.addColorStop(1, '#16201a');
+        ctx.fillStyle = hGrad;
+        ctx.fillRect(0, 0, w, headerH);
+
+        // Sage-green accent bar
+        ctx.fillStyle = '#689359';
+        ctx.fillRect(0, headerH, w, 7);
+
+        // Pinehead Forest Service shield emblem
+        if (typeof ctx.translate === 'function' && typeof ctx.beginPath === 'function') {
+          ctx.save();
+          ctx.translate(34, 18);
+          ctx.beginPath();
+          ctx.moveTo(22, 0);
+          ctx.lineTo(42, 6);
+          ctx.lineTo(40, 28);
+          ctx.quadraticCurveTo(38, 42, 22, 48);
+          ctx.quadraticCurveTo(6, 42, 4, 28);
+          ctx.lineTo(2, 6);
+          ctx.closePath();
+          ctx.fillStyle = '#2d613d';
+          ctx.fill();
+          ctx.strokeStyle = '#d8e4cf';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          // Pine tree silhouette inside shield
+          ctx.fillStyle = '#eef4e8';
+          ctx.beginPath();
+          ctx.moveTo(22, 9);
+          ctx.lineTo(31, 22);
+          ctx.lineTo(26, 22);
+          ctx.lineTo(33, 33);
+          ctx.lineTo(25, 33);
+          ctx.lineTo(25, 41);
+          ctx.lineTo(19, 41);
+          ctx.lineTo(19, 33);
+          ctx.lineTo(11, 33);
+          ctx.lineTo(18, 22);
+          ctx.lineTo(13, 22);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Header typography
+        if (typeof ctx.fillText === 'function') {
+          ctx.fillStyle = '#b4ccb0';
+          ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+          ctx.fillText('PINEHEAD NATIONAL FOREST  •  FOOTHILLS RECREATION AREA', 92, 34);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '700 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+          ctx.fillText('Foothills Trail & Woodland Camp', 92, 69);
+        }
+
+        // Right-side section tag
+        ctx.fillStyle = 'rgba(114, 158, 102, 0.28)';
+        ctx.fillRect(w - 280, 26, 246, 36);
+        ctx.strokeStyle = 'rgba(155, 198, 142, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(w - 280, 26, 246, 36);
+        if (typeof ctx.fillText === 'function') {
+          ctx.fillStyle = '#eef5ec';
+          ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('TRAILHEAD MAP  •  SECTION 1', w - 157, 49);
+          ctx.textAlign = 'left';
+        }
+      };
+
+      const drawSignFrameAndBolts = () => {
+        // Outer anodized trim border
+        ctx.strokeStyle = '#242e28';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(5, 5, w - 10, h - 10);
+
+        // 4 corner mounting bolts
+        if (typeof ctx.beginPath === 'function' && typeof ctx.arc === 'function') {
+          const bolts = [
+            [18, 18],
+            [w - 18, 18],
+            [18, h - 18],
+            [w - 18, h - 18],
+          ];
+          for (const [bx, by] of bolts) {
+            ctx.beginPath();
+            ctx.arc(bx, by, 7, 0, Math.PI * 2);
+            ctx.fillStyle = '#9aa39d';
+            ctx.fill();
+            ctx.strokeStyle = '#3f4842';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+        }
+      };
+
+      drawSignChrome();
+      drawSignFrameAndBolts();
 
       const tex = new THREE.CanvasTexture(canvas);
       tex.encoding = THREE.sRGBEncoding;
@@ -205,42 +306,36 @@
         const hereEl = clone.querySelector('#map-you-are-here');
         if (hereEl && hereEl.parentNode) hereEl.parentNode.removeChild(hereEl);
         clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-        clone.setAttribute('width', String(w));
-        clone.setAttribute('height', String(h));
+        clone.setAttribute('width', '1236');
+        clone.setAttribute('height', '556');
         clone.setAttribute(
           'style',
           'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;'
         );
 
-        const parchmentStops = clone.querySelectorAll('#parchmentGrad stop');
-        if (parchmentStops.length >= 2) {
-          parchmentStops[0].setAttribute('stop-color', '#e6d3b0');
-          parchmentStops[1].setAttribute('stop-color', '#cfb78c');
-        }
-        clone.querySelectorAll('path').forEach((p) => {
-          const sw = parseFloat(p.getAttribute('stroke-width'));
-          if (!Number.isNaN(sw) && sw > 0) {
-            p.setAttribute('stroke-width', String(Math.min(12, Math.max(2.6, sw * 1.9))));
-          }
-          const op = parseFloat(p.getAttribute('opacity'));
-          if (!Number.isNaN(op) && op < 0.85) {
-            p.setAttribute('opacity', String(Math.min(0.92, op + 0.25)));
-          }
-        });
-
         const svgMarkup = new XMLSerializer().serializeToString(clone);
         const img = new Image();
         img.onload = () => {
           ctx.clearRect(0, 0, w, h);
+          drawSignChrome();
+
+          // Draw crisp topographic map framed inside the sign body
+          const mapX = 22;
+          const mapY = 107;
+          const mapW = w - 44;
+          const mapH = h - 127;
           ctx.save();
           if ('filter' in ctx) {
-            ctx.filter = 'contrast(1.2) saturate(1.25) brightness(0.96)';
+            ctx.filter = 'contrast(1.06) saturate(1.1)';
           }
-          ctx.drawImage(img, 0, 0, w, h);
+          ctx.drawImage(img, mapX, mapY, mapW, mapH);
           ctx.restore();
-          ctx.strokeStyle = 'rgba(62, 46, 32, 0.35)';
-          ctx.lineWidth = 10;
-          ctx.strokeRect(5, 5, w - 10, h - 10);
+
+          ctx.strokeStyle = '#26312a';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(mapX, mapY, mapW, mapH);
+
+          drawSignFrameAndBolts();
           tex.needsUpdate = true;
         };
         img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
@@ -1053,7 +1148,7 @@
       boardFrame.castShadow = true;
       kiosk.add(boardFrame);
 
-      const mapFrontMat = new THREE.MeshBasicMaterial({ color: 0xe6dccb, map: this.trailMapTex });
+      const mapFrontMat = new THREE.MeshBasicMaterial({ color: 0xf4f5f0, map: this.trailMapTex });
       const mapPanel = new THREE.Mesh(
         new THREE.BoxGeometry(1.76, 0.935, 0.03),
         [this.matPaper, this.matPaper, this.matPaper, this.matPaper, mapFrontMat, this.matPaper]
