@@ -316,6 +316,7 @@
       const skyGeo = new THREE.SphereGeometry(580, 36, 24);
       const skyMat = new THREE.ShaderMaterial({
         side: THREE.BackSide,
+        depthTest: false,
         depthWrite: false,
         uniforms: {
           topColor: { value: new THREE.Color(0x1653a8) },
@@ -328,8 +329,8 @@
           #include <common>
           varying vec3 vWorldPos;
           void main() {
+            vWorldPos = position;
             vec4 wp = modelMatrix * vec4(position, 1.0);
-            vWorldPos = wp.xyz;
             gl_Position = projectionMatrix * viewMatrix * wp;
           }
         `,
@@ -369,17 +370,18 @@
         `,
       });
       const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-      skyMesh.matrixAutoUpdate = false;
-      skyMesh.updateMatrix();
+      skyMesh.renderOrder = -1000;
+      skyMesh.frustumCulled = false;
       this.scene.add(skyMesh);
+      this.skyMesh = skyMesh;
 
       const sunMesh = new THREE.Mesh(
         new THREE.SphereGeometry(16, 20, 20),
-        new THREE.MeshBasicMaterial({ color: 0xfff4cc, fog: false })
+        new THREE.MeshBasicMaterial({ color: 0xfff4cc, fog: false, depthTest: false, depthWrite: false })
       );
-      sunMesh.position.set(270, 200, -170);
-      sunMesh.matrixAutoUpdate = false;
-      sunMesh.updateMatrix();
+      sunMesh.renderOrder = -999;
+      sunMesh.frustumCulled = false;
+      sunMesh.position.copy(skyMat.uniforms.sunDir.value).multiplyScalar(410);
       this.scene.add(sunMesh);
       this.sunDisc = sunMesh;
       this.skyUniforms = skyMat.uniforms;
@@ -955,18 +957,25 @@
         });
       }
 
-      // Framing pines along the upper slopes & enclosing valley ridge crests (derived from negative space!)
-      for (let i = 0; i < 160; i++) {
-        const px = b.minX + 6 + this.rand() * (b.maxX - b.minX - 10);
-        const pz = b.minZ + 6 + this.rand() * (b.maxZ - b.minZ - 12);
-        const sdf = this.graph.signedDistanceToPlayable(px, pz);
-        if (sdf < 8.5 || this.graph.isInVistaArc(px, pz)) continue;
-        const py = this.getGrottoGroundHeight(px, pz);
-        if (py === null || py < this.waterLevel + 1.0) continue;
-        if (this.builder && this.builder.isBlockedForFoliage(px, pz, 1.8)) continue;
+      // Framing pines along the upper slopes & enclosing valley ridge crests (habitat-checked so none grow on sheer cliffs!)
+      const samplePines = (rand) => [
+        b.minX + 6 + rand() * (b.maxX - b.minX - 10),
+        b.minZ + 6 + rand() * (b.maxZ - b.minZ - 12),
+      ];
+      const pineSpots = P.scatterInHabitat(this, 'pineTree', samplePines, 75, this.rand, {
+        exclude: (px, pz) => {
+          const sdf = this.graph.signedDistanceToPlayable(px, pz);
+          if (sdf < 8.5 || this.graph.isInVistaArc(px, pz)) return true;
+          if (this.builder && this.builder.isBlockedForFoliage(px, pz, 1.8)) return true;
+          return false;
+        },
+        maxAttempts: 4500,
+      });
+      for (const spot of pineSpots) {
         const sc = 1.65 + this.rand() * 0.95;
-        const baseY = minFootprintY(px, pz, 0.8 * sc, py);
-        this._queuePineInstance(px, baseY - 0.8, pz, sc, this.rand() * Math.PI * 2);
+        const baseY = minFootprintY(spot.x, spot.z, 0.8 * sc, spot.y);
+        this.placedFoliage.push({ type: 'pineTree', x: spot.x, y: spot.y, z: spot.z, scale: sc });
+        this._queuePineInstance(spot.x, baseY - 0.8, spot.z, sc, this.rand() * Math.PI * 2);
       }
 
       // Bushes & mossy boulders tucked right along the flatter trail edges & clearings
@@ -1543,6 +1552,10 @@
       }
 
       if (camera) {
+        if (this.skyMesh) this.skyMesh.position.copy(camera.position);
+        if (this.sunDisc && this.skyUniforms) {
+          this.sunDisc.position.copy(camera.position).addScaledVector(this.skyUniforms.sunDir.value, 410);
+        }
         camera.updateMatrixWorld();
         this._viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         this._viewFrustum.setFromProjectionMatrix(this._viewProjection);

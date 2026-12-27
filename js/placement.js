@@ -138,6 +138,7 @@
   // Typed asset habitat & grounding rules enforced at build/load time.
   const ASSET_RULES = {
     broadleafTree: { grounded: true, minAboveWater: 0.2, maxSlope: 0.48, minSpacing: 3.0 },
+    pineTree: { grounded: true, minAboveWater: 1.0, maxSlope: 0.72, minSpacing: 4.5 },
     bush: { grounded: true, minAboveWater: 0.1, maxSlope: 0.5, minSpacing: 1.1 },
     boulder: { grounded: true, minAboveWater: -1.6, maxSlope: 0.42, minSpacing: 1.3 },
     reed: { grounded: true, minAboveWater: -0.65, maxAboveWater: 0.9, maxSlope: 0.75 },
