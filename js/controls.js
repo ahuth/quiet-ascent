@@ -6,6 +6,12 @@
   class InputManager {
     constructor(canvas) {
       this.canvas = canvas;
+      this.hookButton = document.getElementById('hook-touch');
+      this.hookButton.addEventListener('pointerdown', e => {
+        this.hookButton.setPointerCapture(e.pointerId);
+        this.touchHook = true;
+      });
+      this.hookButton.addEventListener('lostpointercapture', () => { this.touchHook = false; });
       this.keys = {};
       this.prevKeys = {};
 
@@ -128,6 +134,7 @@
       s.lookY = clamp1(input.lookY);
       s.lookDeltaX = finite(input.lookDeltaX);
       s.lookDeltaY = finite(input.lookDeltaY);
+      s.hook = !!input.hook;
       s.jump = !!input.jump;
       s.crouch = !!input.crouch;
       s.interact = !!input.interact;
@@ -139,6 +146,7 @@
 
     _bindEvents() {
       window.addEventListener('keydown', (e) => {
+        if (e.target?.id === 'map-sheet' && (e.code.startsWith('Arrow') || e.code === 'Space')) return;
         if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
           e.preventDefault();
         }
@@ -566,6 +574,7 @@
         this.lookY = ly;
         this.hasLookInput = Math.abs(lx) > 0.0004 || Math.abs(ly) > 0.0004;
 
+        this.hookHeld = s.hook;
         this.jumpHeld = s.jump;
         this.jumpPressed = s.jump && !p.jump;
         this.crouchHeld = s.crouch;
@@ -613,6 +622,7 @@
       if (this.keys['ArrowUp']) lookY -= arrowSpeed * 0.78;
       if (this.keys['ArrowDown']) lookY += arrowSpeed * 0.78;
 
+      this.hookHeld = this.touchHook || !!this.keys.KeyQ;
       let jumpHeld = !!this.keys['Space'];
       let jumpPressed = this._keyJustPressed('Space');
 
@@ -633,6 +643,7 @@
       let interactPressed = this._keyJustPressed('KeyE') || this._keyJustPressed('KeyF');
       let respawnPressed = this._keyJustPressed('KeyR');
       let cancelPressed = this._keyJustPressed('Escape');
+      this.mapStep = Number(this._keyJustPressed('BracketRight')) - Number(this._keyJustPressed('BracketLeft'));
       let helpPressed = this._keyJustPressed('KeyH');
       let mutePressed = this._keyJustPressed('KeyM');
 
@@ -679,6 +690,8 @@
         }
 
         // A / Cross (0) = Jump
+        if (btnJust(14) || btnJust(15)) this.mapStep = btnJust(15) ? 1 : -1;
+        if (btn(7)) this.hookHeld = true;
         if (btn(0)) jumpHeld = true;
         if (btnJust(0)) jumpPressed = true;
 

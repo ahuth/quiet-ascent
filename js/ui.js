@@ -177,6 +177,7 @@
 
     openMap(mapData = null, inputMode = 'keyboard', gamepadType = 'generic') {
       this.activeMapData = mapData;
+      mapData?.trailMap?.display(0,mapData);
       if (mapData) {
         if (this.mapLocationTag && mapData.locationTag) {
           this.mapLocationTag.textContent = mapData.locationTag;

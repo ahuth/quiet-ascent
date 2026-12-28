@@ -997,94 +997,6 @@ html, body {
   height: auto;
 }
 
-/* USFS-style Trail Distances & Recreation Info Band */
-.map-info-strip {
-  display: grid;
-  grid-template-columns: 1.45fr 1fr;
-  gap: 16px;
-  margin: 0 20px 12px;
-  padding: 11px 14px;
-  background: #faf9f5;
-  border: 1px solid #c9c7be;
-  border-top: 2.5px solid #3c6644;
-  border-radius: 3px;
-}
-
-.map-distances-heading {
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #274832;
-  margin-bottom: 6px;
-}
-
-.map-dist-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11.5px;
-  color: #263029;
-}
-
-.map-dist-table th {
-  text-align: left;
-  font-size: 9.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #5c685f;
-  padding: 2px 6px 4px 0;
-  border-bottom: 1px solid #d7d5cc;
-}
-
-.map-dist-table td {
-  padding: 3.5px 6px 3.5px 0;
-  border-bottom: 1px solid rgba(200, 198, 188, 0.45);
-}
-
-.map-dist-table tr:last-child td {
-  border-bottom: none;
-}
-
-.map-dist-table tr.dist-beyond td {
-  color: #5b676e;
-  font-style: italic;
-}
-
-.map-rec-panel {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  border-left: 1px solid #dad8cf;
-  padding-left: 14px;
-}
-
-.map-rec-icons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.rec-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 7px;
-  background: #233029;
-  color: #f3f6f1;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-}
-
-.rec-badge svg {
-  width: 13px;
-  height: 13px;
-  flex-shrink: 0;
-}
-
 .map-caption {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 11.5px;
@@ -1254,16 +1166,6 @@ html, body {
   .map-svg-wrap {
     margin: 10px 12px;
   }
-  .map-info-strip {
-    grid-template-columns: 1fr;
-    margin: 0 12px 10px;
-  }
-  .map-rec-panel {
-    border-left: none;
-    border-top: 1px solid #dad8cf;
-    padding-left: 0;
-    padding-top: 8px;
-  }
   .map-sign-footer {
     flex-direction: column;
     align-items: center;
@@ -1406,3 +1308,39 @@ html, body {
 }
 #playtest-console > button { position: absolute; right: 16px; top: 5px; }
 #playtest-console button:hover { border-color: var(--accent-warm); }
+
+#hook-touch {
+  position: fixed;
+  right: 6vw;
+  bottom: 18vh;
+  z-index: 25;
+  touch-action: none;
+  user-select: none;
+  padding: 16px 22px;
+  border: 2px solid #ffce76;
+  border-radius: 32px;
+  background: #233029e6;
+  color: #fff8e4;
+  font: 600 15px system-ui;
+}
+
+.map-sheet-picker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 20px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #294533;
+}
+
+#map-sheet {
+  padding: 6px 12px;
+  font: inherit;
+  color: inherit;
+  background: #fbfaf2;
+  border: 1px solid #849681;
+  border-radius: 4px;
+}
+
+#map-caption { margin: 0 20px 14px; }

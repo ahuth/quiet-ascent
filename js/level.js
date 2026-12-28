@@ -65,6 +65,7 @@
 
       this._initMaterials();
       // PASS 3: Structures, Platforms, Spans & Props (all mounted through WorldBuilder)
+      this.trailMap = new window.QuietAscent.TrailMap(world.graph);
       this._buildBeat1BaseCamp();
       this._buildBeat2EnclosedWoodland();
       this._buildBeat3RockyCreek();
@@ -72,6 +73,7 @@
       this._buildBeat5RockyAscent();
       this._buildBeat6MountainReveal();
       this._buildWoodlandOne();
+      window.QuietAscent.WoodlandTwo.build(this);
       this._flushLevelInstances();
       this.builder.freezeStaticRoots();
 
@@ -1081,8 +1083,7 @@
     // The shared SVG owns the location of every camp.
     _addTrailMapBoard(cfg) {
       const { id, pos, rotY = 0, locationTag, elevTag, note = null, notePin = null } = cfg;
-      const badge = document.querySelector(`.trail-map-svg [data-camp="${id}"]`);
-      const markerTransform = badge?.getAttribute('transform');
+      const markerTransform = this.trailMap.pages[0].markers.get(id);
       const kiosk = new THREE.Group();
       kiosk.position.copy(pos);
       kiosk.rotation.y = rotY;
@@ -1193,6 +1194,7 @@
         id: id || `trail-map-${this.interactables.length}`,
         locationTag: locationTag || 'FOOTHILLS TRAIL MAP',
         elevTag: elevTag || 'SECTION 1',
+        trailMap: this.trailMap,
         markerTransform,
         note: note || null,
         notePin,
@@ -1489,7 +1491,7 @@
         rotY: 0.38,
         locationTag: 'PINEHEAD BASE CAMP — FOOTHILLS TRAILHEAD',
         elevTag: 'TRAILHEAD',
-        notePin: { x: 535, y: 260, rot: 0.1 },
+        notePin: { x: 569, y: 166, rot: 0.1 },
         note: {
           title: 'Trailhead Register',
           body:
@@ -1779,7 +1781,7 @@
         rotY: -0.55,
         locationTag: 'WOODLAND CAMP — FIRST RIDGE OVERLOOK',
         elevTag: 'FIRST RIDGE',
-        notePin: { x: 530, y: 80, rot: 0.14 },
+        notePin: { x: 569, y: 166, rot: 0.14 },
         note: {
           title: 'First Sight of the Peak',
           body:
@@ -2214,7 +2216,7 @@
       this._addTrailMapBoard({
         id: 'trail-map-slate', pos: new V(24, 27, -433), rotY: -0.85,
         locationTag: 'SLATE CAMP — ABOVE ALDER FEN', elevTag: 'SLATE RIDGE',
-        notePin: { x: 67, y: 215, rot: -0.12 },
+        notePin: { x: 569, y: 166, rot: -0.12 },
         note: {
           title: 'Above the Alders',
           body: 'I came up here with wet socks and a pocket full of alder cones. I hung the socks by the fire. The cones opened in the warmth.\n\nThere are tiny winged seeds all through my bedroll now.',
@@ -2230,6 +2232,10 @@
     }
 
     update(dt, time, playerPos) {
+      for (const foam of this.rapids) {
+        foam.position.x -= dt * 5;
+        if (foam.position.x < -30) foam.position.x += 137.5;
+      }
       for (const cf of this.campFlames) {
         const flicker = Math.sin(time * 9.5 + cf.phase) * 0.14 + Math.sin(time * 16 + cf.phase * 2) * 0.08;
         cf.flame.scale.set(1 + flicker * 0.25, 1 + flicker * 0.45, 1 + flicker * 0.25);

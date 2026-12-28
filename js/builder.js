@@ -736,6 +736,8 @@
         }
       }
 
+      if (this.finishHeight) y = this.finishHeight(x,z,y);
+
       // 7. Universal non-vista perimeter enclosure: guarantees no waterway, cut,
       // clearing, or wide trail can ever open a dropoff at any of the 4 terrain rims.
       if (!this.isInVistaArc(x, z)) {
@@ -743,7 +745,7 @@
         const rimT = 1 - THREE.MathUtils.smoothstep(edgeDist, 0, 10);
         if (rimT > 0) {
           const crag = 1.0 + 0.14 * Math.sin(x * 0.19 + z * 0.17) + 0.08 * Math.cos(z * 0.31 - x * 0.23);
-          y += 22 * Math.pow(rimT, 1.45) * crag;
+          y += 26 * Math.pow(rimT, 1.45) * crag;
         }
       }
 

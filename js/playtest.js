@@ -383,6 +383,8 @@
           crouching: g.isCrouching,
           sliding: g.isSliding,
           longJumping: g.isLongJumping,
+          hasHook: !!g.hasHook,
+          swinging: !!g.swing,
           clambering: !!g.clamberState,
           inWater: g.inWater,
           diving: g.isDiving,

@@ -51,6 +51,7 @@ Every stepping method accepts a plain `input` object (all fields optional, defau
 | `lookY` | number | `-1` (pitch up) to `+1` (pitch down) at gamepad rate (`2.13 rad/s`) |
 | `lookDeltaX` | number | Direct camera yaw delta in radians, consumed on the first tick (`+` turns right) |
 | `lookDeltaY` | number | Direct camera pitch delta in radians, consumed on the first tick (`+` tilts down) |
+| `hook` | boolean | Hold on approach to a brass ring, release on the upswing. Check `player.hasHook` and `player.swinging`. |
 | `jump` | boolean | Hold Jump (rising edge on tick 1; holding gives full jump height) |
 | `crouch` | boolean | Hold Crouch / Slide (while running) / Dive (in water) |
 | `interact` | boolean | Press Interact (read letter, inspect trail map, close modal) |

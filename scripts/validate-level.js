@@ -302,31 +302,37 @@
   if (typeof load === 'function') {
     load('js/placement.js');
     load('js/builder.js');
+    load('js/woodland2.js');
     load('js/world.js');
+    load('js/trail-map.js');
     load('js/level.js');
     load('js/ui.js');
     load('js/main.js');
   } else {
     const fs = require('fs');
     const vm = require('vm');
-    for (const file of ['js/placement.js', 'js/builder.js', 'js/world.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
+    for (const file of ['js/placement.js', 'js/builder.js', 'js/woodland2.js', 'js/world.js', 'js/trail-map.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
       vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
     }
   }
-
-  // Read camp locations from the same SVG the boards use in the browser.
-  const html = typeof readFile === 'function' ? readFile('index.html') : require('fs').readFileSync('index.html', 'utf8');
-  const markers = new Map();
-  for (const [, id, transform] of html.matchAll(/<g data-camp="([^"]+)" transform="([^"]+)"/g)) {
-    markers.set(`.trail-map-svg [data-camp="${id}"]`, transform);
-  }
-  document.querySelector = selector => markers.has(selector) ? { getAttribute: () => markers.get(selector) } : null;
 
   const QA = globalThis.QuietAscent;
   const scene = new THREE.Scene();
   const world = new QA.MountainWorld(scene, null);
   const level = new QA.Phase1Level(scene, world, null);
   const errors = QA.Placement.validateLevel(world, level);
+  for (const page of [0,1,2,3]) {
+    const {svg,markers}=level.trailMap.draw(page);
+    if ((page===0 || page===3) && (/Bridge out|Crew shelter|River crossing|Traverse hook/.test(svg) || !svg.includes('Bridge'))) {
+      errors.push('Trail map should show the original bridge route');
+    }
+    if (/NaN|undefined/.test(svg) || markers.size !== (page ? 2 : level.campsites.length)) {
+      errors.push('Invalid trail sheet '+page);
+    }
+    for (const [id,transform] of markers) {
+      if (!svg.includes(`data-camp="${id}" transform="${transform}"`)) errors.push('Missing badge '+id);
+    }
+  }
   const boards = level.interactables.filter(item => item.type === 'map');
   if (new Set(boards.map(b => b.markerTransform)).size !== level.campsites.length) {
     errors.push('Each campsite needs a distinct trail map marker');
@@ -427,6 +433,136 @@
   }
 
   const groundPoint = (x, z) => new Vector3(x, world.getGrottoGroundHeight(x, z), z);
+  // Collect through the same interaction used by E, and round-trip the save.
+  const originalStorage = window.localStorage;
+  let saved;
+  window.localStorage = {getItem: () => saved, setItem: (_, value) => { saved=value; }};
+  const collector = Object.assign(Object.create(game), {
+    _checkCampsitesAndInteractables: QA.QuietAscentGame.prototype._checkCampsitesAndInteractables,
+    currentCamp:level.campsites[2], highestCampId:2, ui:silent,
+    input:{interactPressed:true}, playerPos:groundPoint(49,-481),
+  });
+  collector._checkCampsitesAndInteractables();
+  if (!collector.hasHook || !collector._loadSave()?.hasHook || level.hookModel.some(m => m.visible)) {
+    errors.push('Crew hook pickup or save failed');
+  }
+  window.localStorage = originalStorage;
+  collector._setHook(false);
+  const bench = level.interactables.find(item => item.id === 'finch-bench');
+  const rest = Object.assign(Object.create(collector), {
+    playerPos:groundPoint(29,-584.4), playerVel:new Vector3(), grounded:true,
+    playerYaw:0, input:{interactPressed:true,moveX:0,moveZ:0},
+  });
+  rest._checkCampsitesAndInteractables();
+  if (rest.benchState?.bench !== bench) errors.push('Overlook bench cannot be selected');
+  else {
+    rest.input.interactPressed=false;
+    rest._updateBench(.8);
+    if (rest.benchState.phase !== 'seated' || rest.playerPos.distanceTo(bench.seatPos)>.01)
+      errors.push('Cannot sit on overlook bench');
+    rest.input.interactPressed=true;
+    rest._updateBench(.1);
+    rest._updateBench(.6);
+    if (rest.benchState) errors.push('Cannot leave overlook bench');
+    let note;
+    rest.ui={showPrompt(){},openNote(data){note=data;}};
+    rest.playerPos.copy(groundPoint(29,-583.25));
+    rest._checkCampsitesAndInteractables();
+    if (!note?.signature.includes('Arlo')) errors.push('Overlook note cannot be read');
+  }
+  for (const c of level.crossings.filter(c => !c.north)) {
+    if (groundPoint(c.x,c.z).y > c.y-10) errors.push('Shallow gap at '+c.x);
+  }
+  function traverse(c, sign, useHook, release = .65, fps = 60, longJump = false, transfer = true) {
+    const dir = c.axis.clone().multiplyScalar(sign);
+    const start = new Vector3(c.x,c.y,c.z).addScaledVector(dir,-c.r-2);
+    const trial = Object.assign(Object.create(game), {
+      ui:silent, hasHook:true, playerPos:start, playerVel:dir.clone().multiplyScalar(7.6),
+      grounded:true, playerYaw:0, crouchGraceTimer:0, jumpBufferTimer:0, waterExitLockTimer:0,
+      input:{moveX:dir.x,moveZ:dir.z,hookHeld:useHook},
+    });
+    const anchors = new Set();
+    const offset = c.rings ? c.rings[0].distanceTo(c.anchor) : 0;
+    trial.ada = {group:{position:new Vector3()},triggerSquash(){}};
+    trial.currentCamp = level.campsites[2];
+    trial.safeGround = start.clone();
+    for (let i=0; i<fps*4; i++) {
+      if (longJump && i===Math.floor(fps*.23)) {
+        trial.input.jumpPressed = trial.input.crouchHeld = trial.input.jumpHeld = true;
+      }
+      trial._updatePlayer(1/fps);
+      trial.input.jumpPressed = false;
+      const d = trial.playerPos.clone().sub(c.anchor).dot(dir);
+      if (trial.swing) anchors.add(trial.swing.anchor);
+      if (c.rings && d > -offset+(c.r-offset)*release && !trial.transferred) {
+        trial.input.hookHeld = transfer && !trial.swing;
+      } else if (d > offset+(c.r-offset)*release) trial.input.hookHeld=false;
+      if (trial.respawning) {
+        trial._completeRespawn();
+        const bank = trial.playerPos.clone().sub(c.anchor).dot(dir);
+        if (bank > -c.r || bank < -c.r-6 || trial.swing || !trial.hasHook) return 'bad reset';
+        return 'reset';
+      }
+      if (d>c.r+.35 && trial.grounded) return anchors.size === (c.rings ? 2 : 1) ? 'swung' : 'bypass';
+    }
+    return 'stuck';
+  }
+  for (const c of level.crossings) for (const sign of [-1,1]) {
+    for (const fps of [30,60,120]) for (const r of [.55,.75,.95]) {
+      if (traverse(c,sign,true,r,fps)!=='swung') errors.push('Failed swing at '+c.x+' sign '+sign+' release '+r+' fps '+fps);
+    }
+    if (c.rings) {
+      for (const fps of [30,60,120]) for (let i=0;i<=30;i++) {
+        const result=traverse(c,sign,true,i/20,fps,false,false);
+        if (result!=='reset' && result!=='stuck') errors.push('Single swing bypass at '+i/20);
+      }
+    }
+    if (traverse(c,sign,false,.65,60,true)!=='reset') errors.push('Can long jump over '+c.x);
+    if (traverse(c,sign,false)!=='reset') errors.push('No reset on missed crossing '+c.z);
+  }
+  const brokenBridge = {axis:new Vector3(0,0,-1), x:0, z:-530, y:40, r:9, anchor:new Vector3(0,48,-530)};
+  for (const sign of [-1,1]) {
+    if (traverse(brokenBridge,sign,false,.65,60,true)!=='reset') errors.push('Bridge bypass or bad recovery');
+  }
+  for (let x=5; x<=90; x+=5) {
+    if (groundPoint(x,-565).y < 60) errors.push('Low ridge behind far bank at '+x);
+  }
+  const ridge = world.graph.getEdge('high_wood').waypoints.filter(p => p.z <= -600 && p.z >= -634);
+  for (let i=1; i<ridge.length; i++) {
+    const a=groundPoint(ridge[i-1].x,ridge[i-1].z), b=groundPoint(ridge[i].x,ridge[i].z);
+    if (!canWalk(a,b) || !canWalk(b,a)) errors.push('Upper ridge requires a jump or hook');
+  }
+  // Follow the trail continuously, including the upstream detour and return down the far bank.
+  const route = ['cedar_rise','crew_path','far_bank','high_wood'].flatMap((id,i) => {
+    const pts = world.graph.getEdge(id).waypoints;
+    return i===0 ? pts.slice(0,-1) : i===1 ? pts.slice(1,-1) : i===2 ? pts.slice(1) : pts.slice(2);
+  });
+  function hike(sign) {
+    const pts = sign>0 ? route.slice() : route.slice().reverse();
+    const a = pts.shift();
+    const t = Object.assign(Object.create(game), {ui:silent,hasHook:true,
+      playerPos:groundPoint(a.x,a.z),playerVel:new Vector3(),grounded:true,playerYaw:0,
+      crouchGraceTimer:0,jumpBufferTimer:0,waterExitLockTimer:0,input:{}});
+    for (const target of pts) {
+      let reached=false;
+      for (let tick=0;tick<900;tick++) {
+        const p=t.playerPos, dx=target.x-p.x, dz=target.z-p.z, distance=Math.hypot(dx,dz);
+        if (distance<.65) {reached=true;break;}
+        const c=t._nearCrossing(2.5);
+        const progress=c && ((p.x-c.x)*dx+(p.z-c.z)*dz)/distance;
+        const hookHeld=!!c && (c.rings ? (progress < -4.8 || (progress < 13.2 && (!t.swing || t.transferred))) : progress < .7*c.r);
+        const ahead = world.getGrottoGroundHeight(p.x+2*dx/distance,p.z+2*dz/distance);
+        const jump=!c && t.grounded && (ahead>p.y+1 || level.platforms.some(plat =>
+          plat.topY>p.y+.4 && plat.topY<p.y+3 && t._isOverPlatform(plat,p.x+2*dx/distance,p.z+2*dz/distance,.4)));
+        t.input={moveX:dx/distance,moveZ:dz/distance,hookHeld,jumpPressed:jump,jumpHeld:true};
+        t._updatePlayer(1/60);
+        if(t.respawning) break;
+      }
+      if(!reached) { errors.push('Stuck on hike '+sign+' at '+JSON.stringify(t.playerPos)+' toward '+JSON.stringify(target)); return;}
+    }
+  }
+  hike(1);
+  hike(-1);
   // Check both edges of every deck from elevated viewpoints on the far routes.
   // Use only terrain for occlusion, so a change in tree placement cannot expose the boards.
   for (const [fromX, fromZ, near, far] of [
@@ -613,7 +749,7 @@
   const log = typeof print === 'function' ? print : console.log;
   log(
     `Validated ${level.platforms.length} platforms, ${level.placedProps.length} grounded props, ` +
-      `${world.placedFoliage.length} habitat foliage items, ${level.campsites.length} campsites, ${jumps} Woodland 1 jumps.`
+      `${world.placedFoliage.length} habitat foliage items, ${level.campsites.length} campsites, ${jumps} Woodland 1 jumps, ${level.crossings.length * 18} Woodland 2 swing trials and both hiking directions.`
   );
 
   if (errors.length > 0) {

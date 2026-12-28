@@ -319,6 +319,7 @@
         return THREE.MathUtils.lerp(y, face, weight);
       };
       this.graph.addNode({ id: 'slate_camp', kind: 'campsite', x: 19, z: -433, y: 27, radius: 10 });
+      window.QuietAscent.WoodlandTwo.terrain(this.graph);
       // One broad basin shared by both routes. Small changes in peat height
       // expose islands of sedge between pools, even directly under the boards.
       this.fen = this.graph.addWaterway({
@@ -566,8 +567,8 @@
       const d = b.maxZ - b.minZ;
       const cx = (b.minX + b.maxX) * 0.5;
       const cz = (b.minZ + b.maxZ) * 0.5;
-      const wSegs = Math.max(80, Math.min(140, Math.round(w / 0.95)));
-      const dSegs = Math.max(160, Math.min(600, Math.round(d / 1.1)));
+      const wSegs = Math.max(80, Math.min(260, Math.round(w / 0.95)));
+      const dSegs = Math.max(160, Math.min(940, Math.round(d / 1.1)));
 
       const geo = new THREE.PlaneGeometry(w, d, wSegs, dSegs);
       geo.rotateX(-Math.PI / 2);
@@ -665,6 +666,9 @@
           col.lerpColors(cShadeMoss, cLushGrass, patch);
         }
 
+        if (z < -650) {
+          col.lerp(cRockyPath, .58 * THREE.MathUtils.smoothstep(-z,650,703));
+        }
         const c3 = i * 3;
         colors[c3] = col.r;
         colors[c3 + 1] = col.g;
@@ -985,7 +989,7 @@
       const rand = mulberry32(4815);
       const trees = [];
       // Stagger the crowns on both banks, leaving the pool of sunlight open.
-      for (const id of ['woodland_descent', 'fen_walk', 'alder_spur', 'alder_bank', 'reed_walk', 'slate_rise', 'limestone_hollow']) {
+      for (const id of ['woodland_descent', 'fen_walk', 'alder_spur', 'alder_bank', 'reed_walk', 'slate_rise', 'limestone_hollow', 'cedar_rise', 'crew_path', 'far_bank', 'high_wood']) {
         const length = this.graph.getEdge(id).totalLen;
         for (let d = 0; d < length; d += 0.8) {
           const a = this.graph.sampleEdge(id, d / length);
@@ -993,6 +997,8 @@
           const side = rand() < 0.5 ? -offset : offset;
           const x = a.x + side * a.rightX;
           const z = a.z + side * a.rightZ;
+          if (id === 'crew_path' && (Math.hypot(x-49,z+484)<6 || this.distanceToTrail(x,z)<3.8)) continue;
+          if (z < -671 || Math.abs(z+530) < 12 || (z < -644 && rand() < .55)) continue;
           if (id === 'limestone_hollow' && z < -336 && z > -374) continue;
           // Leave the broken stairs and the exposed rock visible from the approach.
           if (x > -3 && x < 19 && z < -387 && z > -422) continue;
@@ -1203,6 +1209,7 @@
         return [x, z];
       };
       const excludeTrailAndClearings = (x, z) => {
+        if (z < -671 || Math.abs(z+530)<19 || (z < -440 && this.distanceToTrail(x,z)<5)) return true;
         if (this.graph.isInsideClearing(x, z)) return true;
         if (this.distanceToTrail(x, z) < 4.5) return true;
         if (this.builder && this.builder.isBlockedForFoliage(x, z, 2.2)) return true;
@@ -1379,6 +1386,8 @@
     _buildWoodlandSunbeams() {
       if (!this.textures || !this.textures.sunbeamTex) return;
       const beamSpecs = [
+        { x: 11, y: 50, z: -514, w: 9, h: 30, rotZ: -0.34, rotY: 0.15, op: 0.19 },
+        { x: 27, y: 62, z: -584, w: 12, h: 31, rotZ: -0.28, rotY: 0.25, op: 0.13 },
         { x: 6, y: 22, z: -272, w: 14, h: 32, rotZ: -0.35, rotY: 0.2, op: 0.18 },
         { x: 23, y: 21, z: -215, w: 5, h: 30, rotZ: -0.35, rotY: 0.2, op: 0.1 },
         { x: -8.5, y: 14, z: 78, w: 9.0, h: 32, rotZ: -0.4, rotY: 0.25, op: 0.12 },
@@ -1871,12 +1880,16 @@
 
     // Move the baked shadow volume once per crossing, preserving sun direction.
     updateShadowRegion(z, renderer) {
-      const north = z < (this.northShadows ? -148 : -164);
-      if (north === !!this.northShadows) return;
-      this.northShadows = north;
-      const shift = north ? -250 : 250;
-      this.sunLight.position.z += shift;
-      this.sunLight.target.position.z += shift;
+      const previous = this.shadowRegion || 0;
+      const region = z < (previous >= 3 ? -585 : -601) ? 3
+        : z < (previous >= 2 ? -400 : -416) ? 2
+        : z < (previous >= 1 ? -148 : -164) ? 1 : 0;
+      if (region === previous) return;
+      this.shadowRegion = region;
+      const centers = [[10,12,-32],[10,12,-282],[39,40,-505],[30,60,-658]];
+      const shift = new THREE.Vector3(...centers[region]).sub(this.sunLight.target.position);
+      this.sunLight.position.add(shift);
+      this.sunLight.target.position.add(shift);
       renderer.shadowMap.needsUpdate = true;
     }
 
@@ -1885,7 +1898,8 @@
     }
 
     update(dt, time, playerPos, sound, cameraUnderwater = false, camera = null) {
-      const revealBlend = playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 26, 44) * this.ridgeExposure(playerPos) : 0;
+      const highWoods = playerPos ? THREE.MathUtils.smoothstep(-playerPos.z,440,480) : 0;
+      const revealBlend = highWoods || (playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 26, 44) * this.ridgeExposure(playerPos) : 0);
       if (cameraUnderwater) {
         this.currentFogColor.lerp(this.underwaterFogColor, Math.min(1, dt * 10));
         this.scene.fog.color.copy(this.currentFogColor);
@@ -1894,7 +1908,7 @@
         this._tmpFogTarget.copy(this.grottoFogColor).lerp(this.revealFogColor, revealBlend);
         this.currentFogColor.lerp(this._tmpFogTarget, Math.min(1, dt * 8));
         this.scene.fog.color.copy(this.currentFogColor);
-        const targetDensity = THREE.MathUtils.lerp(this.valleyDensity, this.overlookDensity, revealBlend);
+        const targetDensity = THREE.MathUtils.lerp(this.valleyDensity, highWoods ? .00165 : this.overlookDensity, revealBlend);
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
       }
 

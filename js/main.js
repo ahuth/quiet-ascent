@@ -67,6 +67,7 @@
       // Game progression
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
+      this.recoverAtCamp = false;
       this.respawning = false;
       this.respawnTimer = 0;
       this.benchState = null;
@@ -192,6 +193,7 @@
           ? parsed.camps.filter((c) => c && Number.isInteger(c.id) && c.id >= 0 && typeof c.name === 'string')
           : null;
         return {
+          hasHook: !!parsed.hasHook,
           maxCampId: parsed.maxCampId,
           campName: typeof parsed.campName === 'string' ? parsed.campName : '',
           camps,
@@ -215,7 +217,7 @@
             .sort((a, b) => a.id - b.id)
             .map((c) => ({ id: c.id, name: c.name }))
           : (existing && existing.camps) || null;
-        const payload = { maxCampId: nextMax, campName: nextName, camps };
+        const payload = { hasHook: this.hasHook, maxCampId: nextMax, campName: nextName, camps };
         window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
         this._savedProgress = payload;
       } catch (_) {
@@ -822,6 +824,7 @@
 
     _updateContextualHints(dt) {
       if (this.ui.isModalOpen() || this.hasInteractPrompt) {
+        this.input.hookButton.hidden = true;
         this.ui.hideControlHint();
         return;
       }
@@ -830,6 +833,26 @@
       const isTouch = this.input.lastInputMode === 'touch';
       const isPlayStation = this.input.gamepadType === 'playstation';
 
+      const nearRing = this.swing || (this.playerPos.z < -440 && this._nearCrossing(4));
+      if (nearRing && !this.hasHook) {
+        this.ui.showControlHint([{ key:'Traverse hook', label:'Check the trail crew shelter' }]);
+        return;
+      }
+      this.input.hookButton.hidden = !(nearRing && isTouch && this.hasHook);
+      if (nearRing && this.hasHook) {
+        const transfer = this.hookCrossing?.rings && !this.transferred;
+        const label = nearRing.rings && !this.hookCrossing ? 'Two rings · Release and hold again in midair'
+          : transfer ? (this.swing ? 'Release on the upswing, then hold again' : 'Hold to catch the next ring')
+          : this.swing ? 'Release on the upswing' : 'Hold while running off the edge';
+        if (isTouch) {
+          this.input.hookButton.textContent = transfer ? (this.swing ? 'Release and hold again' : 'Catch next ring') : 'Hold to swing';
+          this.ui.hideControlHint();
+          return;
+        }
+        this.ui.showControlHint([{key:isGamepad ? (isPlayStation ? 'R2' : 'RT') : 'Q',
+          label}]);
+        return;
+      }
       // 1. Track move & look completion at the start of the game
       if (!this.moveLookHintDone) {
         if (Math.hypot(this.input.moveX, this.input.moveZ) > 0.15) {
@@ -1087,6 +1110,9 @@
 
     _triggerRespawn() {
       if (this.respawning) return;
+      this.hookCrossing = null;
+      this._clearSwing();
+      this.hookUsed = false;
       this.respawning = true;
       this.respawnTimer = 0.32;
       this.clamberState = null;
@@ -1096,7 +1122,9 @@
     }
 
     _completeRespawn() {
-      this.playerPos.copy(this.currentCamp.spawnPos);
+      this.playerPos.copy(this.recoveryPos || this.currentCamp.spawnPos);
+      this.safeGround = this.recoveryPos;
+      this.recoveryPos = null;
       this.playerVel.set(0, 0, 0);
       this.grounded = true;
       this.isCrouching = false;
@@ -1125,6 +1153,11 @@
       this.ui.hidePrompt();
       this.ui.hideControlHint();
 
+      this.hookUsed = false;
+      this.hookCrossing = null;
+      this._clearSwing();
+      this.recoveryPos = this.safeGround = null;
+      this._setHook(idx >= 3 || !!this._savedProgress?.hasHook);
       this.currentCamp = camp;
       if (idx === 0) {
         this.highestCampId = 0;
@@ -1241,7 +1274,14 @@
         this.hasInteractPrompt = true;
         this.ui.showPrompt(nearest.promptText, this.input.lastInputMode, this.input.gamepadType);
         if (this.input.interactPressed) {
-          if (nearest.type === 'map') {
+          if (nearest.type === 'hook' || nearest.type === 'note') {
+            if (nearest.type === 'hook' && !this.hasHook) {
+              this._setHook(true);
+              this._saveProgress(this.highestCampId, this.currentCamp.name);
+            }
+            this.sound.playNoteOpen();
+            this.ui.openNote(nearest.note);
+          } else if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
           } else if (nearest.type === 'bench' && this.grounded && !this.inWater && !this.clamberState) {
@@ -1477,6 +1517,94 @@
       this._checkCampsitesAndInteractables();
     }
 
+    _setHook(owned) {
+      this.hasHook = owned;
+      for (const part of this.level.hookModel) part.visible = !owned;
+      this.level.interactables.find(i => i.type === 'hook').promptText =
+        owned ? 'Read maintenance notice' : 'Take traverse hook and read notice';
+    }
+
+    _nearCrossing(extra) {
+      const p = this.playerPos;
+      return this.level.crossings.find(c => Math.abs(p.y-c.y)<4 &&
+        Math.abs(c.north ? p.x-c.x : p.z-c.z)<3.4 &&
+        Math.abs(c.north ? p.z-c.z : p.x-c.x)<=c.r+extra);
+    }
+
+    _clearSwing() {
+      this.swing = null;
+      if (this.rope) this.rope.visible = false;
+    }
+
+    _updateHook() {
+      if (!this.hasHook) return;
+      if (!this.input.hookHeld) {
+        if (this.swing) {
+          this.isLongJumping = !this.grounded;
+          if (this.hookCrossing.rings && !this.transferred && this.playerVel.y > 0) {
+            // Push off the first swing to jump between rings without reeling in.
+            this.playerVel.y = Math.max(10.4, this.playerVel.y);
+          }
+        }
+        this._clearSwing();
+        this.hookUsed = false;
+      } else if (!this.hookUsed && !this.swing) {
+        const c = this._nearCrossing(this.grounded ? .12 : 1);
+        if (!c || this.playerPos.y < c.y-1.5) return;
+        let anchor = c.anchor;
+        if (c.rings) {
+          const along = this.playerPos.clone().sub(c.anchor).dot(c.axis);
+          if (this.hookCrossing !== c) {
+            if (Math.abs(along) < c.r-3) return;
+            this.firstRing = along < 0 ? 0 : 1;
+            this.transferred = false;
+          } else {
+            // Buffer the second press until the opposite ring comes into reach.
+            const progress = along * (this.firstRing === 0 ? 1 : -1);
+            const offset = c.rings[0].distanceTo(c.anchor);
+            if (this.transferred || progress < offset-6 || progress > offset) return;
+            this.transferred = true;
+          }
+          anchor = c.rings[this.transferred ? 1-this.firstRing : this.firstRing];
+        }
+        const pivot = anchor.clone();
+        pivot.y -= 1.55; // Player coordinates are measured at the boots.
+        this.swing = {pivot, anchor, length:this.playerPos.distanceTo(pivot)};
+        this.hookCrossing = c;
+        this.hookUsed = true;
+        this.isSliding = this.isCrouching = false;
+      }
+    }
+
+    _catchBank() {
+      const c = this.hookCrossing;
+      if (!c || this.grounded) return false;
+      const p = this.playerPos;
+      const d = (p.x-c.x)*c.axis.x + (p.z-c.z)*c.axis.z;
+      const side = Math.sign(d);
+      if (Math.abs(d) < c.r-.85 || Math.abs(d) > c.r+.1 ||
+          this.playerVel.dot(c.axis)*side < 0 || p.y < c.y-(c.rings && this.transferred ? 2.25 : 1.8) || p.y > c.y+.15) return false;
+      const target = p.clone().addScaledVector(c.axis,side*(c.r+.7)-d);
+      target.y = this.world.getGrottoGroundHeight(target.x,target.z);
+      this.hookCrossing = null;
+      this._clearSwing();
+      this.clamberState = {startPos:p.clone(), endPos:target, timer:0, duration:.22};
+      this.playerVel.set(0,0,0);
+      this.isLongJumping = false;
+      this.sound.playClamber();
+      return true;
+    }
+
+    _constrainRope() {
+      const {pivot,length} = this.swing;
+      const radial = this.playerPos.clone().sub(pivot);
+      if (radial.length() < length) return; // Slack during a jump.
+      radial.normalize();
+      this.playerPos.copy(pivot).addScaledVector(radial,length);
+      // Tension cancels outward velocity only. Tangential momentum survives release.
+      this.playerVel.addScaledVector(radial,-Math.max(0,this.playerVel.dot(radial)));
+    }
+
     _updatePlayer(dt) {
       if (this.respawning) return;
       if (this.waterExitLockTimer > 0) this.waterExitLockTimer -= dt;
@@ -1519,6 +1647,7 @@
       const inputMag = Math.min(1, inputDir.length());
       if (inputMag > 0.01) inputDir.normalize();
 
+      this._updateHook();
       // Check Grotto waterway entry / swimming mode
       const waterY = this.world.getWaterLevel(this.playerPos.x, this.playerPos.z);
       if (this.inWater) {
@@ -1618,7 +1747,11 @@
       }
 
       // Horizontal acceleration (preserves forward burst cleanly during a Slide or Long Jump!)
-      if (this.isSliding && this.grounded) {
+      if (this.swing) {
+        this.playerVel.addScaledVector(inputDir, inputMag*dt*13);
+        const speed = this.playerVel.length();
+        if (speed > 16) this.playerVel.multiplyScalar(16/speed);
+      } else if (this.isSliding && this.grounded) {
         // Smooth momentum slide: downhill reduces friction (or gently accelerates on steep slopes), uphill brakes faster
         const spd = Math.hypot(this.playerVel.x, this.playerVel.z);
         if (spd > 0.01) {
@@ -1744,7 +1877,7 @@
       }
 
       // Variable jump height cut on early release (for normal jumps)
-      if (!this.isLongJumping && !this.input.jumpHeld && this.playerVel.y > 4.2) {
+      if (!this.swing && !this.isLongJumping && !this.input.jumpHeld && this.playerVel.y > 4.2) {
         this.playerVel.y *= Math.pow(0.45, dt * 10);
       }
 
@@ -1760,6 +1893,12 @@
       this.playerPos.x += this.playerVel.x * dt;
       this.playerPos.z += this.playerVel.z * dt;
       this.playerPos.y += this.playerVel.y * dt;
+
+      if (this.swing) this._constrainRope();
+      if (this._catchBank()) {
+        this._syncAdaVisuals(dt);
+        return;
+      }
 
       // Resolve solid wall & prop colliders + continuous heightfield slope cliffs (zero wall gaps!)
       this._resolveWallCollisions();
@@ -1805,6 +1944,10 @@
       }
 
       if (landedY !== null) {
+        if (!wasGrounded) {
+          this.hookCrossing = null;
+          this._clearSwing();
+        }
         const impact = -this.playerVel.y;
         const wasLongJumping = this.isLongJumping;
         this.playerPos.y = landedY;
@@ -1844,6 +1987,23 @@
         this.stepTimer = 0.12;
       }
 
+      const p = this.playerPos;
+      if (p.z < -440) {
+        const river = Math.abs(p.z+530);
+        const gap = this.level.crossings.find(c =>
+          Math.abs(c.north ? p.x-c.x : p.z-c.z) < 9 &&
+          Math.abs(c.north ? p.z-c.z : p.x-c.x) < c.r+.6);
+        if (this.grounded && river > 10 && !gap && (p.z > -570 || p.x < 76)
+            && this.world.getTerrainGradient(p.x,p.z)?.slope < .65) {
+          this.safeGround = p.clone();
+        }
+        if ((river < 16 && p.y < 34) || (gap && p.y < gap.y-6) ||
+            (p.z < -570 && p.y < 38)) {
+          this.recoveryPos = this.recoverAtCamp ? null : this.safeGround;
+          this._triggerRespawn();
+          return;
+        }
+      }
       // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
       const overVistaDrop = this.world && this.world.graph && this.world.graph._vistaCliffDrop
         ? this.world.graph._vistaCliffDrop(this.playerPos.x, this.playerPos.z) > 0
@@ -1905,6 +2065,20 @@
         sitBlend: this.benchState ? this.benchState.sitBlend : 0,
       });
 
+      if (this.swing) {
+        this.ada.leftArm.rotation.x = this.ada.rightArm.rotation.x = -2.85;
+        if (!this.rope) {
+          this.rope = new THREE.Mesh(new THREE.BoxGeometry(.055,.055,1),
+            new THREE.MeshBasicMaterial({color:0xffce76}));
+          this.scene.add(this.rope);
+        }
+        const hand = this.playerPos.clone();
+        hand.y += 1.55;
+        this.rope.visible = true;
+        this.rope.position.lerpVectors(hand,this.swing.anchor,.5);
+        this.rope.scale.z = hand.distanceTo(this.swing.anchor);
+        this.rope.lookAt(this.swing.anchor);
+      }
       this.ada.updateTrail(dt, this.isLongJumping && !this.grounded, this.playerPos);
 
       const belowY = this._findSurfaceBelow(this.playerPos.x, this.playerPos.y, this.playerPos.z);
@@ -2218,7 +2392,10 @@
         this.ui.hideControlHint();
         return; // Freeze 3D rendering while reading a note
       } else if (this.ui.mapOpen) {
-        if ((this.input.jumpPressed || this.input.respawnPressed) && this.ui.activeMapData && this.ui.activeMapData.note) {
+        const board = this.ui.activeMapData;
+        if (this.input.mapStep && board?.trailMap) {
+          board.trailMap.step(this.input.mapStep);
+        } else if ((this.input.jumpPressed || this.input.respawnPressed) && board?.note && !this.ui.mapPinnedNote.classList.contains('hidden')) {
           this._openPinnedNoteFromMap();
         } else if (this.input.interactPressed || this.input.cancelPressed) {
           this.ui.closeMap();
@@ -2245,14 +2422,15 @@
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this._updateDust(dt);
 
-      const openness = THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44) * this.world.ridgeExposure(this.playerPos);
+      const openness = Math.max(THREE.MathUtils.smoothstep(-this.playerPos.z,650,705),
+        THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44) * this.world.ridgeExposure(this.playerPos));
       const lowerBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x, this.playerPos.z + 18.5) / 34, 0, 1);
       const upperBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z + 124.5) / 36, 0, 1);
       const marsh = this.playerPos.z < -300 ? this.world.reedPool : this.world.fen;
       const fenProx = 1 - THREE.MathUtils.clamp(this.world.graph._distanceToPolyline(
         marsh.points, this.playerPos.x, this.playerPos.z) / 22, 0, 1);
       const cascadeProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x - 15.5, this.playerPos.z + 283.5) / 28, 0, 1);
-      const brookProx = Math.max(lowerBrook, upperBrook, cascadeProx * 0.85, fenProx * 0.35);
+      const brookProx = Math.max(2.4 * (1-THREE.MathUtils.smoothstep(Math.abs(this.playerPos.z+530),6,38)),lowerBrook, upperBrook, cascadeProx * 0.85, fenProx * 0.35);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
 
