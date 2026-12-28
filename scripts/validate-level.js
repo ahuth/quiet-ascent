@@ -513,16 +513,20 @@
     errors.push('Crew hook pickup or save failed');
   }
   let hint;
-  const bridgeTrial = Object.assign(Object.create(collector), {
-    playerPos: groundPoint(0, -516), input: { hookButton: {} }, hasInteractPrompt: false,
+  // Both warnings should replay on reload, even with a legacy save that marked them seen.
+  saved = JSON.stringify({ ...JSON.parse(saved), creekHintSeen: true, ravineHintSeen: true });
+  const run = Object.assign(Object.create(collector), collector._loadSave(), {
+    input: { hookButton: {} }, hasInteractPrompt: false,
     ui: { isModalOpen: () => false, showControlHint(items) { hint = items[0]; }, hideControlHint() { hint = null; } },
     moveLookHintDone: true, jumpHintDone: true,
   });
-  bridgeTrial._updateContextualHints(1 / 60);
-  if (hint?.label !== 'Better not fall down there…' || hint.key || !bridgeTrial._loadSave()?.ravineHintSeen)
-    errors.push('Missing broken bridge warning or save');
-  for (let i = 0; i < 185; i++) bridgeTrial._updateContextualHints(1 / 60);
-  if (hint) errors.push('Broken bridge warning repeated');
+  for (const [x, z, label] of [[2, -6, 'Try to stay dry'], [0, -516, 'Better not fall down there…']]) {
+    run.playerPos = groundPoint(x, z);
+    run._updateContextualHints(1 / 60);
+    if (hint?.label !== label || hint.key) errors.push(`Missing hint: ${label}`);
+    for (let i = 0; i < 185; i++) run._updateContextualHints(1 / 60);
+    if (hint) errors.push(`Repeated hint: ${label}`);
+  }
   window.localStorage = originalStorage;
   // A fresh hut should offer the pickup even when inventory was restored.
   const freshHook = { ...level.interactables.find(i => i.type === 'hook'), collected: false,

@@ -61,8 +61,10 @@
       this.continuePopover = document.getElementById('continue-popover');
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
-      this.ravineHintSeen = !!this._savedProgress?.ravineHintSeen;
-      this.ravineHintTimer = 0;
+      // Replay each warning on a fresh page, but not on checkpoint retries.
+      this.creekHintSeen = false;
+      this.ravineHintSeen = false;
+      this.hazardHintTimer = 0;
       this._worldReady = false;
       this._gameStarted = false;
       this._pendingStartChoice = null;
@@ -191,7 +193,6 @@
           : null;
         return {
           hasHook: !!parsed.hasHook,
-          ravineHintSeen: !!parsed.ravineHintSeen,
           maxCampId: parsed.maxCampId,
           campName: typeof parsed.campName === 'string' ? parsed.campName : '',
           camps,
@@ -215,7 +216,10 @@
             .sort((a, b) => a.id - b.id)
             .map((c) => ({ id: c.id, name: c.name }))
           : (existing && existing.camps) || null;
-        const payload = { hasHook: this.hasHook, ravineHintSeen: this.ravineHintSeen, maxCampId: nextMax, campName: nextName, camps };
+        const payload = {
+          hasHook: this.hasHook,
+          maxCampId: nextMax, campName: nextName, camps,
+        };
         window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
         this._savedProgress = payload;
       } catch (_) {
@@ -225,6 +229,7 @@
 
     _clearSave() {
       this._savedProgress = null;
+      this.creekHintSeen = false;
       this.ravineHintSeen = false;
       try {
         window.localStorage.removeItem(SAVE_STORAGE_KEY);
@@ -851,18 +856,22 @@
           prefix: !transfer && !this.swing ? 'Press' : '', label}]);
         return;
       }
-      // Broken bridge approaches on either side of the Woodland 2 ravine.
+      // Introduce each kind of fall once, on the approach to the crossing.
       const { x, y, z } = this.playerPos;
       const bankDistance = Math.abs(z + 530);
-      if (!this.ravineHintSeen && !this.respawning && Math.abs(x) < 5 &&
+      if (!this.creekHintSeen && !this.respawning && Math.abs(x - 2) < 7 && z >= -13 && z <= -4) {
+        this.creekHintSeen = true;
+        this.hazardHintText = 'Try to stay dry';
+        this.hazardHintTimer = 3;
+      } else if (!this.ravineHintSeen && !this.respawning && Math.abs(x) < 5 &&
           bankDistance >= 9 && bankDistance <= 17 && y >= 39) {
         this.ravineHintSeen = true;
-        this.ravineHintTimer = 3;
-        this._saveProgress(this.highestCampId);
+        this.hazardHintText = 'Better not fall down there…';
+        this.hazardHintTimer = 3;
       }
-      if (this.ravineHintTimer > 0) {
-        this.ravineHintTimer -= dt;
-        this.ui.showControlHint([{ label: 'Better not fall down there…' }]);
+      if (this.hazardHintTimer > 0) {
+        this.hazardHintTimer -= dt;
+        this.ui.showControlHint([{ label: this.hazardHintText }]);
         return;
       }
 
@@ -1143,7 +1152,7 @@
       this._clearSwing();
       this.hookUsed = false;
       this.respawning = true;
-      this.ravineHintTimer = 0;
+      this.hazardHintTimer = 0;
       this.recoveryPos = retryFrom;
       this.splashY = retryFrom ? waterY : null;
       this.respawnTimer = retryFrom ? (waterY === null ? 0.46 : SPLASH_DURATION) : 0.32;
@@ -1202,7 +1211,7 @@
     }
 
     resetToCamp(campIndex = 0) {
-      this.ravineHintTimer = 0;
+      this.hazardHintTimer = 0;
       const camps = this.level.campsites;
       const idx = Math.max(0, Math.min(camps.length - 1, Math.floor(campIndex || 0)));
       const camp = camps[idx];
