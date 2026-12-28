@@ -172,6 +172,7 @@
         if (QA.PlaytestController) {
           this.playtest = new QA.PlaytestController(this);
           window.playtest = this.playtest;
+          if (["true", "1"].includes(urlParams.get("console"))) QA.initPlaytestConsole(this.playtest);
         }
       } else {
         this._initLoadingScreenChoices();

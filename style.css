@@ -1358,3 +1358,51 @@ html, body {
   max-height: 88dvh;
   overflow-y: auto;
 }
+
+/* Playtest console */
+#playtest-console {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10000;
+  color: var(--paper);
+  font: 14px/1.45 ui-monospace, Menlo, monospace;
+}
+#pt-body {
+  background: rgba(12, 21, 28, .94);
+  border-bottom: 1px solid var(--glass-border);
+  padding: 38px 16px 10px;
+}
+#pt-body [role=log] {
+  height: 34vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#pt-body pre, #pt-body input {
+  font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#pt-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#pt-body .command, #pt-body form { color: var(--accent-warm); margin-top: 8px; }
+#pt-body .error { color: #ff9988; }
+#pt-body form { display: flex; gap: 10px; align-items: center; }
+#pt-body input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  background: transparent;
+  border: 0;
+  color: var(--paper);
+  outline-color: var(--accent-warm);
+}
+#playtest-console button {
+  background: var(--bg-dark);
+  color: var(--paper);
+  font: inherit;
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 5px;
+}
+#playtest-console > button { position: absolute; right: 16px; top: 5px; }
+#playtest-console button:hover { border-color: var(--accent-warm); }

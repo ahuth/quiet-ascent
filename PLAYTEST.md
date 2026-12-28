@@ -24,6 +24,21 @@ When `?playtest=true` is active:
 
 ---
 
+## Playtest Console
+
+Open `index.html?playtest=true&console=true` to play without DevTools. The console opens automatically. Enter one command per line using space-separated JSON arguments, then press Enter or click Execute.
+
+```text
+help
+help controls
+observe
+scanTerrain {"radius":4}
+step {"moveZ":-1} 30
+stepUntil {"moveZ":-1,"jump":true} {"stopOn":["landed","clambered"]}
+```
+
+Use `help <command>` for an example, or try `help events`, `help tips`, and `help examples`. Movement commands print a summary. Use `observe` for the full snapshot. Up and Down recall commands. Use `clear` to clear the output. Toggle the console with the backtick/tilde key or the on-screen button to inspect the paused frame.
+
 ## Virtual Controller Input Schema
 
 Every stepping method accepts a plain `input` object (all fields optional, defaulting to `0` / `false`):
