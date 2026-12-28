@@ -131,7 +131,7 @@
     box(50.1,41.59,-485.85,.65,.86,.04,paper).rotation.z=.08;
     level.interactables.push({id:'crew-hook',type:'hook',position:new V(49,41,-484),radius:4.3,
       promptText:'Take traverse hook and read notice',note:{title:'Upper Woodland Trail',
-        body:'The spring floods took the lower bridge again. Repairs will have to wait until the river settles.\n\nThe old traverse anchors upstream are still sound. Take a hook if you need one.\n\nLook for the brass rings. Run to the edge, hold the hook as you swing, then release on the upswing.',
+        body:'The spring floods took the lower bridge again. Repairs will have to wait until the river settles.\n\nThe old traverse anchors upstream are still sound. Take a hook if you need one.\n\nLook for the brass rings. Catch a ring in mid-air, then release on the upswing.',
         signature:'— Trail Crew'}});
     world.spawnBird(new V(32.8,51.1,-582));
     world.spawnBird(new V(32.8,51.1,-586.5));

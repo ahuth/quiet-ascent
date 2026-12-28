@@ -64,7 +64,7 @@
         this.hideControlHint();
         return;
       }
-      const key = items.map((it) => `${it.key}:${it.label}`).join('|');
+      const key = items.map((it) => `${it.prefix || ''}:${it.key}:${it.label}`).join('|');
       if (key !== this._lastControlHintKey) {
         this._lastControlHintKey = key;
         this.controlHint.textContent = '';
@@ -76,6 +76,7 @@
           }
           const wrap = document.createElement('span');
           wrap.className = 'control-hint-item';
+          if (it.prefix) wrap.append(it.prefix);
 
           const k = document.createElement('span');
           k.className = 'keycap';

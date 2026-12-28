@@ -836,16 +836,15 @@
       this.input.hookButton.hidden = !(nearRing && isTouch && this.hasHook);
       if (nearRing && this.hasHook) {
         const transfer = this.hookCrossing?.rings && !this.transferred;
-        const label = nearRing.rings && !this.hookCrossing ? 'Two rings · Release and hold again in midair'
-          : transfer ? (this.swing ? 'Release on the upswing, then hold again' : 'Hold to catch the next ring')
-          : this.swing ? 'Release on the upswing' : 'Hold while running off the edge';
+        const label = transfer ? (this.swing ? 'Release on the upswing, then hold again' : 'Hold to catch the next ring')
+          : this.swing ? 'Release on the upswing' : 'in mid-air to swing';
         if (isTouch) {
-          this.input.hookButton.textContent = transfer ? (this.swing ? 'Release and hold again' : 'Catch next ring') : 'Hold to swing';
+          this.input.hookButton.textContent = transfer ? (this.swing ? 'Release and hold again' : 'Catch next ring') : this.swing ? 'Release on the upswing' : 'Press in mid-air to swing';
           this.ui.hideControlHint();
           return;
         }
         this.ui.showControlHint([{key:isGamepad ? (isPlayStation ? 'R2' : 'RT') : 'Q',
-          label}]);
+          prefix: !transfer && !this.swing ? 'Press' : '', label}]);
         return;
       }
       // 1. Track move & look completion at the start of the game
