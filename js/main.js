@@ -61,6 +61,8 @@
       this.continuePopover = document.getElementById('continue-popover');
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
+      this.ravineHintSeen = !!this._savedProgress?.ravineHintSeen;
+      this.ravineHintTimer = 0;
       this._worldReady = false;
       this._gameStarted = false;
       this._pendingStartChoice = null;
@@ -189,6 +191,7 @@
           : null;
         return {
           hasHook: !!parsed.hasHook,
+          ravineHintSeen: !!parsed.ravineHintSeen,
           maxCampId: parsed.maxCampId,
           campName: typeof parsed.campName === 'string' ? parsed.campName : '',
           camps,
@@ -212,7 +215,7 @@
             .sort((a, b) => a.id - b.id)
             .map((c) => ({ id: c.id, name: c.name }))
           : (existing && existing.camps) || null;
-        const payload = { hasHook: this.hasHook, maxCampId: nextMax, campName: nextName, camps };
+        const payload = { hasHook: this.hasHook, ravineHintSeen: this.ravineHintSeen, maxCampId: nextMax, campName: nextName, camps };
         window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
         this._savedProgress = payload;
       } catch (_) {
@@ -222,6 +225,7 @@
 
     _clearSave() {
       this._savedProgress = null;
+      this.ravineHintSeen = false;
       try {
         window.localStorage.removeItem(SAVE_STORAGE_KEY);
       } catch (_) {
@@ -847,6 +851,21 @@
           prefix: !transfer && !this.swing ? 'Press' : '', label}]);
         return;
       }
+      // Broken bridge approaches on either side of the Woodland 2 ravine.
+      const { x, y, z } = this.playerPos;
+      const bankDistance = Math.abs(z + 530);
+      if (!this.ravineHintSeen && !this.respawning && Math.abs(x) < 5 &&
+          bankDistance >= 9 && bankDistance <= 17 && y >= 39) {
+        this.ravineHintSeen = true;
+        this.ravineHintTimer = 3;
+        this._saveProgress(this.highestCampId);
+      }
+      if (this.ravineHintTimer > 0) {
+        this.ravineHintTimer -= dt;
+        this.ui.showControlHint([{ label: 'Better not fall down there…' }]);
+        return;
+      }
+
       // 1. Track move & look completion at the start of the game
       if (!this.moveLookHintDone) {
         if (Math.hypot(this.input.moveX, this.input.moveZ) > 0.15) {
@@ -1124,6 +1143,7 @@
       this._clearSwing();
       this.hookUsed = false;
       this.respawning = true;
+      this.ravineHintTimer = 0;
       this.recoveryPos = retryFrom;
       this.splashY = retryFrom ? waterY : null;
       this.respawnTimer = retryFrom ? (waterY === null ? 0.46 : SPLASH_DURATION) : 0.32;
@@ -1182,6 +1202,7 @@
     }
 
     resetToCamp(campIndex = 0) {
+      this.ravineHintTimer = 0;
       const camps = this.level.campsites;
       const idx = Math.max(0, Math.min(camps.length - 1, Math.floor(campIndex || 0)));
       const camp = camps[idx];

@@ -512,6 +512,17 @@
   if (!collector.hasHook || !collector._loadSave()?.hasHook || level.hookModel.some(m => m.visible)) {
     errors.push('Crew hook pickup or save failed');
   }
+  let hint;
+  const bridgeTrial = Object.assign(Object.create(collector), {
+    playerPos: groundPoint(0, -516), input: { hookButton: {} }, hasInteractPrompt: false,
+    ui: { isModalOpen: () => false, showControlHint(items) { hint = items[0]; }, hideControlHint() { hint = null; } },
+    moveLookHintDone: true, jumpHintDone: true,
+  });
+  bridgeTrial._updateContextualHints(1 / 60);
+  if (hint?.label !== 'Better not fall down there…' || hint.key || !bridgeTrial._loadSave()?.ravineHintSeen)
+    errors.push('Missing broken bridge warning or save');
+  for (let i = 0; i < 185; i++) bridgeTrial._updateContextualHints(1 / 60);
+  if (hint) errors.push('Broken bridge warning repeated');
   window.localStorage = originalStorage;
   collector._setHook(false);
   const bench = level.interactables.find(item => item.id === 'finch-bench');

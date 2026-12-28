@@ -78,10 +78,12 @@
           wrap.className = 'control-hint-item';
           if (it.prefix) wrap.append(it.prefix);
 
-          const k = document.createElement('span');
-          k.className = 'keycap';
-          k.textContent = it.key;
-          wrap.appendChild(k);
+          if (it.key) {
+            const k = document.createElement('span');
+            k.className = 'keycap';
+            k.textContent = it.key;
+            wrap.appendChild(k);
+          }
 
           const lbl = document.createElement('span');
           lbl.textContent = it.label;
