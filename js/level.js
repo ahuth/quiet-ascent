@@ -2614,7 +2614,7 @@
         this.waterfallRipples.push({ mesh: ring, offset: i / 3 });
       }
 
-      // Mossy river boulders & pebbles framing the plunge pool rim (leaving the outflow channel open to NE)
+      // Mossy river boulders & pebbles framing the plunge pool rim
       const rimRocks = [
         [11.3, 9.25, -282.1, 0.95, 0.55, 0.85, mossyRockMat],
         [11.8, 9.15, -280.0, 0.72, 0.42, 0.65, wetSlateMat],
@@ -2627,28 +2627,7 @@
         addRock(rx, ry, rz, sx, sy, sz, mat, rx * 0.7);
       }
 
-      // 4. Gentle outflow creek winding from the plunge pool into Alder Fen
-      const outflowCoords = [
-        [14.8, -279.8, 0.85],
-        [16.4, -276.8, 0.78],
-        [18.2, -273.2, 0.82],
-        [20.0, -269.4, 0.92],
-        [21.6, -265.2, 1.1],
-        [23.0, -261.2, 1.35],
-      ];
-      const outflowPts = outflowCoords.map(([x, z, w]) => {
-        const gy = this.world.getGrottoGroundHeight(x, z);
-        return { x, y: Math.max(8.5, (gy !== null ? gy : 9.0) + 0.08), z, w, crown: 0.02 };
-      });
-      buildRibbon(outflowPts, creekMat);
-
-      // Small pebbles along the outflow creek edges
-      for (const [px, pz, s] of [[15.6, -277.6, 0.34], [17.4, -275.4, 0.38], [17.8, -272.2, 0.32], [19.4, -270.6, 0.4], [21.0, -267.0, 0.36]]) {
-        const py = this.world.getGrottoGroundHeight(px, pz) || 9.0;
-        addRock(px, py + 0.08, pz, s, s * 0.48, s * 0.85, mossyRockMat, px);
-      }
-
-      // 5. Drifting translucent waterfall mist puffs at the mid-ledge and main plunge pool
+      // 4. Drifting translucent waterfall mist puffs at the mid-ledge and main plunge pool
       const mistGeo = new THREE.DodecahedronGeometry(0.42, 1);
       for (let i = 0; i < 8; i++) {
         const isMid = i < 3;
