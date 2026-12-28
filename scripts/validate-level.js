@@ -524,7 +524,16 @@
   for (let i = 0; i < 185; i++) bridgeTrial._updateContextualHints(1 / 60);
   if (hint) errors.push('Broken bridge warning repeated');
   window.localStorage = originalStorage;
-  collector._setHook(false);
+  // A fresh hut should offer the pickup even when inventory was restored.
+  const freshHook = { ...level.interactables.find(i => i.type === 'hook'), collected: false,
+    promptText: 'Take traverse hook and read notice' };
+  const returning = Object.assign(Object.create(collector), {
+    level: { ...level, interactables: [freshHook], hookModel: [{ visible: true }] },
+  });
+  returning._checkCampsitesAndInteractables();
+  if (!returning.hasHook || returning.level.hookModel[0].visible || freshHook.promptText !== 'Read maintenance notice') {
+    errors.push('Returning player could not collect the hut hook');
+  }
   const bench = level.interactables.find(item => item.id === 'finch-bench');
   const rest = Object.assign(Object.create(collector), {
     playerPos:groundPoint(29,-584.4), playerVel:new Vector3(), grounded:true,

@@ -1220,7 +1220,7 @@
       this.hookCrossing = null;
       this._clearSwing();
       this.splashY = this.recoveryPos = this.safeGround = null;
-      this._setHook(idx >= 3 || !!this._savedProgress?.hasHook);
+      this.hasHook = idx >= 3 || !!this._savedProgress?.hasHook;
       this.currentCamp = camp;
       if (idx === 0) {
         this.highestCampId = 0;
@@ -1330,9 +1330,15 @@
         this.ui.showPrompt(nearest.promptText, this.input.lastInputMode, this.input.gamepadType);
         if (this.input.interactPressed) {
           if (nearest.type === 'hook' || nearest.type === 'note') {
-            if (nearest.type === 'hook' && !this.hasHook) {
-              this._setHook(true);
-              this._saveProgress(this.highestCampId, this.currentCamp.name);
+            // The hut restocks with each fresh level instance, even for returning owners.
+            if (nearest.type === 'hook' && !nearest.collected) {
+              nearest.collected = true;
+              nearest.promptText = 'Read maintenance notice';
+              for (const part of this.level.hookModel) part.visible = false;
+              if (!this.hasHook) {
+                this.hasHook = true;
+                this._saveProgress(this.highestCampId, this.currentCamp.name);
+              }
             }
             this.sound.playNoteOpen();
             this.ui.openNote(nearest.note);
@@ -1435,13 +1441,6 @@
           this.benchState = null;
         }
       }
-    }
-
-    _setHook(owned) {
-      this.hasHook = owned;
-      for (const part of this.level.hookModel) part.visible = !owned;
-      this.level.interactables.find(i => i.type === 'hook').promptText =
-        owned ? 'Read maintenance notice' : 'Take traverse hook and read notice';
     }
 
     _nearCrossing(extra) {
