@@ -1385,6 +1385,7 @@
       };
       this.benchCamFov = bench.camFov || 65;
       this.benchCamDist = bench.camDist || 9.2;
+      this.benchBoomPitch = bench.boomPitch ?? 0.08;
       this.playerVel.set(0, 0, 0);
       this.isCrouching = false;
       this.isSliding = false;
@@ -1934,10 +1935,9 @@
         }
       }
       // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
-      const overVistaDrop = this.world && this.world.graph && this.world.graph._vistaCliffDrop
-        ? this.world.graph._vistaCliffDrop(this.playerPos.x, this.playerPos.z) > 0
-        : this.playerPos.x >= 58.2;
-      const fellOffWorldEdge = (overVistaDrop && this.playerPos.y < 14.0) || this.playerPos.y < -15.0;
+      const fellOffWorldEdge = p.y < -15 || this.world.graph.vistas.some(v =>
+        p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
+      );
       if (fellOffWorldEdge) {
         this._triggerRespawn();
         return;
@@ -2190,7 +2190,9 @@
 
       const skyTilt = Math.max(0, -this.camPitch - 0.06);
       const skyFrac = THREE.MathUtils.clamp(skyTilt / 0.92, 0, 1);
-      const benchBoomPitch = THREE.MathUtils.clamp(0.08 + this.benchCamPitchOff * 0.45, -0.04, 0.24);
+      // Raise the viewpoint independently of aim so a rail can frame a valley.
+      const benchBoomPitch = (this.benchBoomPitch ?? 0.08) +
+        THREE.MathUtils.clamp(this.benchCamPitchOff * 0.45, -0.12, 0.16);
       const boomPitch = THREE.MathUtils.lerp(Math.max(-0.06, this.camPitch), benchBoomPitch, benchEase);
 
       this._boomDir

@@ -118,8 +118,12 @@
         radiusZ: 10.2,
         flatFrac: 0.88,
         blendFrac: 1.32,
-        vistaArc: { dir: 0, spread: 1.5, cliffX: 58.2, zMin: -165, zMax: -138 },
         kind: 'campsite',
+      });
+
+      this.graph.addVista({
+        benchId: 'woodland-overlook-bench', lipX: 58.2, lipY: 19, z: -152, halfWidth: 12,
+        north: 2, south: 1.55, floor: -23,
       });
 
       // Named Trail Edges (8-stage continuous foothill ascent)
@@ -922,7 +926,7 @@
       ];
     }
 
-    _queuePineInstance(x, y, z, scale = 1, rotY = 0) {
+    _queuePineInstance(x, y, z, scale = 1, rotY = 0, rand = this.rand) {
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
       const pos = new THREE.Vector3();
@@ -933,7 +937,7 @@
       m.compose(pos, q, scl);
       this._pineTrunkMatrices.push(m.clone());
 
-      const targetArr = this.rand() > 0.5 ? this._pineFoliageMatricesA : this._pineFoliageMatricesB;
+      const targetArr = rand() > 0.5 ? this._pineFoliageMatricesA : this._pineFoliageMatricesB;
       const tiers = [
         { y: 2.2, r: 1.38, h: 2.0 },
         { y: 3.45, r: 1.06, h: 1.8 },
@@ -1214,7 +1218,7 @@
       };
       const excludeTrailAndClearings = (x, z) => {
         if (z < -671 || Math.abs(z+530)<19 || (z < -440 && this.distanceToTrail(x,z)<5)) return true;
-        if (this.graph.isInsideClearing(x, z)) return true;
+        if (this.graph.isInsideClearing(x, z) || this.graph.isInVistaArc(x, z)) return true;
         if (this.distanceToTrail(x, z) < 4.5) return true;
         if (this.builder && this.builder.isBlockedForFoliage(x, z, 2.2)) return true;
         return false;
@@ -1286,6 +1290,23 @@
         });
       }
 
+      // Distant groves share the pine batches but never enter gameplay or
+      // consume the trail's random sequence. Keep every crown below the lip.
+      const grove = mulberry32(731);
+      const bounds = this.graph.computeTerrainBounds();
+      for (const vista of this.graph.vistas) {
+        for (let i = 0; i < 650; i++) {
+          const x = THREE.MathUtils.lerp(vista.lipX + 10, bounds.maxX - 3, grove());
+          const z = vista.z + (grove() * 2 - 1) * (x - vista.lipX) * 1.8;
+          if (this.graph.vistaWeight(vista, x, z) < 1) continue;
+          if (Math.sin(x * .23) + Math.cos(z * .18 + x * .08) < -.3) continue;
+          const y = this.getGrottoGroundHeight(x, z);
+          if (y === null || y > vista.floor + 8 || y > vista.lipY - 15) continue;
+          if (this.getTerrainGradient(x, z)?.slope > .85) continue;
+          this._queuePineInstance(x, y - .6, z, .7 + grove() * .95, grove() * Math.PI * 2, grove);
+        }
+      }
+
       // Bushes & mossy boulders tucked right along the flatter trail edges & clearings
       const mInst = new THREE.Matrix4();
       const qInst = new THREE.Quaternion();
@@ -1295,7 +1316,7 @@
 
       const bushSpots = P.scatterInHabitat(this, 'bush', sampleTrees, 48, this.rand, {
         exclude: (x, z) => {
-          if (this.graph.isInsideClearing(x, z)) return true;
+          if (this.graph.isInsideClearing(x, z) || this.graph.isInVistaArc(x, z)) return true;
           const d = this.distanceToTrail(x, z);
           if (d < 4.5 || d > 12.0) return true;
           if (this.builder && this.builder.isBlockedForFoliage(x, z, 2.2)) return true;
@@ -1328,7 +1349,7 @@
 
       const boulderSpots = P.scatterInHabitat(this, 'boulder', sampleTrees, 44, this.rand, {
         exclude: (x, z) => {
-          if (this.graph.isInsideClearing(x, z)) return true;
+          if (this.graph.isInsideClearing(x, z) || this.graph.isInVistaArc(x, z)) return true;
           const d = this.distanceToTrail(x, z);
           if (d < 3.4 || d > 11.5) return true;
           if (this.builder && this.builder.isBlockedForFoliage(x, z, 1.8)) return true;
@@ -1731,10 +1752,13 @@
       const water = new THREE.Color(0x40b5ce);
       const rows = [];
 
-      for (let j = -48; j <= 39; j++) {
+      const bounds = this.graph.computeTerrainBounds();
+      // Keep the river beyond the reserved cells as the trail expands east.
+      const riverX = bounds.maxX + 65;
+      for (let j = -72; j <= 39; j++) {
         const z = j * (8 + Math.abs(j) * 0.1);
-        const river = 128 + 16 * sin(z / 27) + 7 * sin(z / 12);
-        const width = 3 + 1.2 * cos(z / 13) + 22 * bell((z + 65) / 38);
+        const river = riverX + 16 * sin(z / 27) + 7 * sin(z / 12);
+        const width = 6 + 1.2 * cos(z / 13) + 22 * bell((z + 65) / 38);
         const row = [];
         rows.push(row);
         for (let i = -33; i <= 33; i++) {
@@ -1754,7 +1778,14 @@
             (140 + relief * 2.5) * bell((ridge - 455) / 47);
           const foot = 26 * bell((x - 240) / 72) * bell((z + 200) / 75);
           const ceiling = -6 + 200 * THREE.MathUtils.smoothstep(r, 125, 240);
-          const y = Math.min(ceiling, -28 + Math.max(k >= 2 ? 6 : 0, hills) + peaks + foot);
+          // Beyond the bird ledge the valley rolls up into successive ridges.
+          const uplands = THREE.MathUtils.smoothstep(-z, 410, 540);
+          const ranges = 38 + relief + 48 * bell((x - 284 + noise * 22) / 38)
+            + 98 * bell((x - 426 + noise * 27) / 52);
+          const lowlands = Math.min(ceiling, -28 + Math.max(k >= 2 ? 6 : 0, hills) + peaks + foot);
+          // Keep the near bank below the sightline to the water.
+          const bankHeight = x < river ? Math.min(lowlands, -27 + (river - x) * .18) : lowlands;
+          const y = THREE.MathUtils.lerp(bankHeight, ranges, uplands);
           const tint = meadow
             .clone()
             .lerp(forest, 0.56 + noise * 0.2)
@@ -1768,7 +1799,6 @@
       // Reserve the entire generated terrain, including future trail extensions.
       // Lower whole overlapping cells before planting trees. Shared vertices keep
       // the basin continuous, even where a coarse cell straddles the boundary.
-      const bounds = this.graph.computeTerrainBounds();
       const ground = this.meadow.geometry.attributes.position;
       let floor = Infinity;
       for (let i = 0; i < ground.count; i++) floor = Math.min(floor, ground.getY(i));
@@ -1804,7 +1834,9 @@
           }
           indices.push(start, start + 2, start + 1, start + 1, start + 2, start + 3);
         }
-        if (positions[a * 3 + 1] > 28 || Math.hypot(x, z + 65) > 265 || random() < 0.46) continue;
+        const highForest = z < -490 && x > bounds.maxX && x < 330;
+        if (!highForest && (positions[a * 3 + 1] > 28 || Math.hypot(x, z + 65) > 265)) continue;
+        if (random() < 0.46) continue;
         for (let n = 0; n < 4; n++) {
           const u = random(), v = random() * (1 - u);
           const sample = (axis) =>

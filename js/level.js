@@ -1669,6 +1669,14 @@
 
       this.builder.placeInNode('discovery_nook', { angle: 1.8, rFrac: 0.28 }, (p) => {
         this._addBench(p, 0.72);
+        this.interactables.push({
+          id: 'discovery-nook-bench', type: 'bench', position: new THREE.Vector3(p.x, p.y, p.z),
+          seatPos: new THREE.Vector3(p.x, p.y, p.z).add(new THREE.Vector3(0.09, 0, -0.08)),
+          seatYaw: Math.PI / 2 + 0.72,
+          lookTarget: new THREE.Vector3(p.x, p.y, p.z).add(new THREE.Vector3(5, 1, -4.4)),
+          camDist: 4.2, camFov: 58, camPitch: -0.12,
+          radius: 2.4, promptText: 'Sit on Bench',
+        });
       });
       this.builder.placeInNode('discovery_nook', { angle: 0.7, rFrac: 0.65 }, (p) => {
         this._placeCairnAtTerrain(p.x, p.z, true);
@@ -1742,8 +1750,10 @@
         seatPos: new THREE.Vector3(55.12, y + 0.1, -152.0),
         seatYaw: Math.PI / 2,
         lookTarget: new THREE.Vector3(248, 86, -200),
-        camDist: 9.2,
-        camFov: 65,
+        camDist: 7.4,
+        camFov: 72,
+        camPitch: -0.44,
+        boomPitch: 0.36,
         radius: 2.4,
         promptText: 'Sit on Bench',
       });

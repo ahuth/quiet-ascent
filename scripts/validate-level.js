@@ -370,6 +370,53 @@
   let minGround = Infinity;
   for (let i = 0; i < ground.count; i++) minGround = Math.min(minGround, ground.getY(i));
   const bounds = world.graph.computeTerrainBounds();
+  // Measure the actual skyline from seated eye height, independent of the
+  // carving formula. A fixed-width slot fails as soon as the map grows.
+  const minimumView = new Map([['woodland-overlook-bench', 115], ['finch-bench', 65]]);
+  for (const id of minimumView.keys()) {
+    if (!world.graph.vistas.some(v => v.benchId === id)) errors.push('Missing vista ' + id);
+  }
+  for (const vista of world.graph.vistas) {
+    const seat = level.interactables.find(item => item.id === vista.benchId);
+    if (!seat?.seatPos) {
+      errors.push('Missing panoramic bench ' + vista.benchId);
+      continue;
+    }
+    const eye = seat.seatPos;
+    const yaw = Math.atan2(seat.lookTarget.z - eye.z, seat.lookTarget.x - eye.x);
+    let left = 0, right = 0;
+    for (const sign of [-1, 1]) {
+      for (let degrees = 0; degrees <= 85; degrees++) {
+        const angle = yaw + sign * degrees * Math.PI / 180;
+        if (Math.abs(angle) >= Math.PI / 2) break;
+        let clear = true;
+        for (let x = eye.x + .5; x <= bounds.maxX; x += .5) {
+          const z = eye.z + (x - eye.x) * Math.tan(angle);
+          const h = world.getGrottoGroundHeight(x, z);
+          if (h === null || h > eye.y + 1 - Math.max(0, x - vista.lipX) * .15) {
+            clear = false;
+            break;
+          }
+        }
+        if (!clear) break;
+        if (sign < 0) left = degrees;
+        else right = degrees;
+      }
+    }
+    if (left + right < (minimumView.get(vista.benchId) ?? 65) || Math.min(left, right) < 25) {
+      errors.push(vista.benchId + ' has only ' + left + '° left and ' + right + '° right of clear terrain');
+    }
+  }
+  // The reveal begins on arrival, before interacting with the bench.
+  const camp = world.graph.getNode('woodland_camp');
+  const peak = world.mountainSummitWorldPos;
+  for (let x = camp.x; x < bounds.maxX; x += .5) {
+    const z = camp.z + (peak.z - camp.z) * (x - camp.x) / (peak.x - camp.x);
+    if (world.getGrottoGroundHeight(x, z) > camp.y + 1.2) {
+      errors.push('Terrain blocks the mountain horizon on arrival at Woodland Camp');
+      break;
+    }
+  }
   const basin = world.distantBasin.geometry;
   const vertices = basin.attributes.position;
   let intrusions = 0;

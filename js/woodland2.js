@@ -29,6 +29,11 @@
       [14,-680,62],[34,-688,65],[49,-708,68],[70,-708,68]],'rocky');
     trail('finch_spur',1.45,[[5,-585,48],[21,-581,49],[32,-584,50]],'rocky');
     graph.addNode({id:'canyon_rim',kind:'campsite',x:70,z:-708,y:68,radius:11});
+    // Open northwards, keeping the wooded divide above the far bank.
+    graph.addVista({
+      benchId:'finch-bench', lipX:33, lipY:50, z:-584, halfWidth:8,
+      north:2.35, south:.105, floor:9, feather:3.5,
+    });
     graph.finishHeight = (x,z,h) => {
       if (z > -441) return h;
       const bank = Math.abs(z+530);
@@ -57,10 +62,9 @@
         h = lerp(c.y-c.depth+Math.sin(x+z)*.5,h,
           Math.max(bankBlend,smooth(along,edge-1.35,edge)));
       }
-      // Open the eastern skyline at the bird ledge and the last bend.
+      // Open the eastern skyline at the last bend.
       const opening = smooth(-z,670,695)*smooth(x,76,82);
-      const spur = smooth(x,33,39)*(1-smooth(Math.abs(z+584),10+Math.min(8,(x-33)*.25),25));
-      const valley = lerp(h,9 + 3*Math.sin(z*.18),Math.max(opening,spur));
+      const valley = lerp(h,9 + 3*Math.sin(z*.18),opening);
       // A continuous wooded ridge separates the riverbank from the overlook basin.
       const crest = -565 + 1.4*Math.sin(x*.17);
       const ridge = smooth(x,-9,5)*(1-smooth(Math.abs(z-crest),1,10));
@@ -139,7 +143,7 @@
     level.interactables.push({
       id:'finch-bench',type:'bench',position:new V(30,50,-584.4),
       seatPos:new V(30.12,50,-584.26),seatYaw:Math.PI/2,
-      lookTarget:new V(70,51,-584),camDist:7.6,camFov:63,camPitch:-.3,
+      lookTarget:new V(70,51,-604),camDist:6.4,camFov:66,camPitch:-.19,boomPitch:.33,
       radius:2.4,promptText:'Sit on Bench',
     });
     box(30,50.53,-583.35,.36,.025,.46,paper).rotation.y=.18;

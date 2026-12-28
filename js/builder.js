@@ -226,6 +226,7 @@
     constructor() {
       this.nodes = new Map();
       this.nodeList = [];
+      this.vistas = [];
       this.edges = new Map();
       this.edgeList = [];
       this.waterways = [];
@@ -249,7 +250,6 @@
         elliptical: spec.radiusX !== undefined || spec.radiusZ !== undefined,
         flatFrac: spec.flatFrac !== undefined ? spec.flatFrac : 0.88,
         blendFrac: spec.blendFrac !== undefined ? spec.blendFrac : 1.32,
-        vistaArc: spec.vistaArc || null, // { dir, spread, cliffX, zMin, zMax }
         kind: spec.kind || 'clearing',
         excludeFoliageRadius: spec.excludeFoliageRadius !== undefined ? spec.excludeFoliageRadius : null,
       };
@@ -565,43 +565,36 @@
       return sdf;
     }
 
-    // Checks if (x, z) lies inside any node's open vista cone (where cliffs drop off instead of rising!)
+    // East-facing overlooks widen from a level lip. Slopes are lateral metres
+    // per metre outwards, so extending the terrain cannot narrow the opening.
+    addVista({ benchId, lipX, lipY, z, halfWidth, north, south, floor, feather = 12 }) {
+      this.vistas.push({ benchId, lipX, lipY, z, halfWidth, north, south, floor, feather });
+      this._bounds = null;
+    }
+
+    vistaWeight(v, x, z) {
+      const d = x - v.lipX;
+      if (d <= -5) return 0;
+      const width = v.halfWidth + Math.max(0, d) * (z < v.z ? v.north : v.south);
+      return THREE.MathUtils.smoothstep(d, -5, -1) *
+        (1 - THREE.MathUtils.smoothstep(Math.abs(z - v.z), width, width + v.feather));
+    }
+
     isInVistaArc(x, z) {
-      for (let i = 0; i < this.nodeList.length; i++) {
-        const n = this.nodeList[i];
-        if (!n.vistaArc) continue;
-        const va = n.vistaArc;
-        const dx = x - n.x;
-        const dz = z - n.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 1.0) continue;
-        const ang = Math.atan2(dz, dx);
-        let diff = ang - (va.dir || 0);
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        if (Math.abs(diff) <= (va.spread || 1.1) * 0.5) {
-          if (va.zMin !== undefined && z < va.zMin) continue;
-          if (va.zMax !== undefined && z > va.zMax) continue;
-          return true;
-        }
-      }
-      return false;
+      return this.vistas.some(v => this.vistaWeight(v, x, z) > 0);
     }
 
     // Compute terrain domain bounds automatically from graph nodes + edges + margin
     computeTerrainBounds(margin = 26) {
       if (this._bounds) return this._bounds;
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-      let vistaCliffX = null;
+      for (const v of this.vistas) maxX = Math.max(maxX, v.lipX);
 
       for (const n of this.nodeList) {
         minX = Math.min(minX, n.x - n.radiusX);
         maxX = Math.max(maxX, n.x + n.radiusX);
         minZ = Math.min(minZ, n.z - n.radiusZ);
         maxZ = Math.max(maxZ, n.z + n.radiusZ);
-        if (n.vistaArc && n.vistaArc.cliffX !== undefined) {
-          vistaCliffX = vistaCliffX === null ? n.vistaArc.cliffX : Math.max(vistaCliffX, n.vistaArc.cliffX);
-        }
       }
       for (const e of this.edgeList) {
         for (const p of e.waypoints) {
@@ -614,28 +607,11 @@
 
       this._bounds = {
         minX: minX - margin,
-        maxX: Math.max(maxX + margin, vistaCliffX !== null ? vistaCliffX : -Infinity),
+        maxX: maxX + margin,
         minZ: minZ - margin,
         maxZ: maxZ + margin,
-        vistaCliffX,
       };
       return this._bounds;
-    }
-
-    // Smooth 0..1 weight for carving a sheer dropoff past a node's declared vistaArc.cliffX.
-    _vistaCliffDrop(x, z) {
-      let drop = 0;
-      for (let i = 0; i < this.nodeList.length; i++) {
-        const va = this.nodeList[i].vistaArc;
-        if (!va || va.cliffX === undefined || x <= va.cliffX) continue;
-        let zWeight = 1;
-        if (va.zMin !== undefined) zWeight *= THREE.MathUtils.smoothstep(z, va.zMin - 4, va.zMin + 1);
-        if (va.zMax !== undefined) zWeight *= 1 - THREE.MathUtils.smoothstep(z, va.zMax - 1, va.zMax + 4);
-        if (zWeight <= 0) continue;
-        const xWeight = THREE.MathUtils.smoothstep(x, va.cliffX, va.cliffX + 6);
-        drop = Math.max(drop, xWeight * zWeight);
-      }
-      return drop;
     }
 
     // Carve-first continuous heightfield evaluation:
@@ -667,7 +643,6 @@
       const sdf = this.signedDistanceToPlayable(x, z, s);
       this._lastSdf = sdf;
       if (sdf > 0) {
-        const inVista = this.isInVistaArc(x, z);
         // Gentle wooded shoulder right beside the trail
         const bank = THREE.MathUtils.smoothstep(-z, 164, 178);
         const shoulderRise = Math.pow(Math.min(sdf, 14), 1.25) * (0.52 - bank * 0.36);
@@ -676,9 +651,9 @@
           1.35 *
           THREE.MathUtils.smoothstep(sdf, 0, 6);
 
-        // Steep enclosing rock valley walls rise continuously past the wooded shoulder (except inside Vista Arcs!)
+        // Steep enclosing rock valley walls rise continuously past the wooded shoulder
         let cliffWall = 0;
-        if (!inVista && sdf > 6.5) {
+        if (sdf > 6.5) {
           const wallDist = sdf - 6.5;
           const crag =
             1.0 +
@@ -740,21 +715,25 @@
 
       if (this.finishHeight) y = this.finishHeight(x,z,y);
 
-      // 7. Universal non-vista perimeter enclosure: guarantees no waterway, cut,
-      // clearing, or wide trail can ever open a dropoff at any of the 4 terrain rims.
-      if (!this.isInVistaArc(x, z)) {
-        const edgeDist = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
-        const rimT = 1 - THREE.MathUtils.smoothstep(edgeDist, 0, 10);
-        if (rimT > 0) {
-          const crag = 1.0 + 0.14 * Math.sin(x * 0.19 + z * 0.17) + 0.08 * Math.cos(z * 0.31 - x * 0.23);
-          y += 26 * Math.pow(rimT, 1.45) * crag;
-        }
+      // Build the rim first so a single continuous blend removes every layer
+      // of enclosure, including local ridges added by finishHeight.
+      const edgeDist = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
+      const rimT = 1 - THREE.MathUtils.smoothstep(edgeDist, 0, 10);
+      if (rimT > 0) {
+        const crag = 1.0 + 0.14 * Math.sin(x * 0.19 + z * 0.17) + 0.08 * Math.cos(z * 0.31 - x * 0.23);
+        y += 26 * Math.pow(rimT, 1.45) * crag;
       }
 
-      // 8. Local vista cliff plunge: carves sheer overlook dropoffs only past declared vistaArc.cliffX.
-      const vistaDrop = this._vistaCliffDrop(x, z);
-      if (vistaDrop > 0) {
-        y = THREE.MathUtils.lerp(y, -38, vistaDrop);
+      for (const v of this.vistas) {
+        const weight = this.vistaWeight(v, x, z);
+        if (!weight) continue;
+        const d = x - v.lipX;
+        // Never cut through a trail if later edits put it in the view.
+        const drop = THREE.MathUtils.smoothstep(d, 0, 7) * THREE.MathUtils.smoothstep(sdf, 0, 4);
+        // Roll the shoulders down to the lip before the steep descent.
+        y = THREE.MathUtils.lerp(y, Math.min(y, v.lipY), weight * THREE.MathUtils.smoothstep(sdf, 0, 1));
+        const folds = 5 * Math.sin(x * .13 + z * .09) + 3 * Math.cos(z * .21 - x * .06);
+        y = THREE.MathUtils.lerp(y, v.floor + folds, weight * drop);
       }
 
       return y;
