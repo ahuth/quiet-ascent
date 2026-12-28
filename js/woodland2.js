@@ -45,7 +45,7 @@
           (1.45*smooth(cz-z,-1.3,-.5) - 1.45*smooth(cz-z,.5,5));
       }
       const lip = 9 + (ravine.r-9)*smooth(x,62,82);
-      // Cut through both enclosing walls. The river remains well below swimming range.
+      // Cut through both enclosing walls. The river remains well below the crossing.
       if (bank < lip) return lerp(13 + Math.sin(x*.5),40,smooth(bank,lip-1.8,lip));
       for (const c of crossings) {
         if (c.z === -530) continue;

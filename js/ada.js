@@ -14,7 +14,7 @@
       this.animTime = 0;
       this.squash = 1;
       this.crouchBlend = 0;
-      this.diveTilt = 0;
+      this.slideTilt = 0;
 
       // Stylized white wind ribbon trail for Long Jumps (pre-allocated pool for zero GC)
       this.maxTrailPoints = 18;
@@ -551,18 +551,17 @@
     }
 
     updateAnimation(dt, state) {
-      const { horizSpeed, vy, grounded, crouching, sliding, longJumping, clambering, swimming, diving, sitBlend = 0 } = state;
+      const { horizSpeed, vy, grounded, crouching, sliding, longJumping, clambering, sitBlend = 0 } = state;
 
       this.squash += (1 - this.squash) * Math.min(1, dt * 14);
       const invSqrt = 1 / Math.sqrt(Math.max(0.55, this.squash));
 
-      const targetCrouch = crouching && grounded && !clambering && !swimming && !sliding ? 1 : 0;
+      const targetCrouch = crouching && grounded && !clambering && !sliding ? 1 : 0;
       this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 13);
 
-      // Smooth forward horizontal tilt when underwater diving/swimming, or lean back during a Slide!
-      const targetDiveTilt = diving ? 1.12 : swimming && horizSpeed > 0.8 ? 0.34 : sliding ? -0.44 : 0;
-      this.diveTilt += (targetDiveTilt - this.diveTilt) * Math.min(1, dt * 11);
-      this.bodyPivot.rotation.x = this.diveTilt;
+      const targetSlideTilt = sliding ? -0.44 : 0;
+      this.slideTilt += (targetSlideTilt - this.slideTilt) * Math.min(1, dt * 11);
+      this.bodyPivot.rotation.x = this.slideTilt;
 
       // Preserve Ada's true proportions during crouch/slide (only transient jump/land squash-and-stretch applies here)
       this.bodyPivot.scale.set(invSqrt, this.squash, invSqrt);
@@ -621,42 +620,6 @@
         this.leftArm.rotation.z = 0.48;
         this.rightArm.rotation.z = -0.48;
         this.scarfTail.rotation.x = 1.15 + Math.sin(this.animTime * 2) * 0.14;
-      } else if (diving) {
-        // Streamlined underwater breaststroke & flutter kick!
-        this.animTime += dt * (6.5 + speedNorm * 4.5);
-        const kick = Math.sin(this.animTime * 1.5) * 0.65;
-        const stroke = Math.sin(this.animTime) * 0.85;
-        this.leftLeg.rotation.x = kick;
-        this.rightLeg.rotation.x = -kick;
-        this.leftKnee.rotation.x = Math.max(0, -kick) * 0.45;
-        this.rightKnee.rotation.x = Math.max(0, kick) * 0.45;
-        this.leftFoot.rotation.x = 0.35;
-        this.rightFoot.rotation.x = 0.35;
-        this.leftArm.rotation.x = -1.7 + stroke * 0.55;
-        this.rightArm.rotation.x = -1.7 + stroke * 0.55;
-        this.leftArm.rotation.z = 0.55 + Math.cos(this.animTime) * 0.55;
-        this.rightArm.rotation.z = -0.55 - Math.cos(this.animTime) * 0.55;
-        this.torso.position.y = 0.55;
-        this.torso.rotation.x = 0.12;
-        this.scarfTail.rotation.x = 1.1 + Math.sin(this.animTime) * 0.2;
-      } else if (swimming) {
-        // Cheerful buoyant surface swimming / treading water!
-        this.animTime += dt * (4.5 + speedNorm * 6.5);
-        const kick = Math.sin(this.animTime * 1.35) * (0.38 + speedNorm * 0.35);
-        const paddle = Math.sin(this.animTime) * (0.45 + speedNorm * 0.45);
-        this.leftLeg.rotation.x = kick;
-        this.rightLeg.rotation.x = -kick;
-        this.leftKnee.rotation.x = Math.max(0, -kick) * 0.55;
-        this.rightKnee.rotation.x = Math.max(0, kick) * 0.55;
-        this.leftFoot.rotation.x = 0.22;
-        this.rightFoot.rotation.x = 0.22;
-        this.leftArm.rotation.x = -0.65 + paddle;
-        this.rightArm.rotation.x = -0.65 - paddle;
-        this.leftArm.rotation.z = 0.28 + Math.cos(this.animTime) * 0.22;
-        this.rightArm.rotation.z = -0.28 - Math.cos(this.animTime) * 0.22;
-        this.torso.position.y = 0.56 + Math.sin(this.animTime * 0.9) * 0.025;
-        this.torso.rotation.x = 0.14 * speedNorm;
-        this.scarfTail.rotation.x = 0.55 + Math.sin(this.animTime) * 0.16;
       } else if (clambering) {
         this.animTime += dt * 10;
         this.leftArm.rotation.z *= 0.8;
@@ -793,12 +756,12 @@
       this.torso.position.z += (targetTorsoZ - this.torso.position.z) * jointSmooth;
       this.headGroup.rotation.x += (targetHeadRx - this.headGroup.rotation.x) * jointSmooth;
 
-      // Natural walking-stick angle across states (planted in idle/run, tucked sleekly during slides/swims/jumps!)
+      // Natural walking-stick angle across states (planted in idle/run, tucked sleekly during slides/jumps!)
       if (this.walkingStick) {
         let targetStickRx = 0.24;
         if (sitBlend > 0.001) {
           targetStickRx = lerp(0.16, 0.36, sitBlend);
-        } else if (swimming || diving || sliding || longJumping || clambering) {
+        } else if (sliding || longJumping || clambering) {
           targetStickRx = 0.95; // Tucked cleanly back along her forearm
         } else if (!grounded) {
           targetStickRx = 0.55;

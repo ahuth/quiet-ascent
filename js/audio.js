@@ -383,59 +383,6 @@
       src.stop(now + 0.31);
     }
 
-    // Soft rhythmic swim paddle stroke
-    playSwimStroke() {
-      if (!this.initialized || this.muted) return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(175 + Math.random() * 35, now);
-      osc.frequency.exponentialRampToValueAtTime(85, now + 0.11);
-      gain.gain.setValueAtTime(0.045, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc.connect(gain);
-      gain.connect(this.master);
-      osc.start(now);
-      osc.stop(now + 0.13);
-    }
-
-    // Playful underwater bubble pop while Crouch-Diving
-    playBubble() {
-      if (!this.initialized || this.muted) return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      const base = 360 + Math.random() * 280;
-      osc.frequency.setValueAtTime(base, now);
-      osc.frequency.exponentialRampToValueAtTime(base * 1.9, now + 0.08);
-      gain.gain.setValueAtTime(0.055, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(gain);
-      gain.connect(this.master);
-      osc.start(now);
-      osc.stop(now + 0.095);
-    }
-
-    // Refreshed gasp/surge when surfacing after dive breath runs out
-    playSurfaceGasp() {
-      if (!this.initialized || this.muted) return;
-      this.playSplash(0.85);
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(280, now);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.16);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
-      osc.connect(gain);
-      gain.connect(this.master);
-      osc.start(now);
-      osc.stop(now + 0.2);
-    }
-
     playBirdChirp(volume = 0.065) {
       if (!this.initialized || this.muted) return;
       const now = this.ctx.currentTime;

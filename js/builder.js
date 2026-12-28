@@ -297,6 +297,7 @@
         id: spec.id,
         points: spec.points,
         waterLevel: spec.waterLevel,
+        wadeDepth: spec.wadeDepth ?? 0,
         bedY: spec.bedY,
         bedHeight: spec.bedHeight,
         innerWidth: spec.innerWidth || 3.6,
@@ -758,14 +759,15 @@
       return y;
     }
 
-    getWaterLevel(x, z, precomputedGroundY) {
+    getWaterLevel(x, z, precomputedGroundY, hazardsOnly = false) {
       let gy = precomputedGroundY;
       for (let i = 0; i < this.waterways.length; i++) {
         const ww = this.waterways[i];
         const wb = ww.bounds;
         if (wb && (x < wb.minX || x > wb.maxX || z < wb.minZ || z > wb.maxZ)) continue;
         if (gy === undefined) gy = this.getGroundHeight(x, z);
-        if (gy !== null && gy < ww.waterLevel - 0.06) return ww.waterLevel;
+        const depth = hazardsOnly ? Math.max(0.06, ww.wadeDepth) : 0.06;
+        if (gy !== null && gy < ww.waterLevel - depth) return ww.waterLevel;
       }
       return null;
     }

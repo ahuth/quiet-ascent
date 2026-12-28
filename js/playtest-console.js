@@ -32,8 +32,8 @@ window.QuietAscent.initPlaytestConsole = function (api) {
 
   const topics = {
     controls: 'moveX: left -1 / right 1, moveZ: forward -1 / back 1 (camera relative).\nlookX / lookY: -1 to 1, lookDeltaX / lookDeltaY: radians on first tick.\nButtons (true/false): jump crouch interact respawn cancel help mute. preserveEdges keeps buttons held.',
-    events: 'stopOn names: jumped airborne landed clamberStarted clambered enteredWater exitedWater campsiteReached respawnStarted respawned modalOpened modalClosed interactPromptShown stopped',
-    tips: 'Hold jump for 15–20 ticks. Crouch while running to slide, then jump for a long jump. Move toward a ledge to clamber. Crouch underwater to dive.',
+    events: 'stopOn names: jumped airborne landed clamberStarted clambered campsiteReached respawnStarted respawned modalOpened modalClosed interactPromptShown stopped',
+    tips: 'Hold jump for 15–20 ticks. Crouch while running to slide, then jump for a long jump. Move toward a ledge to clamber. Use stepping stones to avoid river resets.',
   };
   const commands = new Map([
     ['observe', ['Inspect player, camera and surroundings', 'observe {"nearbyRadius":18}', api.observe]],

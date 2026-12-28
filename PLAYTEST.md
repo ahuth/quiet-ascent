@@ -53,7 +53,7 @@ Every stepping method accepts a plain `input` object (all fields optional, defau
 | `lookDeltaY` | number | Direct camera pitch delta in radians, consumed on the first tick (`+` tilts down) |
 | `hook` | boolean | Hold on approach to a brass ring, release on the upswing. Check `player.hasHook` and `player.swinging`. |
 | `jump` | boolean | Hold Jump (rising edge on tick 1; holding gives full jump height) |
-| `crouch` | boolean | Hold Crouch / Slide (while running) / Dive (in water) |
+| `crouch` | boolean | Hold Crouch / Slide (while running) |
 | `interact` | boolean | Press Interact (read letter, inspect trail map, close modal) |
 | `respawn` | boolean | Press Return to Camp (`R`) |
 | `cancel` | boolean | Press Cancel (`Esc` — close modal) |
@@ -116,7 +116,7 @@ playtest.stepSequence([
 ### `playtest.observe(options = {})`
 Returns a compact structured snapshot without advancing time:
 - `tick`, `elapsedTime`
-- `player`: `pos`, `vel`, `speed`, `yaw`, `grounded`, `surface`, `crouching`, `sliding`, `longJumping`, `clambering`, `inWater`, `diving`, `diveBreath`, `respawning`, `headroom`
+- `player`: `pos`, `vel`, `speed`, `yaw`, `grounded`, `surface`, `crouching`, `sliding`, `longJumping`, `clambering`, `respawning`, `headroom`
 - `camera`: `pos`, `yaw`, `pitch`, `fov`, `forward` (`[fx, fz]`), `right` (`[rx, rz]`)
 - `camp`: `currentId`, `currentName`, `highestId`, `visitedCount`, `totalCamps`
 - `ui`: `modal` (`null | 'note' | 'map' | 'help'`), `modalContent`, `interactPrompt`
@@ -137,10 +137,10 @@ console.log(scan.ascii);
 - `radius`: grid half-width in cells (default `8`, max `20`)
 - `step`: meters per cell (default `1.0`)
 - `frame`: `'camera'` (default; top of map = `moveZ: -1`) or `'world'` (top of map = `-Z`)
-- **Legend**: `@` player, `.` level ground, `+` step-up (`+0.45..+2.2m`), `^` high (`>+2.2m`), `-` drop (`-2.5..-0.55m`), `v` cliff (`<-2.5m`), `~` water, `=` crouchable overhang (slide/crouch under), `#` solid wall/obstacle, `' '` void/chasm.
+- **Legend**: `@` player, `.` level ground, `+` step-up (`+0.45..+2.2m`), `^` high (`>+2.2m`), `-` drop (`-2.5..-0.55m`), `v` cliff (`<-2.5m`), `~` hazardous water, `=` crouchable overhang (slide/crouch under), `#` solid wall/obstacle, `' '` void/chasm.
 
 ### `playtest.getDiagnostics()`
-Returns detailed internal state for debugging: physics timers (`coyoteTimer`, `jumpBufferTimer`, `crouchGraceTimer`, `slideTimer`, `waterExitLockTimer`, `respawnTimer`), `clamberState`, full lists of all `campsites` and `interactables`, spatial grid counts, and WebGL renderer draw calls/triangles.
+Returns detailed internal state for debugging: physics timers (`coyoteTimer`, `jumpBufferTimer`, `crouchGraceTimer`, `slideTimer`, `respawnTimer`), `clamberState`, full lists of all `campsites` and `interactables`, spatial grid counts, and WebGL renderer draw calls/triangles.
 
 ### `playtest.reset(campIndex = 0)`
 Resets immediately to Base Camp (`0`, full reset including visited camps & tick counter) or jumps directly to campsite `campIndex` (`1..N`), renders, and returns `observe()`.
@@ -157,7 +157,7 @@ Renders the current frame and returns a canvas data URL (`canvas.toDataURL(type,
 
 Returned in `events` by `step()`, `stepUntil()`, and `stepSequence()`:
 
-`jumped`, `airborne`, `landed`, `clamberStarted`, `clambered`, `enteredWater`, `exitedWater`, `campsiteReached`, `respawnStarted`, `respawned`, `modalOpened`, `modalClosed`, `interactPromptShown`
+`jumped`, `airborne`, `landed`, `clamberStarted`, `clambered`, `campsiteReached`, `respawnStarted`, `respawned`, `modalOpened`, `modalClosed`, `interactPromptShown`
 
 ---
 

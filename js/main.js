@@ -98,7 +98,7 @@
       this.normalJumpUpgradeTimer = 0;
       this.stepTimer = 0;
 
-      // Crouch, Slide, Long Jump, Ledge Clamber & Swimming / Crouch-Dive state
+      // Crouch, Slide, Long Jump, Ledge Clamber state
       this.isCrouching = false;
       this.isSliding = false;
       this.slideTimer = 0;
@@ -108,16 +108,7 @@
       this.isLongJumping = false;
       this.clamberState = null; // { startPos, endPos, timer, duration }
 
-      // Water swimming & Crouch-Dive stamina state
-      this.inWater = false;
-      this.isDiving = false;
-      this.diveBreath = 1.0; // 1.0 = full breath (~6s dive capacity)
-      this.diveExhausted = false;
-      this.swimStrokeTimer = 0;
-      this.bubbleTimer = 0;
-      this.waterExitLockTimer = 0; // Brief grace after jumping out of water
-
-      // Dust & bubble puff pool
+      // Dust puff pool
       this.dustPuffs = [];
       this._initDustPool();
 
@@ -1129,10 +1120,6 @@
       this.grounded = true;
       this.isCrouching = false;
       this.isSliding = false;
-      this.inWater = false;
-      this.isDiving = false;
-      this.diveBreath = 1.0;
-      this.diveExhausted = false;
       this.ada.group.position.copy(this.playerPos);
       this.ui.setFade(false);
       this.respawning = false;
@@ -1204,14 +1191,6 @@
       this.isLongJumping = false;
       this.clamberState = null;
 
-      this.inWater = false;
-      this.isDiving = false;
-      this.diveBreath = 1.0;
-      this.diveExhausted = false;
-      this.swimStrokeTimer = 0;
-      this.bubbleTimer = 0;
-      this.waterExitLockTimer = 0;
-
       this.camYaw = 0.0;
       this.camPitch = 0.2;
       this.currentCamDist = this.camDist;
@@ -1231,7 +1210,6 @@
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
       this.world.updateShadowRegion(this.playerPos.z, this.renderer);
       this.world.update(0, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
-      this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
       this.renderer.render(this.scene, this.camera);
     }
 
@@ -1284,7 +1262,7 @@
           } else if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
-          } else if (nearest.type === 'bench' && this.grounded && !this.inWater && !this.clamberState) {
+          } else if (nearest.type === 'bench' && this.grounded && !this.clamberState) {
             this._startBenchSit(nearest);
           }
         }
@@ -1382,141 +1360,6 @@
       }
     }
 
-    _updateSwimming(dt, inputDir, inputMag, waterY) {
-      // Check if Ada has swum right up onto a shallow shoreline bank (smooth walk-out onto land!)
-      const floorY = this.world.getGrottoGroundHeight(this.playerPos.x, this.playerPos.z);
-      if (waterY === null || (floorY !== null && floorY > waterY - 0.42)) {
-        this.inWater = false;
-        this.isDiving = false;
-        this.grounded = true;
-        if (floorY !== null) this.playerPos.y = Math.max(this.playerPos.y, floorY);
-        return;
-      }
-
-      // Smooth yaw turning while swimming
-      if (inputMag > 0.01) {
-        const targetYaw = Math.atan2(inputDir.x, inputDir.z);
-        let diff = targetYaw - this.playerYaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.playerYaw += diff * Math.min(1, dt * 9.5);
-      }
-
-      // Crouch-Dive logic with Breath Stamina timeout!
-      const wantsDive = this.input.crouchHeld && !this.diveExhausted;
-      if (wantsDive) {
-        if (!this.isDiving) {
-          this.isDiving = true;
-          this.sound.playBubble();
-          this._spawnDust(this.playerPos.clone().add(new THREE.Vector3(0, 0.4, 0)), 3, 0.8, 0xbef5ff, 1.5);
-        }
-      } else {
-        this.isDiving = false;
-      }
-
-      const surfaceY = waterY - 0.66;
-      const minSwimY = floorY !== null ? floorY + 0.16 : waterY - 2.6;
-
-      if (this.isDiving) {
-        // Drain breath over 6.0 seconds; when empty, automatically surge back up to the surface!
-        this.diveBreath = Math.max(0, this.diveBreath - dt / 6.0);
-        this.bubbleTimer -= dt;
-        if (this.bubbleTimer <= 0) {
-          this.bubbleTimer = 0.44;
-          this.sound.playBubble();
-          this._spawnDust(this.playerPos.clone().add(new THREE.Vector3(0, 0.55, 0)), 2, 0.55, 0xc8f8ff, 1.8);
-        }
-
-        if (this.diveBreath <= 0) {
-          // Breath stamina depleted -> buoyant automatic surfacing!
-          this.diveExhausted = true;
-          this.isDiving = false;
-          this.playerVel.y = 5.4;
-          this.sound.playSurfaceGasp();
-          this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 5, 1.6, 0xe8fbff, 1.6);
-        } else {
-          // Smooth controlled descent to underwater cruise depth (~1.8m below surface)
-          const diveTargetY = Math.max(minSwimY, waterY - 2.15);
-          const dy = diveTargetY - this.playerPos.y;
-          const desiredVy = THREE.MathUtils.clamp(dy * 3.8, -3.2, 2.5);
-          this.playerVel.y += (desiredVy - this.playerVel.y) * Math.min(1, dt * 8);
-        }
-      } else {
-        // At or rising to surface: gentle spring buoyancy + refill breath stamina!
-        const bob = Math.sin(this.elapsedTime * 2.8) * 0.045;
-        const dy = surfaceY + bob - this.playerPos.y;
-        const desiredVy = THREE.MathUtils.clamp(dy * 5.2, -3.0, 5.2);
-        this.playerVel.y += (desiredVy - this.playerVel.y) * Math.min(1, dt * 8);
-
-        if (this.playerPos.y >= surfaceY - 0.35) {
-          this.diveBreath = Math.min(1.0, this.diveBreath + dt / 2.2);
-          if (this.diveBreath >= 0.35) {
-            this.diveExhausted = false;
-          }
-        }
-
-        // Crisp Water-Exit Jump (Space / A near surface -> leaps cleanly onto banks or stepping stones!)
-        if (this.input.jumpPressed && this.playerPos.y >= surfaceY - 0.55) {
-          this.inWater = false;
-          this.isDiving = false;
-          this.grounded = false;
-          this.waterExitLockTimer = 0.24;
-          this.playerVel.y = 11.2;
-          if (inputMag > 0.1) {
-            this.playerVel.x = inputDir.x * 6.4;
-            this.playerVel.z = inputDir.z * 6.4;
-          }
-          this.ada.triggerSquash(1.24);
-          this.sound.playSplash(0.75);
-          this.sound.playJump();
-          this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 5, 1.8, 0xe8fbff, 1.6);
-          return;
-        }
-      }
-
-      // Horizontal swimming movement
-      const swimSpeed = this.isDiving ? 5.8 : 5.2;
-      const targetVx = inputDir.x * swimSpeed * inputMag;
-      const targetVz = inputDir.z * swimSpeed * inputMag;
-      this.playerVel.x += (targetVx - this.playerVel.x) * Math.min(1, dt * 6.5);
-      this.playerVel.z += (targetVz - this.playerVel.z) * Math.min(1, dt * 6.5);
-
-      this.playerPos.x += this.playerVel.x * dt;
-      this.playerPos.z += this.playerVel.z * dt;
-      this.playerPos.y += this.playerVel.y * dt;
-
-      // Stay cleanly above riverbed
-      if (this.playerPos.y < minSwimY) {
-        this.playerPos.y = minSwimY;
-        if (this.playerVel.y < 0) this.playerVel.y = 0;
-      }
-
-      // Solid wall & platform side-wall collisions work identically in water!
-      this._resolveWallCollisions();
-
-      // Gentle swim strokes & surface splashes
-      const hSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-      if (hSpeed > 0.9) {
-        this.swimStrokeTimer -= dt;
-        if (this.swimStrokeTimer <= 0) {
-          this.swimStrokeTimer = 0.42;
-          if (!this.isDiving) {
-            this.sound.playSwimStroke();
-            this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 2, 1.1, 0xe8fbff, 0.8);
-          }
-        }
-      }
-
-      // Manual quick return to last campsite (R / Select)
-      if (this.input.respawnPressed) {
-        this._triggerRespawn();
-        return;
-      }
-
-      this._syncAdaVisuals(dt);
-      this._checkCampsitesAndInteractables();
-    }
-
     _setHook(owned) {
       this.hasHook = owned;
       for (const part of this.level.hookModel) part.visible = !owned;
@@ -1607,7 +1450,6 @@
 
     _updatePlayer(dt) {
       if (this.respawning) return;
-      if (this.waterExitLockTimer > 0) this.waterExitLockTimer -= dt;
 
       // Active scenic bench sit / stand transition
       if (this.benchState) {
@@ -1648,33 +1490,6 @@
       if (inputMag > 0.01) inputDir.normalize();
 
       this._updateHook();
-      // Check Grotto waterway entry / swimming mode
-      const waterY = this.world.getWaterLevel(this.playerPos.x, this.playerPos.z);
-      if (this.inWater) {
-        this._updateSwimming(dt, inputDir, inputMag, waterY);
-        return;
-      } else if (waterY !== null && this.waterExitLockTimer <= 0 && this.playerPos.y < waterY - 0.56) {
-        // Splash into swimming!
-        this.inWater = true;
-        this.isDiving = false;
-        this.isCrouching = false;
-        this.isSliding = false;
-        this.isLongJumping = false;
-        this.grounded = false;
-        const impact = Math.abs(this.playerVel.y);
-        this.playerVel.y *= 0.28;
-        this.sound.playSplash(Math.min(1.2, 0.45 + impact * 0.06));
-        this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
-        this._updateSwimming(dt, inputDir, inputMag, waterY);
-        return;
-      }
-
-      // Refill breath smoothly on dry land
-      if (this.diveBreath < 1.0) {
-        this.diveBreath = Math.min(1.0, this.diveBreath + dt / 1.8);
-        if (this.diveBreath >= 0.35) this.diveExhausted = false;
-      }
-
       // Crouch & Running Slide state (stays low if under an overhang like the Fallen Cedar or Stone Arch!)
       if (this.input.crouchPressed) {
         this.crouchGraceTimer = 0.24;
@@ -1943,6 +1758,15 @@
         }
       }
 
+      // Resolve stepping stones before testing water, and fail before a ledge grab.
+      const waterY = this.world.getHazardWaterLevel(this.playerPos.x, this.playerPos.z, grottoY);
+      if (waterY !== null && (landedY ?? this.playerPos.y) <= waterY) {
+        this.sound.playSplash(Math.min(1.2, 0.45 + Math.abs(this.playerVel.y) * 0.06));
+        this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
+        this._triggerRespawn();
+        return;
+      }
+
       if (landedY !== null) {
         if (!wasGrounded) {
           this.hookCrossing = null;
@@ -2060,8 +1884,6 @@
         sliding: this.isSliding,
         longJumping: this.isLongJumping,
         clambering: !!this.clamberState,
-        swimming: this.inWater,
-        diving: this.isDiving,
         sitBlend: this.benchState ? this.benchState.sitBlend : 0,
       });
 
@@ -2358,7 +2180,7 @@
     _step(dt, render = true) {
       this.elapsedTime += dt;
 
-      this.input.setPlayerContext(Math.hypot(this.playerVel.x, this.playerVel.z), this.inWater);
+      this.input.setPlayerContext(Math.hypot(this.playerVel.x, this.playerVel.z));
       this.input.poll(dt);
 
       // Unlock Web Audio on first gamepad activity as well
@@ -2432,7 +2254,6 @@
       const cascadeProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x - 15.5, this.playerPos.z + 283.5) / 28, 0, 1);
       const brookProx = Math.max(2.4 * (1-THREE.MathUtils.smoothstep(Math.abs(this.playerPos.z+530),6,38)),lowerBrook, upperBrook, cascadeProx * 0.85, fenProx * 0.35);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
-      this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
 
       if (render) {
         this.renderer.render(this.scene, this.camera);

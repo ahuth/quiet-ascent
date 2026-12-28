@@ -75,7 +75,6 @@
       if (p.sliding) flags.push('SLIDE');
       if (p.longJumping) flags.push('LJUMP');
       if (p.clambering) flags.push('CLAMB');
-      if (p.inWater) flags.push(p.diving ? 'DIVE' : 'SWIM');
       if (p.respawning) flags.push('RESPAWN');
 
       const scan = this.scanTerrain({ radius: 4, step: 1.0, frame: 'camera' });
@@ -95,7 +94,6 @@
       return {
         grounded: g.grounded,
         clambering: !!g.clamberState,
-        inWater: g.inWater,
         campId: g.currentCamp ? g.currentCamp.id : 0,
         respawning: g.respawning,
         modal: g.ui.noteOpen ? 'note' : g.ui.mapOpen ? 'map' : g.ui.helpOpen ? 'help' : null,
@@ -109,8 +107,6 @@
       if (!before.grounded && after.grounded) ev.push('landed');
       if (!before.clambering && after.clambering) ev.push('clamberStarted');
       if (before.clambering && !after.clambering) ev.push('clambered');
-      if (!before.inWater && after.inWater) ev.push('enteredWater');
-      if (before.inWater && !after.inWater) ev.push('exitedWater');
       if (before.campId !== after.campId) ev.push('campsiteReached');
       if (!before.respawning && after.respawning) ev.push('respawnStarted');
       if (before.respawning && !after.respawning) ev.push('respawned');
@@ -386,9 +382,6 @@
           hasHook: !!g.hasHook,
           swinging: !!g.swing,
           clambering: !!g.clamberState,
-          inWater: g.inWater,
-          diving: g.isDiving,
-          diveBreath: r2(g.diveBreath),
           respawning: g.respawning,
           headroom: g._hasStandingHeadroom(),
         },
@@ -493,11 +486,11 @@
           const wz = oz + fwdZ * f * step + rightZ * r * step;
 
           const surfaceY = g._findSurfaceBelow(wx, oy + 3.5, wz);
-          const waterY = g.world.getWaterLevel(wx, wz);
+          const waterY = g.world.getHazardWaterLevel(wx, wz);
           const blockedLow = this._isWallAt(wx, oy, wz, 0.68);
           const overhang = !blockedLow && this._isWallAt(wx, oy, wz, 1.25);
           const dy = surfaceY !== null ? r2(surfaceY - oy) : null;
-          const isDeepWater = waterY !== null && (surfaceY === null || waterY - surfaceY > 0.45);
+          const isWaterHazard = waterY !== null && (surfaceY === null || surfaceY <= waterY);
 
           let ch = ' ';
           if (f === 0 && r === 0) {
@@ -506,7 +499,7 @@
             ch = '#';
           } else if (overhang) {
             ch = '=';
-          } else if (isDeepWater) {
+          } else if (isWaterHazard) {
             ch = '~';
           } else if (dy === null) {
             ch = ' ';
@@ -523,7 +516,7 @@
           }
 
           line += ch;
-          rowData.push({ dy, water: isDeepWater, blocked: blockedLow, overhang });
+          rowData.push({ dy, water: isWaterHazard, blocked: blockedLow, overhang });
         }
         asciiLines.push(line);
         rows.push(rowData);
@@ -562,7 +555,6 @@
           jumpBufferTimer: r3(g.jumpBufferTimer),
           crouchGraceTimer: r3(g.crouchGraceTimer),
           slideTimer: r3(g.slideTimer),
-          waterExitLockTimer: r3(g.waterExitLockTimer),
           respawnTimer: r3(g.respawnTimer),
         },
         clamberState: g.clamberState

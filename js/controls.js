@@ -32,7 +32,7 @@
       this.lastInputMode = 'keyboard'; // 'keyboard' | 'gamepad' | 'touch'
 
       // Touch state (Left: swipe up & hold = forward, swipe down = back, push up while running = jump,
-      // big swipe down past baseline or return-to-baseline + swipe down = slide/dive, down->up = long jump; Right: accelerated swipe look)
+      // big swipe down past baseline or return-to-baseline + swipe down = slide, down->up = long jump; Right: accelerated swipe look)
       this.touchMoveTouch = null;
       this.touchRightTouch = null;
       this.touchMoveX = 0;
@@ -48,7 +48,6 @@
       this._touchCrouchReleaseNext = false;
       this._touchInteractQueued = false;
       this.playerHorizSpeed = 0;
-      this.playerInWater = false;
 
       this._stickBaseEl = document.getElementById('touch-stick-base');
       this._stickKnobEl = document.getElementById('touch-stick-knob');
@@ -227,9 +226,8 @@
       this._touchInteractQueued = true;
     }
 
-    setPlayerContext(horizSpeed, inWater) {
+    setPlayerContext(horizSpeed) {
       this.playerHorizSpeed = horizSpeed || 0;
-      this.playerInWater = !!inWater;
     }
 
     _resetTouchState() {
@@ -364,8 +362,8 @@
                     (mt.returnedFromForwardAt > 0 && now - mt.returnedFromForwardAt <= RETURN_TO_SLIDE_WINDOW_MS) ||
                     this.playerHorizSpeed >= 3.2;
 
-                  if (this.playerInWater || recentlyRunning) {
-                    // Returned to baseline & swiped down (or in water) -> Slide / Crouch / Dive
+                  if (recentlyRunning) {
+                    // Returned to baseline & swiped down -> Slide / Crouch
                     mt.state = 'slide';
                     mt.maxY = mt.curY;
                     this.touchMoveZ = -1;
@@ -395,7 +393,7 @@
                   }
                 }
 
-                // 1. Bigger move down past baseline -> Slide / Dive!
+                // 1. Bigger move down past baseline -> Slide!
                 if (mt.curY - mt.baselineY >= SLIDE_PAST_BASELINE) {
                   mt.state = 'slide';
                   mt.maxY = mt.curY;
@@ -435,25 +433,16 @@
                 if (mt.curY > mt.maxY) mt.maxY = mt.curY;
 
                 if (mt.maxY - mt.curY >= LONG_JUMP_UP_THRESHOLD) {
-                  if (this.playerInWater) {
-                    // Swipe up while diving -> Surface and keep swimming forward
-                    mt.state = mt.curY <= mt.baselineY - MOVE_UP_THRESHOLD ? 'forward' : 'neutral';
-                    mt.runAnchorY = mt.curY;
-                    mt.forwardSettled = true;
-                    this.touchCrouchHeld = false;
-                    this.touchMoveZ = mt.state === 'forward' ? -1 : 0;
-                  } else {
-                    // Quick Down -> Up while running -> Long Jump!
-                    mt.state = 'after_jump';
-                    mt.minY = mt.curY;
-                    mt.jumpCooldownUntil = now + 320;
-                    this.touchLongJumpJustPressed = true;
-                    this.touchJumpJustPressed = true;
-                    this.touchJumpHoldTimer = 0.24;
-                    this.touchCrouchHeld = true;
-                    this._touchCrouchReleaseNext = true;
-                    this._showTouchRipple(t.clientX, t.clientY, false);
-                  }
+                  // Quick Down -> Up while running -> Long Jump!
+                  mt.state = 'after_jump';
+                  mt.minY = mt.curY;
+                  mt.jumpCooldownUntil = now + 320;
+                  this.touchLongJumpJustPressed = true;
+                  this.touchJumpJustPressed = true;
+                  this.touchJumpHoldTimer = 0.24;
+                  this.touchCrouchHeld = true;
+                  this._touchCrouchReleaseNext = true;
+                  this._showTouchRipple(t.clientX, t.clientY, false);
                 }
               } else if (mt.state === 'back') {
                 this.touchMoveX = 0;

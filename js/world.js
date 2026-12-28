@@ -264,7 +264,7 @@
       });
       this.reedPool = this.graph.addWaterway({
         id: 'reed_pool', points: [[17, -340], [17, -351], [35, -351], [40, -356], [40, -365], [25, -365], [14, -375]],
-        waterLevel: 8.45, innerWidth: 7, outerWidth: 10,
+        waterLevel: 8.45, wadeDepth: 0.56, innerWidth: 7, outerWidth: 10,
         bedHeight: (x, z) => 8.36 + 0.37 * Math.sin(x * 0.6 + z * 0.24)
           + 0.23 * Math.cos(z * 0.78) - 0.6 * Math.exp(-(((z + 346) / 3) ** 2)),
         bounds: { minX: 3, maxX: 51, minZ: -386, maxZ: -329 },
@@ -324,7 +324,7 @@
       // expose islands of sedge between pools, even directly under the boards.
       this.fen = this.graph.addWaterway({
         id: 'alder_fen', points: [[20, -215], [30, -234], [36, -243], [30, -250]],
-        waterLevel: 8.45, innerWidth: 16, outerWidth: 20,
+        waterLevel: 8.45, wadeDepth: 0.56, innerWidth: 16, outerWidth: 20,
         bedHeight: (x, z) => {
           const peat = 8.53 + 0.32 * Math.sin(x * 0.51 + z * 0.23)
             + 0.25 * Math.cos(z * 0.69 - x * 0.11) + 0.14 * Math.sin(x * 1.1 - z * 0.65);
@@ -542,6 +542,10 @@
 
     getGrottoGroundHeight(x, z) {
       return this.graph.getGroundHeight(x, z);
+    }
+
+    getHazardWaterLevel(x, z, groundY) {
+      return this.graph.getWaterLevel(x, z, groundY, true);
     }
 
     getWaterLevel(x, z, precomputedGroundY) {

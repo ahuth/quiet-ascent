@@ -17,10 +17,6 @@
       this.interactKey = document.getElementById('interact-key');
       this.interactText = document.getElementById('interact-text');
 
-      this.breathMeter = document.getElementById('breath-meter');
-      this.breathFill = document.getElementById('breath-fill');
-
-
       this.saveToast = document.getElementById('save-toast');
       this.saveToastText = document.getElementById('save-toast-text');
       this.controlHint = document.getElementById('control-hint');
@@ -118,15 +114,6 @@
 
     hidePrompt() {
       this.interactPrompt.classList.add('hidden');
-    }
-
-    updateBreath(norm, visible) {
-      this.breathMeter.classList.toggle('hidden', !visible);
-      if (visible) {
-        const pct = Math.max(0, Math.min(100, norm * 100));
-        this.breathFill.style.width = `${pct.toFixed(1)}%`;
-        this.breathFill.classList.toggle('low', norm < 0.28);
-      }
     }
 
     showToast(message, durationMs = 3600) {

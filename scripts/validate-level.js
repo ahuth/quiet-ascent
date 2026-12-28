@@ -391,24 +391,44 @@
     world, level, allWallColliders: [...level.wallColliders, ...world.wallColliders],
     _gridCellSize: 12, _wallGrid: new Map(), _platGrid: new Map(),
     _camFwd: new Vector3(), _camRight: new Vector3(), _inputDir: new Vector3(),
-    camYaw: 0, ada: silent, sound: silent,
+    camYaw: 0, ada: silent, sound: silent, ui: silent,
     _checkCampsitesAndInteractables() {}, _spawnDust() {}, _syncAdaVisuals() {},
   });
   game._buildSpatialGrids();
+
+  // Drop onto open water, including both sides of the marsh wading threshold.
+  for (const [name, x, z, shouldReset] of [
+    ['lower creek', 4, -18, true], ['upper river', -2, -124.5, true],
+    ['fen channel', 34, -242, true], ['fen shallows', 30, -234, false],
+    ['reed channel', 20, -346, true], ['reed shallows', 17, -346, false],
+  ]) {
+    const waterY = world.getWaterLevel(x, z);
+    const trial = Object.assign(Object.create(game), {
+      playerPos: new Vector3(x, waterY + 0.04, z), playerVel: new Vector3(0, -4, 0),
+      grounded: false, playerYaw: 0, crouchGraceTimer: 0, jumpBufferTimer: 0,
+      input: { moveX: 0, moveZ: 0 },
+    });
+    for (let i = 0; i < 20 && !trial.grounded && !trial.respawning; i++) {
+      trial._updatePlayer(1 / 60);
+    }
+    if (waterY === null || (shouldReset ? !trial.respawning : !trial.grounded || trial.playerPos.y >= waterY)) {
+      errors.push(`Unexpected water landing at ${name}`);
+    }
+  }
 
   function canJump(from, to, speed) {
     const direction = to.clone().sub(from).setY(0).normalize();
     const trial = Object.create(game);
     Object.assign(trial, {
       playerPos: from.clone(), playerVel: direction.clone().multiplyScalar(speed),
-      grounded: true, crouchGraceTimer: 0, jumpBufferTimer: 0, waterExitLockTimer: 0, playerYaw: 0,
+      grounded: true, crouchGraceTimer: 0, jumpBufferTimer: 0, playerYaw: 0,
       input: { moveX: direction.x * speed / 7.6, moveZ: direction.z * speed / 7.6,
         jumpPressed: true, jumpHeld: true },
     });
     for (let i = 0; i < 90; i++) {
       trial._updatePlayer(1 / 60);
       trial.input.jumpPressed = false;
-      if (trial.inWater) return false;
+      if (trial.respawning) return false;
       if (trial.grounded) {
         return Math.abs(trial.playerPos.y - to.y) < 0.1 && trial.playerPos.distanceTo(to) < 1.6;
       }
@@ -421,12 +441,12 @@
     const direction = to.clone().sub(from).setY(0).normalize();
     const trial = Object.assign(Object.create(game), {
       playerPos: from.clone(), playerVel: new Vector3(), grounded: true, playerYaw: 0,
-      crouchGraceTimer: 0, jumpBufferTimer: 0, waterExitLockTimer: 0,
+      crouchGraceTimer: 0, jumpBufferTimer: 0,
       input: { moveX: direction.x * 0.55, moveZ: direction.z * 0.55 },
     });
     for (let i = 0; i < 60 * (1 + from.distanceTo(to) / 4); i++) {
       trial._updatePlayer(1 / 60);
-      if (trial.inWater || trial.clamberState) return false;
+      if (trial.respawning || trial.clamberState) return false;
       if (trial.playerPos.distanceTo(to) < 0.3) return true;
     }
     return false;
@@ -478,7 +498,7 @@
     const start = new Vector3(c.x,c.y,c.z).addScaledVector(dir,-c.r-2);
     const trial = Object.assign(Object.create(game), {
       ui:silent, hasHook:true, playerPos:start, playerVel:dir.clone().multiplyScalar(7.6),
-      grounded:true, playerYaw:0, crouchGraceTimer:0, jumpBufferTimer:0, waterExitLockTimer:0,
+      grounded:true, playerYaw:0, crouchGraceTimer:0, jumpBufferTimer:0,
       input:{moveX:dir.x,moveZ:dir.z,hookHeld:useHook},
     });
     const anchors = new Set();
@@ -542,7 +562,7 @@
     const a = pts.shift();
     const t = Object.assign(Object.create(game), {ui:silent,hasHook:true,
       playerPos:groundPoint(a.x,a.z),playerVel:new Vector3(),grounded:true,playerYaw:0,
-      crouchGraceTimer:0,jumpBufferTimer:0,waterExitLockTimer:0,input:{}});
+      crouchGraceTimer:0,jumpBufferTimer:0,input:{}});
     for (const target of pts) {
       let reached=false;
       for (let tick=0;tick<900;tick++) {
@@ -662,7 +682,7 @@
   ]) {
     const trial = Object.assign(Object.create(game), {
       playerPos: new Vector3(startX, startY, startZ), playerVel: new Vector3(7.6, 0, 0),
-      grounded: true, crouchGraceTimer: 0, jumpBufferTimer: 0, waterExitLockTimer: 0, playerYaw: 0,
+      grounded: true, crouchGraceTimer: 0, jumpBufferTimer: 0, playerYaw: 0,
       input: { moveX: 1, moveZ: 0, jumpPressed: true, jumpHeld: true },
     });
     for (let i = 0; i < 180; i++) {
