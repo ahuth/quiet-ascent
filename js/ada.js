@@ -576,7 +576,25 @@
       let targetHeadRx = 0;
       let targetTorsoZ = 0;
 
-      if (sitBlend > 0.001) {
+      if (state.splashTime != null) {
+        const t = state.splashTime;
+        const stroke = Math.cos((t - 0.22) * Math.PI / 0.18);
+        const reach = Math.min(1, t * 10);
+        this.animTime += dt * 9;
+        this.torso.position.y = 0.56;
+        this.torso.rotation.x = -0.18 + 0.12 * stroke;
+        targetHeadRx = -0.32;
+        this.leftArm.rotation.x = -0.45;
+        this.rightArm.rotation.x = -0.45;
+        this.leftArm.rotation.z = -reach * (1.37 - 0.98 * stroke);
+        this.rightArm.rotation.z = reach * (1.37 + 0.98 * stroke);
+        this.leftLeg.rotation.x = -0.35 + 0.52 * stroke;
+        this.rightLeg.rotation.x = -0.35 - 0.52 * stroke;
+        this.leftKnee.rotation.x = 0.65 - 0.35 * stroke;
+        this.rightKnee.rotation.x = 0.65 + 0.35 * stroke;
+        this.leftFoot.rotation.x = this.rightFoot.rotation.x = 0.18;
+        this.scarfTail.rotation.x = 1.1 + 0.25 * stroke;
+      } else if (sitBlend > 0.001) {
         // Seated resting pose on a scenic overlook bench (smoothly blended via sitBlend 0..1)
         const s = THREE.MathUtils.clamp(sitBlend, 0, 1);
         this.animTime += dt * 1.8;

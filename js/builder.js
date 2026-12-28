@@ -706,6 +706,7 @@
             ? ww.bedHeight(x, z)
             : ww.bedY + Math.sin(x * 0.34 + z * 0.29) * 0.13;
           y = THREE.MathUtils.lerp(y, bed, blend);
+          if (ww.wadeDepth) y = Math.max(y, ww.waterLevel - ww.wadeDepth);
         }
       }
 
@@ -766,8 +767,8 @@
         const wb = ww.bounds;
         if (wb && (x < wb.minX || x > wb.maxX || z < wb.minZ || z > wb.maxZ)) continue;
         if (gy === undefined) gy = this.getGroundHeight(x, z);
-        const depth = hazardsOnly ? Math.max(0.06, ww.wadeDepth) : 0.06;
-        if (gy !== null && gy < ww.waterLevel - depth) return ww.waterLevel;
+        if (hazardsOnly && ww.wadeDepth) continue;
+        if (gy !== null && gy < ww.waterLevel - 0.06) return ww.waterLevel;
       }
       return null;
     }

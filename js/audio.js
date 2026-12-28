@@ -135,6 +135,7 @@
     playStep(surface = 'stone') {
       if (!this.initialized || this.muted) return;
       const now = this.ctx.currentTime;
+      if (surface === 'marsh') this.playSplash(0.35);
       this.stepCount = (this.stepCount || 0) + 1;
 
       // 1. Punchy, clearly audible heel thud tuned per surface

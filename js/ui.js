@@ -229,7 +229,8 @@
       }
     }
 
-    setFade(active) {
+    setFade(active, local = false) {
+      if (active) this.fadeOverlay.classList.toggle('local', local);
       this.fadeOverlay.classList.toggle('active', active);
     }
   }

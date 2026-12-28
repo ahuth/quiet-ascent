@@ -336,6 +336,15 @@ html, body {
   opacity: 0.92;
 }
 
+#fade-overlay.local {
+  background: #c8dfea;
+  transition-duration: 0.22s;
+}
+
+#fade-overlay.local.active {
+  opacity: 0.88;
+}
+
 /* Subtle cinematic letterbox bars for Vista Survey */
 .cinema-bar {
   position: absolute;

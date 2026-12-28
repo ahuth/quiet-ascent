@@ -4,6 +4,9 @@
   const QA = window.QuietAscent;
   const SAVE_STORAGE_KEY = 'quiet-ascent:save';
 
+  const SPLASH_DURATION = 0.85;
+  const RETRY_FADE = 0.24;
+
   class QuietAscentGame {
     constructor() {
       // Enable proper linear color management in Three.js r147 so sRGB colors stay rich & bold (no double-gamma washout!)
@@ -67,7 +70,8 @@
       // Game progression
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
-      this.recoverAtCamp = false;
+      this.safeGround = null;
+      this.recoveryPos = null;
       this.respawning = false;
       this.respawnTimer = 0;
       this.benchState = null;
@@ -1099,22 +1103,74 @@
       return false;
     }
 
-    _triggerRespawn() {
+    _rememberBank() {
+      const { x, y, z } = this.playerPos;
+      // Keep a little room to run up again. Never save a stepping stone or wet bank.
+      if (this.safeGround && this.safeGround.distanceTo(this.playerPos) < 0.5) return;
+      const gradient = this.world.getTerrainGradient(x, z);
+      if (!gradient || gradient.slope >= 0.65) return;
+      for (const water of this.world.graph.waterways) {
+        const b = water.bounds;
+        if (b && (x < b.minX - 1 || x > b.maxX + 1 || z < b.minZ - 1 || z > b.maxZ + 1)) continue;
+        if (y < water.waterLevel + 0.15 ||
+            this.world.getWaterLevel(x + 1, z) !== null || this.world.getWaterLevel(x - 1, z) !== null ||
+            this.world.getWaterLevel(x, z + 1) !== null || this.world.getWaterLevel(x, z - 1) !== null) return;
+      }
+      this.safeGround = this.playerPos.clone();
+    }
+
+    _triggerRespawn(retryFrom = null, waterY = null) {
       if (this.respawning) return;
       this.hookCrossing = null;
       this._clearSwing();
       this.hookUsed = false;
       this.respawning = true;
-      this.respawnTimer = 0.32;
+      this.recoveryPos = retryFrom;
+      this.splashY = retryFrom ? waterY : null;
+      this.respawnTimer = retryFrom ? (waterY === null ? 0.46 : SPLASH_DURATION) : 0.32;
       this.clamberState = null;
       this.isLongJumping = false;
-      this.sound.playRespawn();
-      this.ui.setFade(true);
+      if (!retryFrom) {
+        this.sound.playRespawn();
+        this.ui.setFade(true);
+      }
+    }
+
+    _advanceRespawn(dt) {
+      const previous = this.respawnTimer;
+      this.respawnTimer -= dt;
+      if (this.recoveryPos && previous > RETRY_FADE && this.respawnTimer <= RETRY_FADE) {
+        this.ui.setFade(true, true);
+      }
+      if (this.respawnTimer <= 0) {
+        this._completeRespawn();
+        return;
+      }
+      if (!this.recoveryPos) return;
+
+      const t = this.splashY === null ? null : SPLASH_DURATION - this.respawnTimer;
+      this._syncAdaVisuals(dt, t);
+      if (t === null) return;
+
+      // Sink on impact, then bob up as each hand hits the surface. Keep the camera stable.
+      const dip = 1 - Math.exp(-14 * t);
+      this.ada.group.position.y = this.splashY - dip * (0.43 + 0.11 * Math.sin(18 * t));
+      for (const [beat, side] of [[0.22, -1], [0.40, 1], [0.58, -1]]) {
+        if (SPLASH_DURATION - previous >= beat || t < beat) continue;
+        const offset = side * 0.44;
+        const hand = new THREE.Vector3(this.playerPos.x + Math.cos(this.playerYaw) * offset,
+          this.splashY, this.playerPos.z - Math.sin(this.playerYaw) * offset);
+        this._spawnDust(hand, 4, 1.6, 0xe8fbff, 1.1);
+        this.sound.playSplash(0.24);
+      }
     }
 
     _completeRespawn() {
+      this.splashY = null;
       this.playerPos.copy(this.recoveryPos || this.currentCamp.spawnPos);
       this.safeGround = this.recoveryPos;
+      this.groundSurface = 'grass';
+      this.jumpBufferTimer = this.coyoteTimer = this.crouchGraceTimer = 0;
       this.recoveryPos = null;
       this.playerVel.set(0, 0, 0);
       this.grounded = true;
@@ -1143,7 +1199,7 @@
       this.hookUsed = false;
       this.hookCrossing = null;
       this._clearSwing();
-      this.recoveryPos = this.safeGround = null;
+      this.splashY = this.recoveryPos = this.safeGround = null;
       this._setHook(idx >= 3 || !!this._savedProgress?.hasHook);
       this.currentCamp = camp;
       if (idx === 0) {
@@ -1222,6 +1278,7 @@
         if (dx * dx + dz * dz <= camp.triggerRadius * camp.triggerRadius && dy < 2.8) {
           if (this.currentCamp.id !== camp.id) {
             this.currentCamp = camp;
+            this.safeGround = null;
             if (camp.id > this.highestCampId) {
               this.highestCampId = camp.id;
               this._saveProgress(this.highestCampId, camp.name);
@@ -1500,7 +1557,7 @@
       const currentHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
 
       // Trigger a crisp forward SLIDE if running and Crouch is pressed!
-      if (this.grounded && !this.isSliding && this.input.crouchPressed && currentHorizSpeed >= 4.2) {
+      if (this.grounded && this.groundSurface !== 'marsh' && !this.isSliding && this.input.crouchPressed && currentHorizSpeed >= 4.2) {
         this._startSlide(inputDir, inputMag, false);
       }
 
@@ -1599,7 +1656,8 @@
           this.playerVel.z = (this.playerVel.z / curSpd) * 12.8;
         }
       } else {
-        const maxSpeed = this.isCrouching ? 3.4 : 7.6;
+        const wading = this.grounded && this.groundSurface === 'marsh';
+        const maxSpeed = (this.isCrouching ? 3.4 : 7.6) * (wading ? 0.55 : 1);
         const accel = this.grounded ? 42 : 18;
         const targetVx = inputDir.x * maxSpeed * inputMag;
         const targetVz = inputDir.z * maxSpeed * inputMag;
@@ -1763,7 +1821,7 @@
       if (waterY !== null && (landedY ?? this.playerPos.y) <= waterY) {
         this.sound.playSplash(Math.min(1.2, 0.45 + Math.abs(this.playerVel.y) * 0.06));
         this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
-        this._triggerRespawn();
+        this._triggerRespawn(this.safeGround, waterY);
         return;
       }
 
@@ -1778,14 +1836,23 @@
         this.playerVel.y = 0;
         this.grounded = true;
         this.isLongJumping = false;
+        const marshY = landedOnTerrain ? this.world.getWaterLevel(this.playerPos.x, this.playerPos.z, grottoY) : null;
+        if (marshY !== null) {
+          landedSurface = 'marsh';
+          this.isSliding = false;
+          if (!wasGrounded || this.groundSurface !== 'marsh') {
+            this.sound.playSplash(0.45);
+            this._spawnDust(new THREE.Vector3(this.playerPos.x, marshY, this.playerPos.z), 5, 1.5, 0xe8fbff, 0.9);
+          }
+        }
         this.groundSurface = landedSurface;
         this.onTerrain = landedOnTerrain;
 
         // Land directly into a sleek Slide if holding Crouch/Shift after a Jump or Long Jump!
         const landHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-        if (!wasGrounded && this.input.crouchHeld && (wasLongJumping || landHorizSpeed >= 2.8 || inputMag > 0.25)) {
+        if (marshY === null && !wasGrounded && this.input.crouchHeld && (wasLongJumping || landHorizSpeed >= 2.8 || inputMag > 0.25)) {
           this._startSlide(inputDir, inputMag, true);
-        } else if (!wasGrounded && impact > 3.2) {
+        } else if (marshY === null && !wasGrounded && impact > 3.2) {
           this.ada.triggerSquash(Math.max(0.74, 1 - impact * 0.017));
           this.sound.playLand(impact);
           this._spawnDust(this.playerPos, 4, 1.5);
@@ -1805,27 +1872,37 @@
         if (this.stepTimer <= 0) {
           this.stepTimer = 0.56;
           this.sound.playStep(this.groundSurface);
-          this._spawnDust(this.playerPos, 1, 0.8);
+          if (this.groundSurface === 'marsh') {
+            const surface = this.playerPos.clone();
+            surface.y = this.world.getWaterLevel(surface.x, surface.z, grottoY);
+            this._spawnDust(surface, 3, 0.9, 0xe8fbff, 0.55);
+          } else {
+            this._spawnDust(this.playerPos, 1, 0.8);
+          }
         }
       } else {
         this.stepTimer = 0.12;
       }
 
       const p = this.playerPos;
+      if (p.z >= -440 && this.grounded && landedOnTerrain) this._rememberBank();
       if (p.z < -440) {
         const river = Math.abs(p.z+530);
         const gap = this.level.crossings.find(c =>
           Math.abs(c.north ? p.x-c.x : p.z-c.z) < 9 &&
           Math.abs(c.north ? p.z-c.z : p.x-c.x) < c.r+.6);
+        if (p.z < -570 && p.y < 38) {
+          this._triggerRespawn();
+          return;
+        }
+        if ((river < 16 && p.y < 34) || (gap && p.y < gap.y-6)) {
+          // Only marked hook crossings offer a local retry along the ravine.
+          this._triggerRespawn(gap ? this.safeGround : null);
+          return;
+        }
         if (this.grounded && river > 10 && !gap && (p.z > -570 || p.x < 76)
             && this.world.getTerrainGradient(p.x,p.z)?.slope < .65) {
           this.safeGround = p.clone();
-        }
-        if ((river < 16 && p.y < 34) || (gap && p.y < gap.y-6) ||
-            (p.z < -570 && p.y < 38)) {
-          this.recoveryPos = this.recoverAtCamp ? null : this.safeGround;
-          this._triggerRespawn();
-          return;
         }
       }
       // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
@@ -1871,13 +1948,14 @@
       this._spawnDust(this.playerPos, 5, 1.8);
     }
 
-    _syncAdaVisuals(dt) {
+    _syncAdaVisuals(dt, splashTime = null) {
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
       const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
 
       this.ada.updateAnimation(dt, {
         horizSpeed,
+        splashTime,
         vy: this.playerVel.y,
         grounded: this.grounded,
         crouching: this.isCrouching,
@@ -2189,12 +2267,7 @@
       }
 
       // Advance dt-driven respawn timer
-      if (this.respawning) {
-        this.respawnTimer -= dt;
-        if (this.respawnTimer <= 0) {
-          this._completeRespawn();
-        }
-      }
+      if (this.respawning) this._advanceRespawn(dt);
 
       // Global shortcuts (Mute / Help)
       if (this.input.mutePressed) {

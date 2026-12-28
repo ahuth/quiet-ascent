@@ -396,11 +396,11 @@
   });
   game._buildSpatialGrids();
 
-  // Drop onto open water, including both sides of the marsh wading threshold.
+  // Drop onto open water, including the deepest marsh channels.
   for (const [name, x, z, shouldReset] of [
     ['lower creek', 4, -18, true], ['upper river', -2, -124.5, true],
-    ['fen channel', 34, -242, true], ['fen shallows', 30, -234, false],
-    ['reed channel', 20, -346, true], ['reed shallows', 17, -346, false],
+    ['fen channel', 34, -242, false], ['fen shallows', 30, -234, false],
+    ['reed channel', 20, -346, false], ['reed shallows', 17, -346, false],
   ]) {
     const waterY = world.getWaterLevel(x, z);
     const trial = Object.assign(Object.create(game), {
@@ -411,8 +411,14 @@
     for (let i = 0; i < 20 && !trial.grounded && !trial.respawning; i++) {
       trial._updatePlayer(1 / 60);
     }
-    if (waterY === null || (shouldReset ? !trial.respawning : !trial.grounded || trial.playerPos.y >= waterY)) {
+    if (waterY === null || (shouldReset ? !trial.respawning : !trial.grounded || trial.groundSurface !== 'marsh' || trial.playerPos.y >= waterY)) {
       errors.push(`Unexpected water landing at ${name}`);
+    } else if (!shouldReset) {
+      const speed = 7.6 * 0.55;
+      trial.input.moveX = 1;
+      trial.playerVel.x = speed;
+      trial._updatePlayer(1 / 60);
+      if (Math.abs(trial.playerVel.x - speed) > 0.01) errors.push(`Incorrect wading speed at ${name}`);
     }
   }
 
@@ -453,6 +459,46 @@
   }
 
   const groundPoint = (x, z) => new Vector3(x, world.getGrottoGroundHeight(x, z), z);
+  const canyonFall = Object.assign(Object.create(game), {
+    currentCamp: level.campsites[2], safeGround: groundPoint(29, -584),
+    playerPos: new Vector3(90, 37, -695), playerVel: new Vector3(0, -5, 0),
+    grounded: false, playerYaw: 0, crouchGraceTimer: 0, jumpBufferTimer: 0,
+    input: { moveX: 0, moveZ: 0 },
+  });
+  canyonFall._updatePlayer(1 / 60);
+  if (!canyonFall.respawning || canyonFall.recoveryPos) errors.push('Canyon fall should reset to camp');
+
+  // Walk into the creek from either bank, then verify manual return still goes to camp.
+  for (const sign of [-1, 1]) {
+    const start = groundPoint(-4 * sign, -18 - sign * 10);
+    const trial = Object.assign(Object.create(game), {
+      currentCamp: level.campsites[0], playerPos: start.clone(), playerVel: new Vector3(),
+      ada: { group: { position: new Vector3() }, triggerSquash() {} },
+      grounded: true, playerYaw: 0, crouchGraceTimer: 0, jumpBufferTimer: 0,
+      input: { moveX: 0, moveZ: sign },
+    });
+    for (let i = 0; i < 180 && !trial.respawning; i++) trial._updatePlayer(1 / 60);
+    if (!trial.respawning || !trial.recoveryPos) {
+      errors.push(`Missing local creek retry in direction ${sign}`);
+      continue;
+    }
+    const fps = sign < 0 ? 30 : 120;
+    let splashes = 0, fades = 0;
+    trial.sound = { playSplash() { splashes++; }, playRespawn() {} };
+    trial.ui = { setFade(active, local) { if (active && local) fades++; } };
+    for (let frame = 0; frame < fps && trial.respawning; frame++) trial._advanceRespawn(1 / fps);
+    if (trial.respawning || splashes !== 3 || fades !== 1) errors.push(`Bad creek recovery at ${fps} fps`);
+    trial.sound = trial.ui = silent;
+    const bank = trial.playerPos;
+    if ((bank.z + 18) * sign >= 0 || world.getWaterLevel(bank.x, bank.z) !== null ||
+        bank.distanceTo(start) > 10) errors.push('Unsafe creek retry');
+    trial.input = { moveX: 0, moveZ: 0, respawnPressed: true };
+    trial._updatePlayer(1 / 60);
+    if (!trial.respawning || trial.recoveryPos) errors.push('Manual reset used local retry');
+    trial._completeRespawn();
+    if (trial.playerPos.distanceTo(trial.currentCamp.spawnPos) > 0.01) errors.push('Missed camp reset');
+  }
+
   // Collect through the same interaction used by E, and round-trip the save.
   const originalStorage = window.localStorage;
   let saved;
@@ -519,6 +565,7 @@
       } else if (d > offset+(c.r-offset)*release) trial.input.hookHeld=false;
       if (trial.respawning) {
         trial._completeRespawn();
+        if (c.brokenBridge) return trial.playerPos.distanceTo(trial.currentCamp.spawnPos) < 0.01 ? 'reset' : 'bad reset';
         const bank = trial.playerPos.clone().sub(c.anchor).dot(dir);
         if (bank > -c.r || bank < -c.r-6 || trial.swing || !trial.hasHook) return 'bad reset';
         return 'reset';
@@ -540,7 +587,7 @@
     if (traverse(c,sign,false,.65,60,true)!=='reset') errors.push('Can long jump over '+c.x);
     if (traverse(c,sign,false)!=='reset') errors.push('No reset on missed crossing '+c.z);
   }
-  const brokenBridge = {axis:new Vector3(0,0,-1), x:0, z:-530, y:40, r:9, anchor:new Vector3(0,48,-530)};
+  const brokenBridge = {brokenBridge:true, axis:new Vector3(0,0,-1), x:0, z:-530, y:40, r:9, anchor:new Vector3(0,48,-530)};
   for (const sign of [-1,1]) {
     if (traverse(brokenBridge,sign,false,.65,60,true)!=='reset') errors.push('Bridge bypass or bad recovery');
   }
