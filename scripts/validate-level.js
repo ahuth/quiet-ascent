@@ -483,7 +483,8 @@
     }),
     [groundPoint(9, -268), groundPoint(6, -272)],
     [groundPoint(6, -387), stairLip],
-    [upperLip, groundPoint(6, -419)],
+    [upperLip, new Vector3(6, 23.8, -418.95)],
+    [new Vector3(6, 23.8, -418.95), groundPoint(10, -418.95)],
   ]) {
     if (!canWalk(from, to) || !canWalk(to, from)) {
       errors.push(`Blocked walking route from (${from.x}, ${from.z}) to (${to.x}, ${to.z})`);

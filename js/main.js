@@ -72,6 +72,8 @@
       this.benchState = null;
       this.benchCamBlend = 0;
       this.benchCamPitchOff = 0;
+      this.benchCamFov = 65;
+      this.benchCamDist = 9.2;
 
       // Contextual control hint progression
       this.hasInteractPrompt = false;
@@ -1146,6 +1148,8 @@
       this.benchState = null;
       this.benchCamBlend = 0;
       this.benchCamPitchOff = 0;
+      this.benchCamFov = 65;
+      this.benchCamDist = 9.2;
       this.hasInteractPrompt = false;
 
       this.playerPos.copy(camp.spawnPos);
@@ -1266,8 +1270,10 @@
         yawOffset: 0,
         pitchOffset: 0,
         baseCamYaw,
-        baseCamPitch: -0.44,
+        baseCamPitch: bench.camPitch !== undefined ? bench.camPitch : -0.44,
       };
+      this.benchCamFov = bench.camFov || 65;
+      this.benchCamDist = bench.camDist || 9.2;
       this.playerVel.set(0, 0, 0);
       this.isCrouching = false;
       this.isSliding = false;
@@ -2068,8 +2074,7 @@
 
       const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48) * this.world.ridgeExposure(this.playerPos);
       const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
-      const benchFov = bs ? bs.bench.camFov : 65;
-      const targetFov = THREE.MathUtils.lerp(baseFov, benchFov, benchEase);
+      const targetFov = THREE.MathUtils.lerp(baseFov, this.benchCamFov, benchEase);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
         this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * (benchActive ? 2.2 : 2.6));
         this.camera.fov = this.currentFov;
@@ -2095,8 +2100,7 @@
 
       const openDist = THREE.MathUtils.lerp(this.camDist, 8.0, overlookOpen);
       let desiredDist = THREE.MathUtils.lerp(openDist, 3.8, skyFrac * 0.85);
-      const benchDist = bs ? bs.bench.camDist : 9.2;
-      desiredDist = THREE.MathUtils.lerp(desiredDist, benchDist, benchEase);
+      desiredDist = THREE.MathUtils.lerp(desiredDist, this.benchCamDist, benchEase);
 
       // Fast bounding-sphere pre-filter: only raycast the ~3-6 occluders near Ada instead of all 130+ world meshes!
       this._nearbyOccluders.length = 0;
@@ -2246,7 +2250,8 @@
       const marsh = this.playerPos.z < -300 ? this.world.reedPool : this.world.fen;
       const fenProx = 1 - THREE.MathUtils.clamp(this.world.graph._distanceToPolyline(
         marsh.points, this.playerPos.x, this.playerPos.z) / 22, 0, 1);
-      const brookProx = Math.max(lowerBrook, upperBrook, fenProx * 0.35);
+      const cascadeProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x - 15.5, this.playerPos.z + 283.5) / 28, 0, 1);
+      const brookProx = Math.max(lowerBrook, upperBrook, cascadeProx * 0.85, fenProx * 0.35);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
       this.ui.updateBreath(this.diveBreath, this.isDiving || this.diveBreath < 0.99);
 
