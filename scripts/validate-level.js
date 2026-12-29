@@ -1043,9 +1043,9 @@
         const c=t._nearCrossing(2.5);
         const progress=c && ((p.x-c.x)*dx+(p.z-c.z)*dz)/distance;
         const hookHeld=!!c && (c.rings ? (progress < -4.8 || (progress < 13.2 && (!t.swing || t.transferred))) : progress < .7*c.r);
-        const ahead = world.getGrottoGroundHeight(p.x+2*dx/distance,p.z+2*dz/distance);
-        const jump=!c && t.grounded && (ahead>p.y+1 || level.platforms.some(plat =>
-          plat.topY>p.y+.4 && plat.topY<p.y+3 && t._isOverPlatform(plat,p.x+2*dx/distance,p.z+2*dz/distance,.4)));
+        // The trail itself is walkable. Jump only for raised platforms.
+        const jump=!c && t.grounded && level.platforms.some(plat =>
+          plat.topY>p.y+.4 && plat.topY<p.y+3 && t._isOverPlatform(plat,p.x+2*dx/distance,p.z+2*dz/distance,.4));
         t.input={moveX:dx/distance,moveZ:dz/distance,hookHeld,jumpPressed:jump,jumpHeld:true};
         t._updatePlayer(1/60);
         if(t.respawning) break;

@@ -23,12 +23,6 @@
       if (overlook < 6) h = lerp(50,h,smooth(overlook,3.6,6));
       // Fold the approach behind a wooded divide, leaving the worn path open.
       h += 11 * (1-smooth(Math.hypot((x-43)/10,(z+502)/14),.15,1));
-      // Low rock steps follow the contours of the climbs.
-      for (const [cx,cz] of [[9,-468],[-15,-565],[-6,-656]]) {
-        if (Math.abs(z-cz)>5) continue;
-        h += (1-smooth(Math.abs(x-cx),2,6)) *
-          (1.45*smooth(cz-z,-1.3,-.5) - 1.45*smooth(cz-z,.5,5));
-      }
       const lip = 9 + (ravine.r-9)*smooth(x,62,82);
       // Cut through both enclosing walls. The river remains well below the crossing.
       if (bank < lip) return lerp(13 + Math.sin(x*.5),40,smooth(bank,lip-1.8,lip));
