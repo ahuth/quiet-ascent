@@ -321,6 +321,8 @@
   if (typeof load === 'function') {
     load('js/placement.js');
     load('js/builder.js');
+    load('js/landscape.js');
+    load('js/landforms.js');
     load('js/woodland2.js');
     load('js/canyons.js');
     load('js/world.js');
@@ -331,7 +333,7 @@
   } else {
     const fs = require('fs');
     const vm = require('vm');
-    for (const file of ['js/placement.js', 'js/builder.js', 'js/woodland2.js', 'js/canyons.js', 'js/world.js', 'js/trail-map.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
+    for (const file of ['js/placement.js', 'js/builder.js', 'js/landscape.js', 'js/landforms.js', 'js/woodland2.js', 'js/canyons.js', 'js/world.js', 'js/trail-map.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
       vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
     }
   }
@@ -341,6 +343,41 @@
   const world = new QA.MountainWorld(scene, null);
   const level = new QA.Phase1Level(scene, world, null);
   const errors = QA.Placement.validateLevel(world, level);
+  // Force large solids through the falls and cave, including a rock spanning
+  // both. Test separation of the entire convex hull, not just each vertex.
+  const field = world.landscape.clearance;
+  const flows = field.volumes.filter(v=>v.kind==='flow');
+  if (flows.length!==2*QA.landscape.cascades.length) errors.push('Missing spring or fall clearance');
+  for (const [x,y,z,size] of [[16,12,-284,10],[24,26,-291,12],[-37,13,-353,9],[0,12,-320,140]]) {
+    const rock = new THREE.Mesh(new THREE.BoxGeometry(1,1,1));
+    rock.position.set(x,y,z);
+    rock.rotation.set(.31,1.2,-.28);
+    rock.scale.set(size,size*.8,size*.95);
+    if (!field.fitRock(rock)) {
+      errors.push('No stone left at clearance test site '+z);
+      continue;
+    }
+    const p=rock.geometry.attributes.position;
+    const vertices=Array.from({length:p.count},(_,i)=>
+      rock.localToWorld(new THREE.Vector3(p.getX(i),p.getY(i),p.getZ(i))));
+    for (const {planes} of field.volumes) {
+      if (!planes.some(({normal,limit})=>vertices.every(v=>normal.dot(v)<=limit+.0001))) {
+        errors.push('Rock bridges a reserved volume at '+z);
+      }
+    }
+  }
+  const [sx,sy,sz] = QA.landscape.cascades[0].spill;
+  if (!world.builder.isBlockedForFoliage(sx,sz,.5) ||
+      !world.builder.isBlockedForFoliage(world.cave[2][0],world.cave[2][1],.5)) {
+    errors.push('Foliage can enter a protected passage');
+  }
+  const scratch = new QA.WorldBuilder(new THREE.Scene(),world);
+  const forbidden = () => { throw new Error('Built rigid geometry inside the cascade'); };
+  scratch.mountExtruded(forbidden,{type:'cylinder',x:sx,z:sz,topY:sy,radius:1});
+  scratch.mountSpan(forbidden,{x:sx,z:sz,topY:sy,depth:3,width:2});
+  if (scratch.platforms.length || scratch.registry.entries.length) errors.push('Phantom cascade collider');
+  if (scratch._inFlow(sx,sz,sy+30,sy+32,1,1)) errors.push('Cascade blocks a bridge above the water');
+
   // Measure the actual top triangles, independent of the collision footprint.
   function capArea(platform, sample) {
     let area=0;

@@ -2,42 +2,18 @@
 (function (QA) {
   const { smoothstep: smooth, lerp } = THREE.MathUtils;
   const V = THREE.Vector3;
-  const crossings = [
-    [68, -481, 5, 14, 40], [91, -454, 5.5, 17, 40], [109, -487, 6, 19, 40, true],
-    [88, -530, 15, 27, 40, true],
-  ].map(([x,z,r,depth,y,north=false]) => ({
-    x,z,r,depth,y,north, axis: north ? new V(0,0,-1) : new V(1,0,0),
-    anchor: new V(x,y+8,z),
-  }));
+  const crossings = QA.Landforms.crossings(QA.landscape.crossings.woodland);
 
   const ravine = crossings.find(c => c.z === -530);
   ravine.rings = [-9,9].map(offset => ravine.anchor.clone().addScaledVector(ravine.axis,offset));
 
   function terrain(graph) {
-    const trail = (id,halfWidth,waypoints,kind='dirt') => graph.addEdge({id,halfWidth,waypoints,kind});
-    trail('cedar_rise', 2.8, [[19,-433,27],[22,-447,29],[9,-463,32],[9,-474,33],
-      [-12,-485,35],[0,-501,39],[0,-515,40],[0,-522,40]]);
-    trail('crew_path',1.65,[
-      [0,-515,40],[12,-514,40],[24,-508,41],[31,-497,43],[27,-486,43],
-      [35,-476,42],[43,-478,41],[49,-481,40],[79,-481,40],[82,-469,40],
-      [78,-460,40],[82,-454,40],[102,-454,40],[109,-465,40],[109,-499,40],
-      [98,-503,40],[88,-509,40],[88,-512,40],[88,-515,40]]);
-    trail('far_bank',2,[[88,-545,40],[88,-550,40],[68,-549,40],[49,-544,40],
-      [34,-554,40],[15,-546,40],[0,-545,40]]);
-    trail('high_wood',2.6,[[0,-538,40],[0,-545,40],[-15,-560,42],[-15,-572,44],
-      [5,-585,48],[12,-600,51],[18,-612,52],[17,-622,53],[12,-634,54],[-6,-651,57],[-6,-661,58],
-      [14,-680,62],[34,-688,65],[49,-708,68],[70,-708,68]],'rocky');
-    trail('finch_spur',1.45,[[5,-585,48],[21,-581,49],[32,-584,50]],'rocky');
     graph.addNode({id:'canyon_rim',kind:'campsite',x:70,z:-708,y:68,radius:11});
     // Open northwards, keeping the wooded divide above the far bank.
     graph.addVista({
       benchId:'finch-bench', lipX:33, lipY:50, z:-584, halfWidth:8,
       north:2.35, south:.105, floor:9, feather:3.5,
     });
-    // The ravine profile below already defines the bed.
-    graph.addWaterway({id:'woodland_rapids',points:[[-40,-530],[128,-530]],
-      waterLevel:15.2,innerWidth:8,outerWidth:15,
-      bounds:{minX:-200,maxX:200,minZ:-546,maxZ:-514}});
     graph.finishHeight = (x,z,h) => {
       if (z > -441) return h;
       const bank = Math.abs(z+530);

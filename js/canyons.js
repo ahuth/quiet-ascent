@@ -3,18 +3,8 @@
 (function (QA) {
   const { smoothstep: smooth, lerp } = THREE.MathUtils;
   const V = THREE.Vector3;
-  const trail = [
-    [70,708,68],[70,720,67],[64,731,64],[64,752,64],[65,756,63.6],[68,761,62.5],
-    [74,771,59],[72,780,55],[81,791,49],[77,800,46],[77,813,46],
-    [71,822,46],[76,831,46],[76,842,49],[76,853,54],
-    [82,862,54],[82,888,54],[77,897,55],[69,905,53],
-    [72,916,52],[84,928,52],[82,938,53],[72,947,56],
-    [69,956,59],[76,966,62],[74,978,65],[82,987,66],
-    [95,987,66],[101,978,66],[101,970,66],
-  ];
-  const crossings = [[82,876,54],[26,892,70]].map(([x,s,y]) => ({
-    x,z:-s,y,r:7,north:true,rockBanks:true,axis:new V(0,0,-1),anchor:new V(x,y+8,-s),
-  }));
+  const {trail,rim,fans,steps,cacti,rimCacti} = QA.landscape.canyon;
+  const crossings = QA.Landforms.crossings(QA.landscape.crossings.canyons,true);
 
   function terrain(graph) {
     graph.addEdge({id:'canyon_trail', kind:'rocky', halfWidth:2.1,
@@ -131,9 +121,7 @@
       }
       return s < 725 ? lerp(previous(x,z,h),y,smooth(s,712,725)) : y;
     };
-    graph.addWaterway({id:'willow_creek',points:[[70,-805.16],[89,-807.44]],
-      waterLevel:45.62,bedY:45.15,wadeDepth:.55,innerWidth:4,outerWidth:7,
-      bounds:{minX:70,maxX:89,minZ:-815,maxZ:-797}});
+
   }
 
   const sand = new THREE.Color(0xeeb775), clay = new THREE.Color(0xc77850);
@@ -165,21 +153,6 @@
     if (slope<1.2) tread(rock,x,z,distance);
     col.lerp(rock,smooth(-z,710,743));
   }
-
-  // [center X, south edge, north edge, elevation, width]. The longer gaps
-  // allow room to run out a landing before lining up the next takeoff.
-  const rim = [
-    [54.5,759,765,65.8,6],[50,767,774,68.5,8],[41,777,790,70,12],
-    [38,799.3,812,70,9],[41,821.5,832,70,11],[52,823,831,70,12],
-    [41,832,843,70,3.6],[34,842,845,70,17],[27,845,856,70,3.2],
-    [26,855,864,70,9],[26,873.5,885,70,9],[26,899,910,70,10],
-    [30,919.5,934,70,16],[40,933,945,70,13],[55,936,948,70,19],
-    [60,951,959,68,8],[64,963,972,66,8],[68,974,982,65,8],
-  ];
-  const fans = [
-    [[60,826,64,4],[64,826,58,4],[68,826,52,4]],
-    [[67,942,65,5],[72,942,60,5]],
-  ];
 
   // Place stepped sandstone mesas beyond the playable terrain. Recess
   // the upper beds and fade successive ranges into the dusty horizon.
@@ -290,21 +263,17 @@
     for (const shelf of rim) outcrop(...shelf);
     for (const fan of fans) for (const [x,s,y,w] of fan) outcrop(x,s-2.6,s+2.6,y,w);
     // Steps cut into the descent, then a shallow ford with a dry line.
-    for (const [x,s,y,w,d] of [
-      [74,773,59,6,4],[73,778,56.9,5,4],[74,782,55,5,4],
-      [76,801,46.35,3.4,2.8],[79,805,46.65,2.6,2.7],[76,809,46.25,3,2.4],
-      [74,833,48.4,4,4],[78,838,50.9,4.2,4],[74,843,53.4,4,4],
-      [77,850,54,5,9],[79,890,56.5,5,4],
-    ]) outcrop(x,s-d/2,s+d/2,y,w);
+    for (const [x,s,y,w,d] of steps) outcrop(x,s-d/2,s+d/2,y,w);
     outcrop(82,865,869,54,10);
     outcrop(82,883,887,54,10);
     for (const [x,s] of [[66,726],[68,757],[70,768],[79,792],[73,818],[83,860],[76,902],[81,939],[78,969]]) {
       level._placeCairnAtTerrain(x,-s,false);
     }
 
-    const ground = (x,s) => world.getGrottoGroundHeight(x,-s);
     const sage = paint(0x618858), gold = paint(0xd9a240), bloom = paint(0xe75542);
-    function cactus(x,s,y,size) {
+    function cactus(x,s,size) {
+      const y = world.landscape.plantSite(world,x,-s,.6*size);
+      if (y===null) return;
       const stem = (dx,dy,h,r,angle=0) => {
         const m = mesh(scene,new THREE.CylinderGeometry(r*size,r*size,h*size,7),
           sage,x+dx*size,y+dy*size,-s);
@@ -318,16 +287,15 @@
       }
       mesh(scene,new THREE.DodecahedronGeometry(.13*size),bloom,x,y+1.78*size,-s);
     }
-    for (const [x,s] of [[68,730],[71,759],[78,774],[81,797],[71,815],[86,859],
-      [73,898],[66,915],[82,920],[89,930],[77,949],[96,982],[106,975]]) {
-      cactus(x,s,ground(x,s),.65+.38*(1+Math.sin(s)));
+    for (const [x,s] of cacti) {
+      cactus(x,s,.65+.38*(1+Math.sin(s)));
     }
-    for (const [x,s,y] of [[36,782,70],[54,829,70],[22,904,70],[35,925,70],[62,938,70]]) cactus(x,s,y,.92);
+    for (const [x,s] of rimCacti) cactus(x,s,.92);
     for (let i=0;i<80;i++) {
       const [cx,s] = trail[2+i%23];
       const x = cx+Math.sin(i*13)*(4+i%6), n=s+5*Math.cos(i*1.9);
-      const y = ground(x,n);
-      if (y<41 || world.distanceToTrail(x,-n)<2.45 || world.getTerrainGradient(x,-n).slope>.75) continue;
+      const y = world.landscape.plantSite(world,x,-n,.4);
+      if (y===null || y<41 || world.distanceToTrail(x,-n)<2.45 || world.getTerrainGradient(x,-n).slope>.75) continue;
       for (let j=-1;j<=1;j++) {
         const blade = mesh(scene,new THREE.ConeGeometry(.13,.65+.2*Math.cos(i+j),4),
           i%3 ? gold : sage,x+j*.13,y+.18,-n);

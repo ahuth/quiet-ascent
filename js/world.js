@@ -70,8 +70,10 @@
       this.revealFogColor = new THREE.Color(0xbcd8ed);
       this.underwaterFogColor = new THREE.Color(0x0d5870);
       this.currentFogColor = this.grottoFogColor.clone();
-      this.waterLevel = -0.35;
-      this.upperWaterLevel = 10.6;
+      this.landscape = new window.QuietAscent.Landforms(window.QuietAscent.landscape);
+      const {waterways} = this.landscape.plan;
+      this.waterLevel = waterways.find(w => w.id === 'lower_creek').waterLevel;
+      this.upperWaterLevel = waterways.find(w => w.id === 'upper_river').waterLevel;
       this.waterShaderMat = null;
       this.waterfallShaderMat = null;
       this.underwaterPlants = [];
@@ -246,21 +248,8 @@
         waypoints: [[6, -272, 9], [-3, -283, 9], [-6, -292, 10],
           [2, -301, 11.4], [13, -307, 10.8], [15, -316, 9.8], [6, -327, 9]],
       });
-      // Each cross-section fixes the chamber centre, floor, clear half-width
-      // and vault height. The shell and the carved rock use the same survey.
-      this.caveOffset = -20;
-      this.cave = [
-        [-9, -340, 9.0, 3.9, 16], [-13, -344, 9.3, 5.3, 18.8],
-        [-17, -348, 9.9, 5.8, 21], [-17, -353, 9.6, 4.4, 19.5],
-        [-13, -357, 8.3, 4.7, 16.8], [-10, -361, 8.9, 5.6, 19.3],
-        [-11, -366, 9.0, 4.8, 17.9], [-8, -370, 9.0, 3.7, 15.8],
-      ].map(([x, ...section]) => [x + this.caveOffset, ...section]);
-      this.graph.addEdge({
-        id: 'limestone_hollow', kind: 'cave',
-        waypoints: [[6, -327, 9], [-6, -328, 10], [-16, -334, 11], [-25, -337, 9],
-          ...this.cave.map(row => row.slice(0, 4)), [-25, -373, 9], [-16, -379, 10.5],
-          [-4, -383, 9], [6, -384, 9]],
-      });
+      this.caveOffset = this.landscape.cave.offset;
+      this.cave = this.landscape.carveCave(this.graph);
       this.graph.addEdge({
         id: 'reed_walk', kind: 'marsh', halfWidth: 6,
         waypoints: [[6, -327, 9], [17, -338, 9], [17, -351, 9], [35, -351, 9],
@@ -323,6 +312,7 @@
         return THREE.MathUtils.lerp(y, face, weight);
       };
       this.graph.addNode({ id: 'slate_camp', kind: 'campsite', x: 19, z: -433, y: 27, radius: 10 });
+      for (const trail of this.landscape.plan.trails) this.graph.addEdge(trail);
       window.QuietAscent.WoodlandTwo.terrain(this.graph);
       window.QuietAscent.Canyons.terrain(this.graph);
       // One broad basin shared by both routes. Small changes in peat height
@@ -340,33 +330,7 @@
         bounds: { minX: -1, maxX: 53, minZ: -270, maxZ: -194 },
       });
 
-      // A shallow bowl with a raised stone lip below the cascade.
-      this.plungePool = this.graph.addWaterway({
-        id: 'plunge_pool', points: [[13.6,-281.3],[14.1,-281.9]],
-        waterLevel: 8.98, wadeDepth: .45, innerWidth: 3.4, outerWidth: 4.5,
-        bedHeight: (x,z) => 8.55 + .8 * THREE.MathUtils.smoothstep(Math.hypot(x-13.6,z+281.3),1.8,3.2),
-        bounds: {minX:8,maxX:20,minZ:-288,maxZ:-276},
-      });
-
-      // Waterways carved directly into the graph terrain
-      this.graph.addWaterway({
-        id: 'lower_creek',
-        points: [[-26, -21], [-10, -19.5], [0, -18.5], [10, -17.5], [24, -16]],
-        waterLevel: this.waterLevel,
-        bedY: -1.2,
-        innerWidth: 3.4,
-        outerWidth: 7.8,
-        bounds: { minX: -26, maxX: 24, minZ: -28, maxZ: -10 },
-      });
-      this.graph.addWaterway({
-        id: 'upper_river',
-        points: [[14, -109], [4, -114], [-2, -124.5], [-7.5, -134.5], [-18, -142]],
-        waterLevel: this.upperWaterLevel,
-        bedY: 9.45,
-        innerWidth: 4.2,
-        outerWidth: 9.2,
-        bounds: { minX: -22, maxX: 18, minZ: -143, maxZ: -106 },
-      });
+      this.landscape.carveWater(this);
 
       // Local dips under bridges/boardwalks
       this.graph.addCut({ x: 5.0, z: 21.5, rx: 4.0, rz: 5.2, depth: 1.25 });

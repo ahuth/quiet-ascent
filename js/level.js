@@ -66,6 +66,7 @@
       this._initMaterials();
       // PASS 3: Structures, Platforms, Spans & Props (all mounted through WorldBuilder)
       this.trailMap = new window.QuietAscent.TrailMap(world.graph);
+      this.world.landscape.build(this);
       this._buildBeat1BaseCamp();
       this._buildBeat2EnclosedWoodland();
       this._buildBeat3RockyCreek();
@@ -569,7 +570,7 @@
         const center = new THREE.Vector3((x + ex) / 2, y, (z + ez) / 2);
         const span = this._addBoxPlatform(center, width, 0.32, depth, angles[i], 'wood',
           { cut: { start, end } });
-        if (previous) previous.nextSpan = span;
+        if (previous && span) previous.nextSpan = span;
         previous = span;
       }
     }
@@ -1230,6 +1231,7 @@
     _addRiverBoulder(pos, radius, options = {}) {
       const baseRadius = radius * 1.18;
       const ripple = 0.1, fracture = 0.06;
+      const outerRadius = baseRadius * (1 + ripple + fracture) * (options.limestone ? 1.13 : 1);
       const rock = this.builder.mountExtruded(
         (resolvedHeight) => {
           const group = new THREE.Group();
@@ -1283,12 +1285,14 @@
           z: pos.z,
           topY: pos.y,
           radius,
+          outerRadius,
           minDepth: 1.2,
           surface: 'stone',
         }
       );
       // Reserve the flared stone base, which is wider than its walkable cap.
-      rock.clearanceRadius = baseRadius * (1 + ripple + fracture) * (options.limestone ? 1.13 : 1);
+      if (!rock) return null;
+      rock.clearanceRadius = outerRadius;
       return rock;
     }
 
@@ -1637,8 +1641,7 @@
     // =========================================================================
     _buildBeat3RockyCreek() {
       // Clean perpendicular crossing straight ACROSS the shallow creek (2 flat river stepping stones!)
-      this._addRiverBoulder(new THREE.Vector3(1.0, 0.35, -15.4), 2.1, { blossomAngle: 0.7 });
-      this._addRiverBoulder(new THREE.Vector3(-0.6, 0.58, -20.8), 2.1, { blossomAngle: 2.3 });
+      this.world.landscape.steppingStones(this, 'creek');
       this._placeCairnAtTerrain(-4.8, -28.0, true);
     }
 
@@ -1696,11 +1699,9 @@
     // =========================================================================
     _buildBeat5RockyAscent() {
       // Lengthwise upstream river hops (wider gaps, uneven heights, auto-grounded stones & fallen cedar log!)
-      this._addRiverBoulder(new THREE.Vector3(3.4, 11.35, -111.8), 2.0, { blossomAngle: 0.6 });
-      this._addRiverBoulder(new THREE.Vector3(0.4, 11.65, -117.2), 1.95, { blossomAngle: 2.4 });
+      this.world.landscape.steppingStones(this, 'approach');
       this._addLogCrossing(new THREE.Vector3(-1.8, 12.0, -124.2), 2.0, 7.6, 0.34);
-      this._addRiverBoulder(new THREE.Vector3(-5.8, 12.45, -131.0), 1.95, { blossomAngle: -0.7 });
-      this._addRiverBoulder(new THREE.Vector3(-7.0, 13.05, -136.6), 2.0, { blossomAngle: 2.2 });
+      this.world.landscape.steppingStones(this, 'exit');
 
       // North river exit -> Broken Hillside Timber Boardwalk (one crisp final leap onto the upper trail!)
       this._addBoxPlatform(new THREE.Vector3(-3.8, 14.3, -143.6), 3.0, 0.45, 5.6, -1.04, 'wood');
@@ -1918,18 +1919,13 @@
       const shelfMat = new THREE.MeshToonMaterial({
         vertexColors: true, gradientMap: this.textures?.toonRamp,
       });
-      const shelves = [
-        [-9, -341.1, 10.1, 1.05], [-13, -344.5, 11.5, 1.15],
-        [-17, -348.5, 12.9, 1.25], [-17, -353.0, 11.5, 1.20],
-        [-13, -357.0, 9.8, 1.20], [-10, -361.2, 11.4, 1.25],
-        [-11, -365.4, 10.7, 1.15], [-8, -368.9, 9.9, 1.05],
-      ];
-      for (const [row, [rx, z, topY, halfD]] of shelves.entries()) {
+      const shelves = this.world.landscape.cave.shelves;
+      for (const [row, [z, topY, halfD]] of shelves.entries()) {
         const w = sections[row][3];
         const halfW = w + 2.4;
         const width = halfW * 2;
         const depth = halfD * 2;
-        const cx = rx + this.world.caveOffset;
+        const cx = sections[row][0];
         this.builder.mountExtruded(height => {
           const group = new THREE.Group();
           const boxGeo = new THREE.BoxGeometry(width, height, depth, 10, 4, 3);
@@ -2158,7 +2154,7 @@
           return group;
         }, { type: 'box', x, z, topY: y, halfW: w / 2, halfD: depth / 2,
           minDepth: 2, surface: 'stone' });
-        if (i === 0 || i === 4) this._placeCairnOn(ledge, { u: 0.78, v: 0 });
+        if (ledge && (i === 0 || i === 4)) this._placeCairnOn(ledge, { u: 0.78, v: 0 });
       }
       this._placeCairnAtTerrain(12, -409, true);
       this._placeCairnAtTerrain(15, -425, true);
@@ -2170,25 +2166,12 @@
       this._placeCairnAtTerrain(26, -179, false);
       this._placeCairnAtTerrain(18.3, -195, false);
 
-      // Each polyline is continuous. Only a new run can introduce a break.
-      this._addBoardwalk([[20, -190], [20, -192], [20, -194], [20, -196], [20, -198], [20, -207]],
-        [10.25, 10, 9.75, 9.5, 9.25]);
-      this._addBoardwalk([[20, -209.4], [20, -220], [26, -226]]);
-      this._addBoardwalk([[28.3, -228.3], [36, -236], [46, -236], [46, -241]]);
-      this._addBoardwalk([[46, -244], [46, -250], [36, -250], [18, -268], [13, -270]]);
-
+      this.world.landscape.boardwalks(this, 'fen');
       // Two scrambles linked by a quiet walk around the far side of the ridge.
-      const spur = [
-        [15.5, -218, 10.1, 2.1], [11, -221, 11.4, 2.5], [6, -222, 12.8, 2.8],
-        [1, -224, 14.2, 2.9], [-4, -226, 15.5, 3.1], [-9, -228, 16, 3.3],
-        [-14, -231, 16.4, 3.2],
-        [-12, -252, 16.3, 3.2], [-7, -254, 17.3, 3], [-2, -255, 16.5, 2.8],
-        // Curve back toward the clearing so the last jump faces the onward trail.
-        [3, -256, 15, 2.8], [8, -256.5, 13.6, 2.7], [12.5, -259, 12, 2.5], [12, -264, 10.9, 2.1],
-      ];
+      const spur = this.world.landscape.plan.stones.spur;
       for (const [i, [x, z, y, r]] of spur.entries()) {
         const rock = this._addRiverBoulder(new V(x, y, z), r, { slate: true });
-        if ([0, 6, 7, 13].includes(i)) {
+        if (rock && [0, 6, 7, 13].includes(i)) {
           this._placeCairnOn(rock, { angle: i === 13 ? 0 : i === 0 ? Math.PI / 2 : Math.PI, rFrac: 0.72 });
         }
       }
@@ -2209,7 +2192,6 @@
         radius: 2.4,
         promptText: 'Sit on Bench',
       });
-      this._buildAlderFenCascade();
       for (const [x, z] of [[1, -276], [2, -275], [8, -279], [12, -278], [7, -265], [5, -266]]) {
         this._placeFlowerAt(x, z, 0xffdc88, 1.35);
       }
@@ -2219,10 +2201,7 @@
       this._placeCairnAtTerrain(4, -326, true);
 
       this._buildSlatePassage();
-      this._addBoardwalk([[6, -327], [17, -338], [17, -344.5]]);
-      this._addBoardwalk([[17, -347.5], [17, -351], [24, -351]]);
-      this._addBoardwalk([[27, -351], [35, -351], [40, -356], [40, -365], [25, -365], [19, -371]]);
-      this._addBoardwalk([[17, -373], [6, -384]]);
+      this.world.landscape.boardwalks(this, 'reeds');
       this._placeCairnAtTerrain(4, -385, true);
       this._buildBrokenStairs();
       this._addTrailMapBoard({
@@ -2366,363 +2345,6 @@
         const t = (time * 0.55 + rp.offset) % 1;
         rp.mesh.scale.setScalar(0.35 + t * 1.85);
         rp.mesh.material.opacity = (1 - t) * 0.52;
-      }
-    }
-
-    _buildAlderFenCascade() {
-      const V = THREE.Vector3;
-      const ramp = this.textures ? this.textures.toonRamp : null;
-      const wetSlateMat = new THREE.MeshToonMaterial({ color: 0x3b4858, gradientMap: ramp });
-      const mossyRockMat = new THREE.MeshToonMaterial({ color: 0x52645a, gradientMap: ramp });
-
-      // Animated Wind Waker HD cel-shaded flowing water shader (used for creek ribbons & falls)
-      const fogColor = this.scene.fog ? this.scene.fog.color : new THREE.Color(0xc8dce8);
-      const fogDensity = this.scene.fog ? this.scene.fog.density : 0.0022;
-      const makeWaterMat = (speed, isFall) => {
-        const mat = new THREE.ShaderMaterial({
-          transparent: true,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-          uniforms: {
-            uTime: { value: 0 },
-            uSpeed: { value: speed },
-            uIsFall: { value: isFall ? 1.0 : 0.0 },
-            uDeepColor: { value: new THREE.Color(0x1f7f8c) },
-            uBrightColor: { value: new THREE.Color(0x63c9d4) },
-            uFoamColor: { value: new THREE.Color(0xf4fbff) },
-            uFogColor: { value: fogColor },
-            uFogDensity: { value: fogDensity },
-          },
-          vertexShader: `
-            varying vec2 vUv;
-            varying float vFogDepth;
-            void main() {
-              vUv = uv;
-              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-              vFogDepth = -mvPos.z;
-              gl_Position = projectionMatrix * mvPos;
-            }
-          `,
-          fragmentShader: `
-            uniform float uTime;
-            uniform float uSpeed;
-            uniform float uIsFall;
-            uniform vec3 uDeepColor;
-            uniform vec3 uBrightColor;
-            uniform vec3 uFoamColor;
-            uniform vec3 uFogColor;
-            uniform float uFogDensity;
-            varying vec2 vUv;
-            varying float vFogDepth;
-            void main() {
-              float t = uTime * uSpeed;
-              float flowV = vUv.y * (uIsFall > 0.5 ? 2.6 : 4.5) - t;
-              float streak1 = sin(vUv.x * 16.0 + sin(flowV * 2.2) * 0.7) * 0.5 + 0.5;
-              float streak2 = sin(vUv.x * 28.0 - flowV * 3.1) * 0.5 + 0.5;
-              float band = smoothstep(0.32, 0.68, streak1 * 0.65 + streak2 * 0.35);
-              vec3 col = mix(uDeepColor, uBrightColor, band);
-
-              float foamStreak = smoothstep(0.74, 0.92, streak1 * streak2 + sin(flowV * 4.5 + vUv.x * 9.0) * 0.18);
-              float edgeFoam = (1.0 - smoothstep(0.0, 0.18, vUv.x)) + (1.0 - smoothstep(0.0, 0.18, 1.0 - vUv.x));
-              float crestFoam = uIsFall > 0.5
-                ? (1.0 - smoothstep(0.0, 0.14, vUv.y)) * 0.85 + (1.0 - smoothstep(0.0, 0.18, 1.0 - vUv.y)) * 0.95
-                : 0.0;
-              float foam = clamp(foamStreak * 0.75 + edgeFoam * 0.45 + crestFoam, 0.0, 1.0);
-              col = mix(col, uFoamColor, foam);
-
-              float edgeAlpha = smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.0, 0.12, 1.0 - vUv.x);
-              float alpha = clamp((0.76 + foam * 0.22) * edgeAlpha, 0.0, 0.95);
-              float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
-              col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
-              gl_FragColor = vec4(col, alpha);
-              #include <tonemapping_fragment>
-              #include <encodings_fragment>
-            }
-          `,
-        });
-        this.waterfallMaterials.push(mat);
-        return mat;
-      };
-
-      const fallMat = makeWaterMat(2.4, true);
-      const creekMat = makeWaterMat(1.15, false);
-
-      // Helper: build a smooth water ribbon along 3D waypoints with half-widths
-      const buildRibbon = (pts, mat) => {
-        const positions = [];
-        const uvs = [];
-        const indices = [];
-        let dist = 0;
-        for (let i = 0; i < pts.length; i++) {
-          const p = pts[i];
-          const prev = pts[Math.max(0, i - 1)];
-          const next = pts[Math.min(pts.length - 1, i + 1)];
-          if (i > 0) dist += Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
-          let tx = next.x - prev.x;
-          let tz = next.z - prev.z;
-          const len = Math.hypot(tx, tz) || 1;
-          tx /= len;
-          tz /= len;
-          // Perpendicular horizontal side vector
-          const sx = -tz;
-          const sz = tx;
-          const w = p.w;
-          const v = dist * 0.22;
-          positions.push(
-            p.x - sx * w, p.y, p.z - sz * w,
-            p.x, p.y + (p.crown || 0), p.z,
-            p.x + sx * w, p.y, p.z + sz * w
-          );
-          uvs.push(0, v, 0.5, v, 1, v);
-          if (i < pts.length - 1) {
-            const r0 = i * 3;
-            const r1 = (i + 1) * 3;
-            indices.push(r0, r1, r0 + 1, r0 + 1, r1, r1 + 1);
-            indices.push(r0 + 1, r1 + 1, r0 + 2, r0 + 2, r1 + 1, r1 + 2);
-          }
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        geo.setIndex(indices);
-        geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, mat);
-        this.scene.add(mesh);
-        return mesh;
-      };
-
-      const segsX = 6;
-      // Helper: parabolic waterfall sheet between top lip and landing pool
-      const buildFallSheet = (top, bot, topW, botW, archOut) => {
-        const segsY = 12;
-        const positions = [];
-        const uvs = [];
-        const indices = [];
-        let dx = bot.x - top.x;
-        let dz = bot.z - top.z;
-        const hLen = Math.hypot(dx, dz) || 1;
-        dx /= hLen;
-        dz /= hLen;
-        const sx = -dz;
-        const sz = dx;
-
-        for (let iy = 0; iy <= segsY; iy++) {
-          const v = iy / segsY;
-          // Parabolic trajectory: water shoots gently forward then accelerates downward
-          const hFrac = Math.pow(v, 0.72);
-          const yFrac = v * v * 0.72 + v * 0.28;
-          const cx = THREE.MathUtils.lerp(top.x, bot.x, hFrac) + dx * Math.sin(v * Math.PI) * archOut;
-          const cz = THREE.MathUtils.lerp(top.z, bot.z, hFrac) + dz * Math.sin(v * Math.PI) * archOut;
-          const cy = THREE.MathUtils.lerp(top.y, bot.y, yFrac);
-          const halfW = THREE.MathUtils.lerp(topW, botW, v);
-
-          for (let ix = 0; ix <= segsX; ix++) {
-            const u = ix / segsX;
-            const side = (u - 0.5) * 2;
-            const bulge = (1 - side * side) * 0.16;
-            positions.push(
-              cx + sx * side * halfW + dx * bulge,
-              cy,
-              cz + sz * side * halfW + dz * bulge
-            );
-            uvs.push(u, v);
-          }
-        }
-        const stride = segsX + 1;
-        for (let iy = 0; iy < segsY; iy++) {
-          for (let ix = 0; ix < segsX; ix++) {
-            const a = iy * stride + ix;
-            const b = (iy + 1) * stride + ix;
-            const c = a + 1;
-            const d = b + 1;
-            indices.push(a, b, c, c, b, d);
-          }
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        geo.setIndex(indices);
-        geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, fallMat);
-        this.scene.add(mesh);
-        return mesh;
-      };
-
-      const rocks = [];
-      // Helper: place sculpted dark wet-slate / mossy rock outcrops (scenic hillside backdrop)
-      const addRock = (x, y, z, rx, ry, rz, mat = wetSlateMat, rotY = 0) => {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), mat);
-        rock.position.set(x, y, z);
-        rock.scale.set(rx, ry, rz);
-        rock.rotation.set(0.15 * Math.sin(x), rotY, 0.12 * Math.cos(z));
-        rock.castShadow = true;
-        rock.receiveShadow = true;
-        rocks.push(rock);
-      };
-
-      // 1. Upper mountain spring & rocky creek winding down the ridge into the upper cascade lip
-      const upperCreekCoords = [
-        [27.0, -291.6, 0.55],
-        [25.2, -291.2, 0.72],
-        [23.4, -290.5, 0.85],
-        [21.6, -289.7, 0.95],
-        [19.8, -288.9, 1.05],
-      ];
-      const upperPts = upperCreekCoords.map(([x, z, w]) => {
-        const gy = this.world.getGrottoGroundHeight(x, z);
-        return { x, y: (gy !== null ? gy : 21) + 0.18, z, w, crown: 0.05 };
-      });
-      buildRibbon(upperPts, creekMat);
-
-      // Rocky creek banks & spring headwall boulders high on the slope
-      const springY = this.world.getGrottoGroundHeight(27.6, -291.8) || 31;
-      addRock(28.0, springY + 0.6, -292.0, 2.2, 1.6, 1.9, mossyRockMat, 0.5);
-      addRock(26.6, springY - 0.2, -293.0, 1.7, 1.3, 1.4, wetSlateMat, 1.1);
-      addRock(24.4, (this.world.getGrottoGroundHeight(24.4, -289.4) || 26) + 0.2, -289.4, 1.3, 0.9, 1.1, mossyRockMat, 0.3);
-      addRock(22.4, (this.world.getGrottoGroundHeight(22.4, -291.6) || 24) + 0.3, -291.6, 1.5, 1.1, 1.3, wetSlateMat, 0.8);
-      addRock(20.8, (this.world.getGrottoGroundHeight(20.8, -287.6) || 20) + 0.2, -287.6, 1.3, 1.0, 1.2, mossyRockMat, 1.4);
-
-      // 2. Sculpted dark slate cliff cleft & mid-ledge framing the two-tier cascade
-      // Upper fall lip + flanking buttresses
-      const upperLip = new V(19.6, upperPts[upperPts.length - 1].y - 0.1, -288.7);
-      const midPool = new V(17.2, 14.9, -285.8);
-      const mainLip = new V(16.7, 14.85, -285.3);
-      const pool = this.world.plungePool;
-      const [px,pz] = pool.points[1];
-      const poolY = this.world.getWaterLevel(px,pz);
-      const plungePos = new V(px, poolY ?? this.world.getGrottoGroundHeight(px,pz), pz);
-
-      // Dark wet rock backdrop behind upper & lower falls so the water pours down carved slate
-      addRock(18.9, 17.2, -287.8, 2.3, 3.2, 1.8, wetSlateMat, 0.69);
-      addRock(16.0, 11.8, -284.4, 2.9, 3.4, 2.1, wetSlateMat, 0.69);
-      // Flanking rocky cleft walls on left (NW) & right (SE) of the cascade
-      addRock(17.1, 17.6, -289.2, 1.8, 2.8, 1.6, mossyRockMat, 0.4);
-      addRock(20.6, 17.0, -286.6, 1.9, 2.6, 1.7, mossyRockMat, 1.1);
-      addRock(14.2, 12.2, -286.0, 2.1, 3.1, 1.8, wetSlateMat, 0.2);
-      addRock(17.8, 11.6, -282.6, 2.2, 2.7, 1.8, mossyRockMat, 0.9);
-      // Mid-tier rocky shelf & catch basin lip
-      addRock(17.2, 14.3, -285.8, 2.0, 0.95, 1.7, wetSlateMat, 0.69);
-
-      // Upper & lower animated waterfall curtains
-      const upper = buildFallSheet(upperLip, midPool, 0.95, 1.25, 0.45);
-      const lower = buildFallSheet(mainLip, plungePos, 1.15, 1.65, 0.55);
-      // Join the actual edge rows, including the curved front of each lip.
-      const ledge = new THREE.BufferGeometry();
-      const a = upper.geometry.attributes.position, b = lower.geometry.attributes.position;
-      const row = segsX+1;
-      const strip = [], uv = [], faces = [];
-      for (let i=0;i<row;i++) {
-        const j = a.count-row+i;
-        strip.push(a.getX(j),a.getY(j),a.getZ(j),b.getX(i),b.getY(i),b.getZ(i));
-        uv.push(i/(row-1),0,i/(row-1),1);
-        const k = 2*i;
-        if (i+1<row) faces.push(k,k+1,k+2,k+2,k+1,k+3);
-      }
-      ledge.setAttribute('position',new THREE.Float32BufferAttribute(strip,3));
-      ledge.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-      ledge.setIndex(faces);
-      const shelf = new THREE.Mesh(ledge,creekMat);
-      this.scene.add(shelf);
-      const sheets = [upper,shelf,lower];
-
-      // Mossy river boulders & pebbles framing the plunge pool rim
-      const rimRocks = [
-        [11.3, 9.25, -282.1, 0.95, 0.55, 0.85, mossyRockMat],
-        [11.8, 9.15, -280.0, 0.72, 0.42, 0.65, wetSlateMat],
-        [13.0, 9.12, -278.9, 0.65, 0.36, 0.58, mossyRockMat],
-        [14.9, 9.18, -283.6, 1.05, 0.62, 0.88, wetSlateMat],
-        [16.2, 9.22, -282.2, 0.85, 0.48, 0.78, mossyRockMat],
-        [12.4, 9.35, -283.5, 1.15, 0.75, 0.95, wetSlateMat],
-      ];
-      for (const [rx, ry, rz, sx, sy, sz, mat] of rimRocks) {
-        addRock(rx, ry, rz, sx, sy, sz, mat, rx * 0.7);
-      }
-
-      // The water shader only animates colour. Support planes enclosing all
-      // sheet vertices therefore enclose every triangle for the entire fall.
-      const dx = plungePos.x-upperLip.x, dz = plungePos.z-upperLip.z;
-      const run = Math.hypot(dx,dz);
-      const planes = [
-        new V(dx/run, run/(upperLip.y-plungePos.y), dz/run).normalize(),
-        new V(-dz/run,0,dx/run), new V(dz/run,0,-dx/run),
-        new V(0,1,0), new V(0,-1,0), new V(-dx/run,0,-dz/run),
-      ].map(normal => {
-        let limit = Infinity;
-        for (const sheet of sheets) {
-          const p = sheet.geometry.attributes.position;
-          for (let i=0;i<p.count;i++) {
-            limit = Math.min(limit,normal.x*p.getX(i)+normal.y*p.getY(i)+normal.z*p.getZ(i));
-          }
-        }
-        return {normal, limit:limit-.06};
-      });
-      for (const rock of rocks) {
-        // Choose one outside half-space for the whole solid. Projecting
-        // individual vertices onto different faces could bridge the channel.
-        const gap = plane => plane.limit-plane.normal.dot(rock.position);
-        const plane = planes.reduce((a,b) => gap(a)>gap(b) ? a : b);
-        const n = plane.normal;
-        if (gap(plane)<.15) rock.position.addScaledVector(n,gap(plane)-.15);
-        rock.updateMatrixWorld(true);
-        const local = (x,y,z) => n.dot(rock.localToWorld(new V(x,y,z)).sub(rock.position));
-        const axis = new V(local(1,0,0),local(0,1,0),local(0,0,1));
-        const p = rock.geometry.attributes.position;
-        for (let i=0;i<p.count;i++) {
-          const v = new V(p.getX(i),p.getY(i),p.getZ(i));
-          const excess = Math.max(0,axis.dot(v)-gap(plane));
-          v.addScaledVector(axis,-excess/axis.dot(axis));
-          p.setXYZ(i,v.x,v.y,v.z);
-        }
-        rock.geometry.computeVertexNormals();
-        this.scene.add(rock);
-      }
-
-      // The terrain builder supplies the pool and its shoreline.
-      if (poolY === null) return;
-
-      // Animated white foam splash rings pulsing outward where the waterfall hits the plunge pool
-      const rippleGeo = new THREE.RingGeometry(0.45, 0.72, 20);
-      for (let i = 0; i < 3; i++) {
-        const rMat = new THREE.MeshBasicMaterial({
-          color: 0xf4fbff,
-          transparent: true,
-          opacity: 0.45,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        });
-        const ring = new THREE.Mesh(rippleGeo, rMat);
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(plungePos.x, plungePos.y + 0.04, plungePos.z);
-        this.scene.add(ring);
-        this.waterfallRipples.push({ mesh: ring, offset: i / 3 });
-      }
-
-      // 4. Drifting translucent waterfall mist puffs at the mid-ledge and main plunge pool
-      const mistGeo = new THREE.DodecahedronGeometry(0.42, 1);
-      for (let i = 0; i < 8; i++) {
-        const isMid = i < 3;
-        const origin = isMid
-          ? new V(midPool.x - 0.3, midPool.y + 0.15, midPool.z + 0.3)
-          : new V(plungePos.x - 0.35 + (i % 3 - 1) * 0.5, plungePos.y + 0.25, plungePos.z + 0.35);
-        const mMat = new THREE.MeshBasicMaterial({
-          color: 0xeef8ff,
-          transparent: true,
-          opacity: 0.25,
-          depthWrite: false,
-        });
-        const puff = new THREE.Mesh(mistGeo, mMat);
-        puff.position.copy(origin);
-        this.scene.add(puff);
-        this.waterfallMist.push({
-          mesh: puff,
-          origin,
-          offset: i / 8,
-          speed: isMid ? 0.42 : 0.32 + (i % 3) * 0.05,
-          rise: isMid ? 1.5 : 2.2,
-          driftX: -0.75,
-          driftZ: 0.62,
-          baseScale: isMid ? 0.75 : 1.05,
-        });
       }
     }
   }

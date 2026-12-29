@@ -1017,6 +1017,15 @@
       return this.registry.wallColliders;
     }
 
+    // Flow takes precedence over rigid placements. Resolve the envelope
+    // before constructing any meshes, supports, colliders or attachments.
+    _inFlow(x,z,base,top,halfW,halfD,yaw=0) {
+      const field = this.world.landscape?.clearance;
+      if (!field) return false;
+      const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+      return field.overlapsFlow(x,(base+top)/2,z,c*halfW+s*halfD,(top-base)/2,s*halfW+c*halfD);
+    }
+
     // Sample min/max/center elevation across a 2D footprint (circle or oriented box)
     sampleFootprintElevation(x, z, footprint = {}, allowPlatforms = true) {
       const P = window.QuietAscent.Placement;
@@ -1123,6 +1132,9 @@
         solid: spec.solid !== false,
       };
 
+      if (this._inFlow(x,z,footprint.minY,footprint.maxY,
+          fpSpec.halfW ?? fpSpec.radius,fpSpec.halfD ?? fpSpec.radius,rotY)) return null;
+
       const conflictLayers = spec.conflictLayers !== undefined ? spec.conflictLayers : DEFAULT_CONFLICTS[layer] || [];
       if (conflictLayers.length > 0 && conflictPolicy !== 'ignore') {
         const hits = this.registry.findConflicts(footprint, conflictLayers, {
@@ -1221,6 +1233,8 @@
         embed: spec.embed !== undefined ? spec.embed : 1.4,
       });
 
+      const radius = spec.outerRadius ?? spec.radius;
+      if (this._inFlow(x,z,topY-resolvedHeight,topY,spec.halfW ?? radius,spec.halfD ?? radius,rotY)) return null;
       const group = buildFn(resolvedHeight);
       this._mountPlatform(group, x, topY, z, rotY, spec);
 
@@ -1295,6 +1309,8 @@
 
       const width = spec.width || 3.0;
       const deckHeight = spec.deckHeight || 0.42;
+      const halfD = depth/2 + (spec.cut ? width/2*Math.max(Math.abs(spec.cut.start),Math.abs(spec.cut.end)) : 0);
+      if (this._inFlow(x,z,topY-deckHeight,topY+.5,width/2,halfD,rotY)) return null;
       const group = buildFn({ width, height: deckHeight, depth, rotY, x, topY, z });
       this._mountPlatform(group, x, topY, z, rotY, spec);
 
@@ -1324,7 +1340,7 @@
         cx: x,
         cz: z,
         halfW: width / 2,
-        halfD: depth / 2 + (spec.cut ? width / 2 * Math.max(Math.abs(spec.cut.start), Math.abs(spec.cut.end)) : 0),
+        halfD,
         rotY,
         minY: plat.support.bottomY,
         maxY: topY + 0.5,
@@ -1340,8 +1356,11 @@
     // -------------------------------------------------------------------------
     mountOnPlatform(object3D, platform, spec) {
       const P = window.QuietAscent.Placement;
+      if (!platform) return null;
       const pos = P.pointOnPlatform(platform, spec);
       const rotY = spec.rotY !== undefined ? spec.rotY : platform.rotationY || 0;
+      const fp = spec.footprint || {radius:.4};
+      if (this._inFlow(pos.x,pos.z,pos.y,pos.y+(spec.height || 2),fp.halfW ?? fp.radius,fp.halfD ?? fp.radius,rotY)) return null;
       object3D.position.copy(pos);
       object3D.rotation.y = rotY;
       this.scene.add(object3D);
@@ -1446,6 +1465,8 @@
 
     // Reserve a clearing/trail region in the spatial registry if needed
     isBlockedForFoliage(x, z, radius) {
+      const field = this.world.landscape?.clearance;
+      if (field && field.blocksPlant(x,z,radius)) return true;
       const hits = this.registry.findConflicts(
         { type: 'circle', cx: x, cz: z, radius },
         ['structure', 'platform', 'prop']
