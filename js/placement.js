@@ -402,12 +402,24 @@
       // Compare the rendered deck and both edge rails to the walkable footprint.
       for (const mesh of p.mesh.children) {
         const pos = mesh.geometry.attributes.position;
+        // Clipping can add interior vertices. All vertices must lie within
+        // the cuts and both sides of each timber must still reach both ends.
+        let left = Infinity, right = -Infinity;
+        const ends = [[], []];
         for (let i = 0; i < pos.count; i++) {
           const x = pos.getX(i) + mesh.position.x, z = pos.getZ(i) + mesh.position.z;
-          if (Math.min(Math.abs(z - minDeckZ(p, x)), Math.abs(z - maxDeckZ(p, x))) > 1e-4) {
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          const lo = minDeckZ(p, x), hi = maxDeckZ(p, x);
+          if (z < lo - 1e-4 || z > hi + 1e-4) {
             errors.push(at + ' has timber outside its end cuts');
             break;
           }
+          if (Math.abs(z - lo) <= 1e-4) ends[0].push(x);
+          if (Math.abs(z - hi) <= 1e-4) ends[1].push(x);
+        }
+        if (ends.some(xs => !xs.some(x => Math.abs(x-left) < 1e-4) || !xs.some(x => Math.abs(x-right) < 1e-4))) {
+          errors.push(at + ' has a missing timber corner');
         }
       }
       if (p.nextSpan) {

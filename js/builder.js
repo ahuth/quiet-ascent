@@ -222,6 +222,8 @@
   // ===========================================================================
   // 2. LEVEL GRAPH — Carve-first topology (rock walls are the negative space!)
   // ===========================================================================
+  const waterCellKey = (x,z) => Math.floor(x) + ',' + Math.floor(z);
+
   class LevelGraph {
     constructor() {
       this.nodes = new Map();
@@ -297,6 +299,7 @@
         id: spec.id,
         points: spec.points,
         waterLevel: spec.waterLevel,
+        marsh: !!spec.marsh,
         wadeDepth: spec.wadeDepth ?? 0,
         bedY: spec.bedY,
         bedHeight: spec.bedHeight,
@@ -672,6 +675,7 @@
       // 4. Carve declared waterways
       for (let i = 0; i < this.waterways.length; i++) {
         const ww = this.waterways[i];
+        if (ww.bedY === undefined && !ww.bedHeight) continue; // Preformed basin
         const wb = ww.bounds;
         if (wb && (x < wb.minX || x > wb.maxX || z < wb.minZ || z > wb.maxZ)) continue;
         const d = this._distanceToPolyline(ww.points, x, z);
@@ -739,15 +743,115 @@
       return y;
     }
 
-    getWaterLevel(x, z, precomputedGroundY, hazardsOnly = false) {
-      let gy = precomputedGroundY;
-      for (let i = 0; i < this.waterways.length; i++) {
-        const ww = this.waterways[i];
-        const wb = ww.bounds;
-        if (wb && (x < wb.minX || x > wb.maxX || z < wb.minZ || z > wb.maxZ)) continue;
-        if (gy === undefined) gy = this.getGroundHeight(x, z);
-        if (hazardsOnly && ww.wadeDepth) continue;
-        if (gy !== null && gy < ww.waterLevel - 0.06) return ww.waterLevel;
+    *_closedBasins(p, indices, columns, water) {
+      const {waterLevel: level, bounds: b} = water;
+      const inside = i => !b || (p.getX(i)>=b.minX && p.getX(i)<=b.maxX &&
+        p.getZ(i)>=b.minZ && p.getZ(i)<=b.maxZ);
+      // The submerged portion of a triangle is convex. Its wet corners
+      // therefore belong to one basin, even across a diagonal grid edge.
+      const incident = new Map();
+      for (let f=0; f<indices.length; f+=3) {
+        for (let k=f; k<f+3; k++) {
+          const i = indices[k];
+          if (p.getY(i)>=level || !inside(i)) continue;
+          if (!incident.has(i)) incident.set(i,[]);
+          incident.get(i).push(f);
+        }
+      }
+      const seen = new Set();
+      for (const seed of incident.keys()) {
+        if (seen.has(seed)) continue;
+        const basin = [seed], faces = new Set();
+        seen.add(seed);
+        let open = false, fed = false;
+        for (const i of basin) {
+          if (i<columns || i>=p.count-columns || i%columns===0 || i%columns===columns-1) open=true;
+          if (!fed && this._distanceToPolyline(water.points,p.getX(i),p.getZ(i))<=water.outerWidth) fed=true;
+          for (const f of incident.get(i)) {
+            if (faces.has(f)) continue;
+            faces.add(f);
+            for (let k=f; k<f+3; k++) {
+              const j=indices[k];
+              if (p.getY(j)>=level || seen.has(j)) continue;
+              if (!incident.has(j)) { open=true; continue; }
+              seen.add(j);
+              basin.push(j);
+            }
+          }
+        }
+        if (open || !fed) continue;
+        yield {basin, faces};
+      }
+    }
+
+    _clipWaterFace(p, indices, f, level) {
+      // Clip at the exact bed/water intersection on each terrain edge.
+      // Interpolate from the wet end on both faces to avoid cracks.
+      const polygon=[];
+      for (let k=0;k<3;k++) {
+        const a=indices[f+k], c=indices[f+(k+1)%3];
+        const wet=p.getY(a)<level;
+        if (wet) polygon.push([p.getX(a),p.getZ(a)]);
+        if (wet===(p.getY(c)<level)) continue;
+        const lo=wet?a:c, hi=wet?c:a;
+        const t=(level-p.getY(lo))/(p.getY(hi)-p.getY(lo));
+        polygon.push([THREE.MathUtils.lerp(p.getX(lo),p.getX(hi),t),
+          THREE.MathUtils.lerp(p.getZ(lo),p.getZ(hi),t)]);
+      }
+      return polygon;
+    }
+
+    // Fill the final triangulated terrain, after every trail, cut and vista.
+    // Bounds limit where water can originate and escape. They are never shores.
+    buildWaterSurface(terrain, columns, wetVertices) {
+      const p = terrain.attributes.position;
+      const indices = terrain.index.array;
+      const vertices = [], marsh = [];
+      const cells = new Map();
+      this.waterCells = cells;
+
+      for (const water of this.waterways) {
+        const level = water.waterLevel;
+        for (const {basin, faces} of this._closedBasins(p, indices, columns, water)) {
+          for (const i of basin) wetVertices[i]=1;
+          for (const f of faces) {
+            const polygon = this._clipWaterFace(p, indices, f, level);
+            // Both the shader and the gameplay lookup use this same footprint.
+            for (let j=1;j<polygon.length-1;j++) {
+              for (const [x,z] of [polygon[0],polygon[j],polygon[j+1]]) {
+                vertices.push(x,level,z);
+                marsh.push(water.marsh ? 1 : 0);
+              }
+            }
+            const xs=polygon.map(v=>v[0]), zs=polygon.map(v=>v[1]);
+            const patch={polygon,water};
+            for (let x=Math.floor(Math.min(...xs));x<=Math.max(...xs);x++) {
+              for (let z=Math.floor(Math.min(...zs));z<=Math.max(...zs);z++) {
+                const key=waterCellKey(x,z);
+                if (!cells.has(key)) cells.set(key,[]);
+                cells.get(key).push(patch);
+              }
+            }
+          }
+        }
+      }
+      const surface=new THREE.BufferGeometry();
+      surface.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+      surface.setAttribute('marsh',new THREE.Float32BufferAttribute(marsh,1));
+      return surface;
+    }
+
+    getWaterLevel(x, z, groundY, hazardsOnly = false) {
+      const patches=this.waterCells?.get(waterCellKey(x,z));
+      if (!patches) return null;
+      for (const {polygon,water} of patches) {
+        if (hazardsOnly && water.wadeDepth) continue;
+        if (groundY !== undefined && (groundY===null || groundY>=water.waterLevel-.06)) continue;
+        // Upward-facing terrain triangles wind clockwise in the XZ plane.
+        if (polygon.every(([ax,az],i)=>{
+          const [bx,bz]=polygon[(i+1)%polygon.length];
+          return (bx-ax)*(z-az)-(bz-az)*(x-ax)<=1e-8;
+        })) return water.waterLevel;
       }
       return null;
     }
@@ -770,6 +874,133 @@
   // ===========================================================================
   // 3. WORLD BUILDER — Mandatory Mount API + Relative Placement
   // ===========================================================================
+  // Assign each patch of a walkable plane to one mesh. Terrain takes
+  // precedence, then caps in mount order. Work in world XZ so this also
+  // handles rotated decks, chipped corners and partial overlaps.
+  const contact = .003;
+  const side = (a,b,p) => (b.x-a.x)*(p.z-a.z)-(b.z-a.z)*(p.x-a.x);
+
+  function clipPolygon(poly, distance) {
+    const result = [];
+    let a = poly[poly.length-1], da = distance(a);
+    for (const b of poly) {
+      const db = distance(b);
+      if ((da<0)!==(db<0)) {
+        const t = da/(da-db);
+        result.push({x:a.x+t*(b.x-a.x), z:a.z+t*(b.z-a.z)});
+      }
+      if (db>=0) result.push(b);
+      a=b;
+      da=db;
+    }
+    return result;
+  }
+
+  // The mask is convex and clockwise. Peel off the outside of each edge
+  // in turn. Only the part inside every edge belongs to the earlier mesh.
+  function subtractFace(poly, mask) {
+    const pieces = [];
+    let inside = poly;
+    for (let i=0;i<mask.length;i++) {
+      const a=mask[i], b=mask[(i+1)%mask.length];
+      if (inside.every(p=>side(a,b,p)<=1e-10)) continue;
+      if (inside.every(p=>side(a,b,p)>=-1e-10)) return [poly];
+      pieces.push(clipPolygon(inside,p=>side(a,b,p)));
+      inside=clipPolygon(inside,p=>-side(a,b,p));
+    }
+    return pieces;
+  }
+
+  class WalkableFaces {
+    constructor(terrain, columns) {
+      this.terrain = terrain;
+      this.columns = columns;
+      this.caps = [];
+    }
+
+    *masks(triangle, height) {
+      const xs=triangle.map(p=>p.x), zs=triangle.map(p=>p.z);
+      const left=Math.min(...xs), right=Math.max(...xs);
+      const near=Math.min(...zs), far=Math.max(...zs);
+      // PlaneGeometry stores two indexed triangles per cell in row order.
+      // Use the rendered heights, including the actual diagonal of each cell.
+      const p=this.terrain.attributes.position, index=this.terrain.index.array;
+      const w=this.columns-1, h=p.count/this.columns-1;
+      const dx=w/(p.getX(w)-p.getX(0)), dz=h/(p.getZ(p.count-1)-p.getZ(0));
+      const x0=Math.max(0,Math.floor((left-p.getX(0))*dx)-1);
+      const x1=Math.min(w,Math.ceil((right-p.getX(0))*dx)+1);
+      const z0=Math.max(0,Math.floor((near-p.getZ(0))*dz)-1);
+      const z1=Math.min(h,Math.ceil((far-p.getZ(0))*dz)+1);
+      for (let z=z0;z<z1;z++) for (let x=x0;x<x1;x++) {
+        const offset=(z*w+x)*6;
+        for (let f=offset;f<offset+6;f+=3) {
+          const ids=[index[f],index[f+1],index[f+2]];
+          if (ids.every(i=>p.getY(i)<height-contact)) continue;
+          const bed=ids.map(i=>({x:p.getX(i),y:p.getY(i),z:p.getZ(i)}));
+          const mask=clipPolygon(bed,v=>v.y-height+contact);
+          if (mask.length>=3) yield mask;
+        }
+      }
+      for (const cap of this.caps) {
+        if (Math.abs(cap.height-height)>contact) continue;
+        if (cap.points.some(p=>p.x>left) && cap.points.some(p=>p.x<right) &&
+            cap.points.some(p=>p.z>near) && cap.points.some(p=>p.z<far)) yield cap.points;
+      }
+    }
+
+    mount(group, height) {
+      group.updateMatrixWorld(true);
+      group.traverse(mesh=>{
+        if (!mesh.isMesh) return;
+        const geo=mesh.geometry, attrs=geo.attributes, pos=attrs.position;
+        const indices=geo.index?.array;
+        const count=indices ? indices.length : pos.count;
+        const output=[];
+        let changed=false;
+        const point=i=>mesh.localToWorld(new THREE.Vector3(pos.getX(i),pos.getY(i),pos.getZ(i)));
+        for (let f=0;f<count;f+=3) {
+          const ids=indices ? [indices[f],indices[f+1],indices[f+2]] : [f,f+1,f+2];
+          const tri=ids.map(point);
+          const [a,b,c]=tri, area=side(a,b,c);
+          if (area>=-1e-10 || tri.some(p=>Math.abs(p.y-height)>contact)) {
+            output.push(ids);
+            continue;
+          }
+          let pieces=[tri];
+          for (const mask of this.masks(tri,height)) {
+            pieces=pieces.flatMap(poly=>subtractFace(poly,mask));
+            if (!pieces.length) break;
+          }
+          this.caps.push({height,points:tri});
+          if (pieces.length===1 && pieces[0]===tri) {
+            output.push(ids);
+            continue;
+          }
+          changed=true;
+          for (const poly of pieces) for (let j=1;j+1<poly.length;j++) {
+            if (side(poly[0],poly[j],poly[j+1])>=-1e-10) continue;
+            output.push([poly[0],poly[j],poly[j+1]].map(p=>({
+              ids, weights:[side(b,c,p)/area,side(c,a,p)/area,side(a,b,p)/area],
+            })));
+          }
+        }
+        if (!changed) return;
+        // Interpolate every original attribute, including local position,
+        // normals, UVs and vertex paint. Never mutate shared source buffers.
+        const result=new THREE.BufferGeometry();
+        for (const [name,attr] of Object.entries(attrs)) {
+          const values=[], n=attr.itemSize;
+          for (const face of output) for (const v of face) for (let k=0;k<n;k++) {
+            values.push(typeof v==='number' ? attr.array[v*n+k] :
+              v.ids.reduce((sum,id,i)=>sum+v.weights[i]*attr.array[id*n+k],0));
+          }
+          result.setAttribute(name,new THREE.Float32BufferAttribute(values,n));
+        }
+        mesh.geometry=result;
+      });
+    }
+  }
+
   class WorldBuilder {
     constructor(scene, world, opts = {}) {
       this.scene = scene;
@@ -958,6 +1189,18 @@
       return { object: object3D, pos: object3D.position.clone(), elev, footprint };
     }
 
+    setTerrain(geometry, columns) {
+      this.walkableFaces = new WalkableFaces(geometry, columns);
+    }
+
+    _mountPlatform(group, x, topY, z, rotY, spec) {
+      group.position.set(x, topY, z);
+      group.rotation.y = rotY;
+      this.walkableFaces.mount(group, topY);
+      this.scene.add(group);
+      if (spec.freeze !== false) this.staticRoots.push(group);
+    }
+
     // -------------------------------------------------------------------------
     // MOUNT 2: EXTRUDED (stepping stones, terraces, stumps — always extruded to bedrock!)
     // -------------------------------------------------------------------------
@@ -979,10 +1222,7 @@
       });
 
       const group = buildFn(resolvedHeight);
-      group.position.set(x, topY, z);
-      group.rotation.y = rotY;
-      this.scene.add(group);
-      if (spec.freeze !== false) this.staticRoots.push(group);
+      this._mountPlatform(group, x, topY, z, rotY, spec);
 
       const plat =
         spec.type === 'cylinder'
@@ -1056,10 +1296,7 @@
       const width = spec.width || 3.0;
       const deckHeight = spec.deckHeight || 0.42;
       const group = buildFn({ width, height: deckHeight, depth, rotY, x, topY, z });
-      group.position.set(x, topY, z);
-      group.rotation.y = rotY;
-      this.scene.add(group);
-      if (spec.freeze !== false) this.staticRoots.push(group);
+      this._mountPlatform(group, x, topY, z, rotY, spec);
 
       const plat = {
         type: 'box',

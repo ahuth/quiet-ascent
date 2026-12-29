@@ -48,7 +48,7 @@
       this.renderer.toneMappingExposure = 1.08;
 
       this.scene = new THREE.Scene();
-      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 700);
+      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 1100);
 
       // Core non-world modules
       this.sound = new QA.SoundManager();
@@ -75,6 +75,7 @@
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
       this.safeGround = null;
+      this.canyonTakeoffY = null;
       this.recoveryPos = null;
       this.respawning = false;
       this.respawnTimer = 0;
@@ -856,8 +857,17 @@
           prefix: !transfer && !this.swing ? 'Press' : '', label}]);
         return;
       }
-      // Introduce each kind of fall once, on the approach to the crossing.
       const { x, y, z } = this.playerPos;
+      // Keep the hint steady over small drops on the downhill run-up.
+      if (z <= -717 && z >= -737.85 && Math.abs(x-66) <= 9 && y >= 63 &&
+          !this.isLongJumping && !this.respawning) {
+        const key = isGamepad ? (isPlayStation ? 'L2 + ✕' : 'LT + A') : 'Shift + Space';
+        this.ui.showControlHint([isTouch
+          ? { key: 'Quick ↓ ↑ on left', label: 'Long jump while moving' }
+          : { prefix: 'While moving, press', key, label: 'to long jump' }]);
+        return;
+      }
+      // Introduce each kind of fall once, on the approach to the crossing.
       const bankDistance = Math.abs(z + 530);
       if (!this.creekHintSeen && !this.respawning && Math.abs(x - 2) < 7 && z >= -13 && z <= -4) {
         this.creekHintSeen = true;
@@ -1260,7 +1270,6 @@
 
       this.playerPos.copy(camp.spawnPos);
       this.playerVel.set(0, 0, 0);
-      this.playerYaw = Math.PI;
       this.grounded = true;
       this.groundSurface = 'grass';
       this.coyoteTimer = 0;
@@ -1276,8 +1285,10 @@
       this.isLongJumping = false;
       this.clamberState = null;
 
-      this.camYaw = 0.0;
-      this.camPitch = 0.2;
+      this.camYaw = camp.lookTarget ? Math.atan2(camp.spawnPos.x-camp.lookTarget.x,
+        camp.spawnPos.z-camp.lookTarget.z) : 0;
+      this.playerYaw = this.camYaw + Math.PI;
+      this.camPitch = camp.lookTarget ? -.32 : .2;
       this.currentCamDist = this.camDist;
       this.currentFov = 58;
       this.camera.fov = this.currentFov;
@@ -1514,7 +1525,7 @@
       if (Math.abs(d) < c.r-.85 || Math.abs(d) > c.r+.1 ||
           this.playerVel.dot(c.axis)*side < 0 || p.y < c.y-(c.rings && this.transferred ? 2.25 : 1.8) || p.y > c.y+.15) return false;
       const target = p.clone().addScaledVector(c.axis,side*(c.r+.7)-d);
-      target.y = this.world.getGrottoGroundHeight(target.x,target.z);
+      target.y = c.rockBanks ? c.y : this.world.getGrottoGroundHeight(target.x,target.z);
       this.hookCrossing = null;
       this._clearSwing();
       this.clamberState = {startPos:p.clone(), endPos:target, timer:0, duration:.22};
@@ -1564,6 +1575,10 @@
         this._syncAdaVisuals(dt);
         return;
       }
+
+      // Capture support before jumping or walking off. A safe retry point
+      // can be several metres uphill from the last actual foot contact.
+      if (this.grounded) this.canyonTakeoffY = this.playerPos.y;
 
       // Camera-relative movement direction (reusing scratch vectors for zero GC!)
       this._camFwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
@@ -1915,7 +1930,21 @@
 
       const p = this.playerPos;
       if (p.z >= -440 && this.grounded && landedOnTerrain) this._rememberBank();
-      if (p.z < -440) {
+      if (p.z < -720) {
+        // Measure one continuous drop, including its landing frame. The
+        // deep gorge also catches slides down the cliff that skip free fall.
+        const inDepths = p.y < 34;
+        if (inDepths || (this.canyonTakeoffY != null && this.canyonTakeoffY - p.y >= 12)) {
+          const practiceGap = !inDepths && Math.abs(p.z+742) <= 9 && Math.abs(p.x-64) <= 7;
+          this._triggerRespawn(practiceGap ? this.safeGround : null);
+          return;
+        }
+        if (this.grounded && (landedOnTerrain
+            ? this.world.getTerrainGradient(p.x,p.z)?.slope < .85
+            : nearbyPlats?.some(plat => plat.topY === p.y && this._isOverPlatform(plat,p.x,p.z,-.35)))) {
+          this.safeGround = p.clone();
+        }
+      } else if (p.z < -440) {
         const river = Math.abs(p.z+530);
         const gap = this.level.crossings.find(c =>
           Math.abs(c.north ? p.x-c.x : p.z-c.z) < 9 &&

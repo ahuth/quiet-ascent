@@ -6,6 +6,7 @@
     ['trail-map-woodland', 'woodland_camp', 'Woodland Camp'],
     ['trail-map-slate', 'slate_camp', 'Slate Camp'],
     ['trail-map-rim', 'canyon_rim', 'Canyon Rim Camp'],
+    ['trail-map-sunward', 'sunward', 'Sunward Camp'],
   ];
   const legs = [
     {
@@ -26,6 +27,10 @@
       trail: ['cedar_rise','high_wood'],
       spurs: ['finch_spur'],
       labels: [[0,-530,'River bridge'],[30,-584,'Bird overlook',1,17]],
+    },
+    {
+      name: 'Canyons', trail: ['canyon_trail'], spurs: [],
+      labels: [[77,-806,'Willow Creek'],[76,-841,'The Narrows',1],[83,-926,'Sun Basin']],
     },
   ];
 
@@ -93,7 +98,6 @@
         const d=path(w.points.map(([x,z])=>({x,z})));
         svg+=line(d,'#83b9c7',Math.max(3,w.innerWidth*scale*1.6));
       }
-      if (!page || page===3) svg+=line(path([{x:-40,z:-530},{x:128,z:-530}]),'#70aabc',10*scale);
       // The printed survey predates the washout. Join the two original approaches.
       const bridge = !page || page===3
         ? path([graph.getEdge('cedar_rise').waypoints.slice(-1)[0],graph.getEdge('high_wood').waypoints[0]]) : '';

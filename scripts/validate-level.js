@@ -148,6 +148,8 @@
         for (const z of [-d / 2, d / 2]) corners.push(x, y, z);
       }
       this.attributes.position = new BufferAttribute(new Float32Array(corners), 3);
+      this.setIndex([2,3,6, 6,3,7, 0,4,1, 1,4,5,
+        0,1,2, 2,1,3, 4,6,5, 5,6,7, 0,2,4, 4,2,6, 1,5,3, 3,5,7]);
     }
   }
 
@@ -173,6 +175,15 @@
         }
       }
       this.attributes.position = new BufferAttribute(verts, 3);
+      // Match the diagonal and winding of THREE.PlaneGeometry.
+      const indices = new Uint32Array(gridX*gridY*6);
+      let f=0;
+      for (let y=0;y<gridY;y++) for (let x=0;x<gridX;x++) {
+        const a=y*gridX1+x, b=a+gridX1;
+        indices[f++]=a; indices[f++]=b; indices[f++]=a+1;
+        indices[f++]=b; indices[f++]=b+1; indices[f++]=a+1;
+      }
+      this.index = new BufferAttribute(indices,1);
     }
   }
 
@@ -216,7 +227,7 @@
   }
 
   class Mesh extends Object3D {
-    constructor(geo, mat) { super(); this.geometry = geo; this.material = mat; }
+    constructor(geo, mat) { super(); this.isMesh = true; this.geometry = geo; this.material = mat; }
   }
 
   class InstancedMesh extends Mesh {
@@ -311,6 +322,7 @@
     load('js/placement.js');
     load('js/builder.js');
     load('js/woodland2.js');
+    load('js/canyons.js');
     load('js/world.js');
     load('js/trail-map.js');
     load('js/level.js');
@@ -319,7 +331,7 @@
   } else {
     const fs = require('fs');
     const vm = require('vm');
-    for (const file of ['js/placement.js', 'js/builder.js', 'js/woodland2.js', 'js/world.js', 'js/trail-map.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
+    for (const file of ['js/placement.js', 'js/builder.js', 'js/woodland2.js', 'js/canyons.js', 'js/world.js', 'js/trail-map.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
       vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
     }
   }
@@ -329,7 +341,94 @@
   const world = new QA.MountainWorld(scene, null);
   const level = new QA.Phase1Level(scene, world, null);
   const errors = QA.Placement.validateLevel(world, level);
-  for (const page of [0,1,2,3]) {
+  // Measure the actual top triangles, independent of the collision footprint.
+  function capArea(platform, sample) {
+    let area=0;
+    platform.mesh.traverse(mesh=>{
+      if (!mesh.isMesh) return;
+      const geo=mesh.geometry, pos=geo.attributes.position;
+      const vertex=i=>{
+        const id=geo.index ? geo.index.getX(i) : i;
+        return mesh.localToWorld(new THREE.Vector3(pos.getX(id),pos.getY(id),pos.getZ(id)));
+      };
+      for (let i=0;i<(geo.index?.count ?? pos.count);i+=3) {
+        const tri=[vertex(i),vertex(i+1),vertex(i+2)];
+        if (tri.some(p=>Math.abs(p.y-platform.topY)>.0001)) continue;
+        const [a,b,c]=tri;
+        const size=((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z))/2;
+        if (size<=1e-9) continue;
+        area+=size;
+        if (sample) sample((a.x+b.x+c.x)/3,(a.z+b.z+c.z)/3);
+      }
+    });
+    return area;
+  }
+  {
+    // A deck crosses the edge of a flat bank. Half of its cap
+    // belongs to terrain. A second, rotated cap overlaps its outer half.
+    const terrain=new THREE.PlaneGeometry(8,8,8,8).rotateX(-Math.PI/2);
+    const pos=terrain.attributes.position;
+    for (let i=0;i<pos.count;i++) pos.setY(i,Math.min(0,-pos.getX(i)));
+    const builder=new QA.WorldBuilder(new THREE.Scene(),world);
+    builder.setTerrain(terrain,9);
+    const deck=(x,rotY)=>builder.mountSpan(()=>{
+      const g=new THREE.Group();
+      const slab=new THREE.Mesh(new THREE.BoxGeometry(4,.5,4),level.matWood);
+      slab.position.y=-.25;
+      g.add(slab);
+      return g;
+    },{x,z:0,topY:0,width:4,depth:4,rotY});
+    const first=deck(0,0), second=deck(2,Math.PI/2);
+    if (Math.abs(capArea(first)-8)>.03 || Math.abs(capArea(second)-8)>.03)
+      errors.push('Shared deck surfaces have overlapping or missing area');
+  }
+  // Interpolate the rendered grid, including triangles straddling the trench.
+  function renderedBed(x,z) {
+    const p=world.meadow.geometry.attributes.position;
+    const cols=world.builder.walkableFaces.columns;
+    const u=(x-p.getX(0))*(cols-1)/(p.getX(cols-1)-p.getX(0));
+    const v=(z-p.getZ(0))*(p.count/cols-1)/(p.getZ(p.count-1)-p.getZ(0));
+    const i=Math.floor(u)+cols*Math.floor(v);
+    const a=u%1, b=v%1;
+    return a+b<=1 ? p.getY(i)*(1-a-b)+p.getY(i+1)*a+p.getY(i+cols)*b :
+      p.getY(i+cols+1)*(a+b-1)+p.getY(i+1)*(1-b)+p.getY(i+cols)*(1-a);
+  }
+  for (const z of [-735.25,-748.75]) {
+    const lip=level.platforms.find(p=>p.position.z===z && p.position.x===64);
+    let overlap=false;
+    const area=capArea(lip,(x,z)=>{
+      if (renderedBed(x,z)>=lip.topY-.001) overlap=true;
+    });
+    if (overlap || !(area>10 && area<54)) errors.push('Invalid canyon cap at '+z);
+  }
+  // Cut a diagonal outlet through a tiny bowl. Widening the authoring
+  // bounds cannot seal the outlet at the outer edge of the world.
+  {
+    const graph = new QA.LevelGraph();
+    const water = graph.addWaterway({id:'bowl', points:[[-1,0],[1,0]], waterLevel:1,
+      bounds:{minX:-1,maxX:1,minZ:-1,maxZ:1}});
+    const terrain = new THREE.PlaneGeometry(4,4,4,4).rotateX(-Math.PI/2);
+    const p = terrain.attributes.position;
+    for (let i=0;i<p.count;i++) p.setY(i,i===12 ? 0 : 2);
+    const fill = () => graph.buildWaterSurface(terrain,5,new Uint8Array(p.count)).attributes.position;
+    const bowl = fill();
+    if (!bowl.count || graph.getWaterLevel(0,0)!==1 || graph.getWaterLevel(.6,0)!==null) {
+      errors.push('Shoreline does not follow the interpolated terrain');
+    }
+    for (let i=0;i<bowl.count;i++) {
+      if (Math.max(Math.abs(bowl.getX(i)),Math.abs(bowl.getZ(i)))>.501) errors.push('Unclipped water');
+    }
+    p.setY(8,0);
+    p.setY(4,0);
+    for (const bounds of [water.bounds, undefined]) {
+      water.bounds=bounds;
+      if (fill().count || graph.getWaterLevel(0,0)!==null) errors.push('Open basin retained water');
+    }
+  }
+  for (const [x,z,y] of [[0,-530,15.2],[88,-530,15.2],[14.1,-281.9,8.98],[67,-806,null]]) {
+    if (world.getWaterLevel(x,z)!==y) errors.push(`Unexpected water at ${x}, ${z}`);
+  }
+  for (const page of [0,1,2,3,4]) {
     const {svg,markers}=level.trailMap.draw(page);
     if ((page===0 || page===3) && (/Bridge out|Crew shelter|River crossing|Traverse hook/.test(svg) || !svg.includes('Bridge'))) {
       errors.push('Trail map should show the original bridge route');
@@ -417,9 +516,22 @@
   }
   // The reveal begins on arrival, before interacting with the bench.
   const camp = world.graph.getNode('woodland_camp');
-  const peak = world.mountainSummitWorldPos;
+  const reveal = world.woodlandMountain.summit;
+  for (const [z, woodland] of [[-152,true],[-370,false],[-970,false],[-340,true]]) {
+    world._selectMountainView(z);
+    if (world.woodlandMountain.group.visible !== woodland || world.canyonMountain.group.visible === woodland) {
+      errors.push('Incorrect mountain backdrop at z=' + z);
+    }
+  }
+  // The view straight across the rail must include a large summit on arrival.
+  const east = reveal.x - camp.x;
+  const bearing = Math.atan2(camp.z - reveal.z, east);
+  const elevation = Math.atan2(reveal.y - camp.y, Math.hypot(east, camp.z - reveal.z));
+  if (Math.abs(bearing) > Math.PI/10 || elevation < Math.PI/5) {
+    errors.push('Woodland summit is too far off-axis or too small on arrival');
+  }
   for (let x = camp.x; x < bounds.maxX; x += .5) {
-    const z = camp.z + (peak.z - camp.z) * (x - camp.x) / (peak.x - camp.x);
+    const z = camp.z + (reveal.z - camp.z) * (x - camp.x) / east;
     if (world.getGrottoGroundHeight(x, z) > camp.y + 1.2) {
       errors.push('Terrain blocks the mountain horizon on arrival at Woodland Camp');
       break;
@@ -454,7 +566,7 @@
   // Drop onto open water, including the deepest marsh channels.
   for (const [name, x, z, shouldReset] of [
     ['lower creek', 4, -18, true], ['upper river', -2, -124.5, true],
-    ['fen channel', 34, -242, false], ['fen shallows', 30, -234, false],
+    ['Willow Creek', 74, -805, false], ['fen channel', 34, -242, false], ['fen shallows', 30, -234, false],
     ['reed channel', 20, -346, false], ['reed shallows', 17, -346, false],
   ]) {
     const waterY = world.getWaterLevel(x, z);
@@ -514,6 +626,152 @@
   }
 
   const groundPoint = (x, z) => new Vector3(x, world.getGrottoGroundHeight(x, z), z);
+  // Drive both lines with the real controller. Each waypoint optionally
+  // specifies a takeoff distance north of the origin, or a hook release.
+  function canyonHike(start,points,fps=60) {
+    const t = Object.assign(Object.create(game), {ui:silent,hasHook:true,
+      playerPos:start,playerVel:new Vector3(),grounded:true,playerYaw:0,
+      crouchGraceTimer:0,jumpBufferTimer:0,input:{},safeGround:start.clone()});
+    for(const [x,s,takeoff,move] of points){
+      let reached=false,launched=false;
+      for(let tick=0;tick<fps*7;tick++){
+        const p=t.playerPos,dx=x-p.x,dz=-s-p.z,d=Math.hypot(dx,dz);
+        if(d<.65 && t.grounded){reached=true;break;}
+        const jump=!launched && t.grounded && -p.z>=takeoff && move!=='hook';
+        if(jump)launched=true;
+        const speed=Math.max(d,1.5);
+        t.input={moveX:dx/speed,moveZ:dz/speed,jumpPressed:jump,jumpHeld:true,
+          crouchHeld:jump && move==='long',hookHeld:move==='hook' && -p.z<takeoff};
+        t._updatePlayer(1/fps);
+        if(t.respawning)break;
+      }
+      if (!reached) {
+        errors.push(`Canyons at ${fps} FPS failed toward (${x}, -${s}) from ${JSON.stringify(t.playerPos)}`);
+        return;
+      }
+    }
+  }
+  const canyonApproach=[[70,719],[64,731],[64,752,737.2,'long']];
+  const finish=[[82,987],[95,987],[101,978],[101,970]];
+  const floorRoute=[[65,756],[68,761],[74,773],[73,778],[74,782],[81,791],[77,798],
+    [76,801,797.5],[79,805,801],[76,809,805],[77,813,809],[71,822],[76,829],[74,833,829],[78,838,834],[74,843,839],
+    [77,848,844],[76,853],[82,862],[82,886,881,'hook'],[79,890,886],
+    [77,897],[69,905],[72,916],[84,928],[82,938],[72,947],[69,956],[76,966],[74,978]];
+  const rimRoute=[[64,760],[61,761],[55,762,761],[54,764],[50,770,764],[46,773],[41,782,773],[39,788],
+    [39,805,789.7,'long'],[40,810],[40,827,811.7,'long'],[41,842],[40,843.5],
+    [27,843.5],[27,854],[26,861],[26,880,863.7,'long'],[26,905,897,'hook'],
+    [28,908],[28,926,909.7,'long'],[36,932],[37,939],[54,942],
+    [59,947],[61,956,947],[63,958],[64,969,958],[68,979,971],[74,981]];
+  for(const fps of [30,60,120]){
+    for (const path of [floorRoute,rimRoute]) canyonHike(level.campsites[3].spawnPos.clone(),[...canyonApproach,...path,...finish],fps);
+    canyonHike(new Vector3(41,70,-826),[[55,826],[60,826],[64,826],[68,826],[73,826]],fps);
+    canyonHike(new Vector3(54,70,-942),[[61,942],[67,942],[72,942],[77,942]],fps);
+  }
+
+  // From the landing, the downhill trail should read first. Walking
+  // around the sandstone nose reveals the unmarked shelf to the west.
+  for (const [x,s,y,tx,ts,ty,visible] of [
+    [64,750,66.8,54.5,762,65.9,false],
+    [64,750,66.8,68,761,62.8,true],
+    [64,750,66.8,72,768,60.6,true],
+    [62,761,65.4,54.5,762,65.9,true],
+  ]) {
+    let clear=true;
+    for (let i=1;i<100;i++) {
+      const t=i/100;
+      if (renderedBed(x+(tx-x)*t,-s-(ts-s)*t)>y+(ty-y)*t) { clear=false; break; }
+    }
+    if (clear!==visible) errors.push(`Canyon fork sightline from ${x},${s} to ${tx},${ts}`);
+  }
+
+  // Check eye-to-eye sightlines across the divide, including the rock
+  // platforms. The ford and descent fans should be brief openings.
+  for (const [s,upper,lower,visible] of [
+    [781,46,75,false],[802,42,77,true],[811,42,76,false],[826,57.5,75,true],
+    [838,42,76,false],[850,28,76,false],[901,30,73,false],[926,37,81,false],
+    [942,64,80,true],
+  ]) {
+    const floor = game._findSurfaceBelow(lower,55,-s);
+    let clear = true;
+    for (let x=upper;x<=lower;x+=.25) {
+      const eye = 71.4+(floor-70)*(x-upper)/(lower-upper);
+      if (game._findSurfaceBelow(x,120,-s)>eye) { clear=false; break; }
+    }
+    if (clear!==visible) errors.push(`Unexpected canyon sightline at ${s}`);
+  }
+
+  // The sloping west edge above Willow Creek leaves the last retry point
+  // uphill. Walking down it and briefly losing contact must not reset Ada.
+  for (const fps of [30,60,120]) {
+    const start = groundPoint(74.75,-784.5);
+    const edge = Object.assign(Object.create(game), {
+      playerPos:start.clone(), playerVel:new Vector3(0,0,-7.6), grounded:true,
+      safeGround:start, playerYaw:0, crouchGraceTimer:0, jumpBufferTimer:0,
+      input:{moveX:0,moveZ:-1}, currentCamp:level.campsites[3],
+    });
+    const standing = Object.assign(Object.create(edge), {
+      playerPos:groundPoint(75,-794), playerVel:new Vector3(),
+      safeGround:groundPoint(73,-778), input:{moveX:0,moveZ:0},
+    });
+    standing._updatePlayer(1/fps);
+    if (standing.respawning || !standing.grounded) errors.push('False reset on creek approach');
+    let lastFootY = start.y;
+    for (let i=0;i<fps*3 && !edge.respawning;i++) {
+      if (edge.grounded) lastFootY = edge.playerPos.y;
+      edge._updatePlayer(1/fps);
+    }
+    if (!edge.respawning || edge.recoveryPos ||
+        (edge.playerPos.y>=34 && lastFootY-edge.playerPos.y<12)) {
+      errors.push(`Incorrect Willow Creek edge recovery at ${fps} FPS, y=${edge.playerPos.y}`);
+    }
+  }
+
+  // Only the introductory long jump retries on the launch shelf.
+  for (const [x,s,y] of [[64,737.5,64],[39,790,70],[40,812,70],[26,864,70],[28,910,70]]) {
+    const start = new Vector3(x,y,-s+1);
+    const trial = Object.assign(Object.create(game), {
+      playerPos:start.clone(), playerVel:new Vector3(0,0,-7.6), grounded:true,
+      safeGround:start, playerYaw:0, crouchGraceTimer:0, jumpBufferTimer:0,
+      currentCamp:level.campsites[3], ada:{group:{position:new Vector3()},triggerSquash(){}},
+      input:{moveX:0,moveZ:-1,jumpHeld:true},
+    });
+    for (let i=0;i<120 && !trial.respawning;i++) {
+      trial.input.jumpPressed = i===8;
+      trial._updatePlayer(1/60);
+    }
+    if (!trial.respawning) {
+      errors.push(`Normal jump bypass at ${s}`);
+      continue;
+    }
+    trial._completeRespawn();
+    if (s===737.5 ? trial.playerPos.distanceTo(start)>1 || trial.playerPos.z<=-s
+        : trial.playerPos.distanceTo(trial.currentCamp.spawnPos)>.01) {
+      errors.push(`Incorrect fall recovery at ${s}`);
+    }
+  }
+
+  // The canyon skirts the mountain before Hidden Valley turns inward.
+  const peak = world.canyonMountain.summit;
+  const summitDistance = ({pos}) => Math.hypot(peak.x-pos.x, peak.z-pos.z);
+  const sunward = level.campsites[4];
+  if (Math.abs(summitDistance(sunward) - summitDistance(level.campsites[3])) > 30 ||
+      summitDistance(sunward) > 270 || sunward.lookTarget?.distanceTo(peak) !== 0) {
+    errors.push('Sunward should face the nearby summit at roughly the same distance as Canyon Rim');
+  }
+  const basinBench = level.interactables.find(item => item.id === 'sun-basin-bench');
+  if (basinBench?.lookTarget?.distanceTo(peak) !== 0) errors.push('Sun Basin bench should face the summit');
+  for (const [x,s,h] of [[101,970,66],[100,974,66],[88,926,52],[94,987,66],[62,939,70]]) {
+    for (let i=1;i<800;i++) {
+      const t=i/800, px=x+(peak.x-x)*t, pz=-s+(peak.z+s)*t;
+      const y=world.getGrottoGroundHeight(px,pz);
+      if (y===null) break;
+      if (y > h+1.5+(peak.y-h-1.5)*t) {
+        errors.push(`Summit blocked from (${x}, -${s}) at (${px}, ${pz})`);
+        break;
+      }
+    }
+  }
+
   const canyonFall = Object.assign(Object.create(game), {
     currentCamp: level.campsites[2], safeGround: groundPoint(29, -584),
     playerPos: new Vector3(90, 37, -695), playerVel: new Vector3(0, -5, 0),
@@ -582,6 +840,33 @@
     for (let i = 0; i < 185; i++) run._updateContextualHints(1 / 60);
     if (hint) errors.push(`Repeated hint: ${label}`);
   }
+  for (const [mode, pad, key] of [
+    ['keyboard', null, 'Shift + Space'], ['gamepad', 'xbox', 'LT + A'],
+    ['gamepad', 'playstation', 'L2 + ✕'], ['touch', null, 'Quick ↓ ↑ on left'],
+  ]) {
+    run.input.lastInputMode = mode;
+    run.input.gamepadType = pad;
+    for (const [x,z,jumping,visible] of [
+      [70,-708,false,false], [70,-718,false,true], [64,-737,false,true],
+      [64,-737,true,false], [64,-737,false,true], [64,-749,false,false],
+    ]) {
+      run.playerPos = new Vector3(x,64,z);
+      run.isLongJumping = jumping;
+      run._updateContextualHints(1 / 60);
+      if (visible ? hint?.key !== key || !/long jump/i.test(hint.label) : hint) {
+        errors.push(`Incorrect long jump prompt for ${mode} at ${z}`);
+      }
+    }
+  }
+  const arrival = Object.assign(Object.create(collector), {
+    currentCamp:level.campsites[3], highestCampId:3, input:{},
+    playerPos:level.campsites[4].spawnPos.clone(),
+  });
+  arrival._checkCampsitesAndInteractables();
+  const resume = arrival._loadSave();
+  if (!resume?.hasHook || resume.maxCampId !== 4 || arrival._resolveSavedCamp(resume)?.camp !== level.campsites[4]) {
+    errors.push('Sunward Camp save or resume failed');
+  }
   window.localStorage = originalStorage;
   // A fresh hut should offer the pickup even when inventory was restored.
   const freshHook = { ...level.interactables.find(i => i.type === 'hook'), collected: false,
@@ -592,6 +877,30 @@
   returning._checkCampsitesAndInteractables();
   if (!returning.hasHook || returning.level.hookModel[0].visible || freshHook.promptText !== 'Read maintenance notice') {
     errors.push('Returning player could not collect the hut hook');
+  }
+  const approachSeat = groundPoint(86.6,-926);
+  if (!canWalk(groundPoint(84,-928),approachSeat)) errors.push('Sun Basin bench unreachable from trail');
+  const lookout = Object.assign(Object.create(collector), {
+    playerPos:approachSeat.clone(), playerVel:new Vector3(), grounded:true,
+    playerYaw:0, input:{interactPressed:true,moveX:0,moveZ:0},
+  });
+  lookout._checkCampsitesAndInteractables();
+  if (!basinBench || lookout.benchState?.bench!==basinBench) errors.push('Cannot select Sun Basin bench');
+  else {
+    lookout.input.interactPressed=false;
+    lookout._updateBench(.8);
+    if (lookout.benchState.phase!=='seated' || lookout.playerPos.distanceTo(basinBench.seatPos)>.01 ||
+        lookout._findSurfaceBelow(basinBench.seatPos.x,52,basinBench.seatPos.z)!==52) errors.push('Invalid Sun Basin seat');
+    for (const angle of [-.45,0,.45]) {
+      for (let d=5;basinBench.seatPos.x+d<=bounds.maxX;d+=.5) {
+        const y=world.getGrottoGroundHeight(basinBench.seatPos.x+d,basinBench.seatPos.z+d*Math.tan(angle));
+        if (y===null || y>53-.14*d) { errors.push('Blocked Sun Basin outlook at '+d); break; }
+      }
+    }
+    lookout.input.interactPressed=true;
+    lookout._updateBench(.1);
+    lookout._updateBench(.6);
+    if (lookout.benchState || lookout.playerPos.distanceTo(approachSeat)>.01) errors.push('Cannot leave Sun Basin seat');
   }
   const bench = level.interactables.find(item => item.id === 'finch-bench');
   const rest = Object.assign(Object.create(collector), {
@@ -629,7 +938,7 @@
     const anchors = new Set();
     const offset = c.rings ? c.rings[0].distanceTo(c.anchor) : 0;
     trial.ada = {group:{position:new Vector3()},triggerSquash(){}};
-    trial.currentCamp = level.campsites[2];
+    trial.currentCamp = level.campsites[c.z < -720 ? 3 : 2];
     trial.safeGround = start.clone();
     for (let i=0; i<fps*4; i++) {
       if (longJump && i===Math.floor(fps*.23)) {
@@ -644,7 +953,7 @@
       } else if (d > offset+(c.r-offset)*release) trial.input.hookHeld=false;
       if (trial.respawning) {
         trial._completeRespawn();
-        if (c.brokenBridge) return trial.playerPos.distanceTo(trial.currentCamp.spawnPos) < 0.01 ? 'reset' : 'bad reset';
+        if (c.brokenBridge || c.z < -720) return trial.playerPos.distanceTo(trial.currentCamp.spawnPos) < 0.01 ? 'reset' : 'bad reset';
         const bank = trial.playerPos.clone().sub(c.anchor).dot(dir);
         if (bank > -c.r || bank < -c.r-6 || trial.swing || !trial.hasHook) return 'bad reset';
         return 'reset';
@@ -895,7 +1204,7 @@
   const log = typeof print === 'function' ? print : console.log;
   log(
     `Validated ${level.platforms.length} platforms, ${level.placedProps.length} grounded props, ` +
-      `${world.placedFoliage.length} habitat foliage items, ${level.campsites.length} campsites, ${jumps} Woodland 1 jumps, ${level.crossings.length * 18} Woodland 2 swing trials and both hiking directions.`
+      `${world.placedFoliage.length} habitat foliage items, ${level.campsites.length} campsites, ${jumps} Woodland 1 jumps, ${level.crossings.length * 18} swing trials, both Woodland 2 directions and both Canyons routes and descents at 30/60/120 FPS.`
   );
 
   if (errors.length > 0) {

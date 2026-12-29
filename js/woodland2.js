@@ -34,6 +34,10 @@
       benchId:'finch-bench', lipX:33, lipY:50, z:-584, halfWidth:8,
       north:2.35, south:.105, floor:9, feather:3.5,
     });
+    // The ravine profile below already defines the bed.
+    graph.addWaterway({id:'woodland_rapids',points:[[-40,-530],[128,-530]],
+      waterLevel:15.2,innerWidth:8,outerWidth:15,
+      bounds:{minX:-200,maxX:200,minZ:-546,maxZ:-514}});
     graph.finishHeight = (x,z,h) => {
       if (z > -441) return h;
       const bank = Math.abs(z+530);
@@ -104,13 +108,12 @@
         if (i>4) plank.rotation.z = (i-4)*.12*side;
       }
     }
-    const bounds = world.graph.computeTerrainBounds();
-    const river = box((bounds.minX+bounds.maxX)/2,15,-530,bounds.maxX-bounds.minX,.4,30,paint(0x398e98));
-    river.castShadow = false;
     level.rapids = [];
     for (let i=0;i<55;i++) {
       const z = -530+Math.sin(i*4.1)*4;
-      const foam = box(i*2.5-30,15.23,z,1.2+Math.sin(i),.06,.19,paper);
+      const water = world.getWaterLevel(i*2.5-30,z);
+      if (water === null) continue;
+      const foam = box(i*2.5-30,water+.03,z,1.2+Math.sin(i),.06,.19,paper);
       level.rapids.push(foam);
     }
 
@@ -151,8 +154,8 @@
       promptText:'Read folded note',note:{title:'A quiet hour',
         body:'I sat here long enough for the birds to forget about me.\n\nTurns out there are quite a lot of them.',signature:'— Arlo'}});
 
-    level.crossings = crossings;
-    for (const {x,y,z,north,r,rings,anchor} of crossings) {
+    level.crossings = crossings.concat(QA.Canyons.crossings);
+    for (const {x,y,z,north,r,rings,anchor} of level.crossings) {
       for (const s of [-1,1]) {
         // The high spans bear on trestles on the banks, clear of floodwater.
         for (const bank of [-1,1]) {

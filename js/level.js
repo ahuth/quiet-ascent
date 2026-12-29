@@ -74,6 +74,7 @@
       this._buildBeat6MountainReveal();
       this._buildWoodlandOne();
       window.QuietAscent.WoodlandTwo.build(this);
+      window.QuietAscent.Canyons.build(this);
       this._flushLevelInstances();
       this.builder.freezeStaticRoots();
 
@@ -1034,6 +1035,7 @@
         name,
         pos: pos.clone(),
         spawnPos: spawnPos.clone(),
+        lookTarget: cfg.lookTarget,
         triggerRadius: triggerRadius || 6.5,
         visited: id === 0,
       });
@@ -1749,7 +1751,7 @@
         position: new THREE.Vector3(55.0, y + 0.1, -152.0),
         seatPos: new THREE.Vector3(55.12, y + 0.1, -152.0),
         seatYaw: Math.PI / 2,
-        lookTarget: new THREE.Vector3(248, 86, -200),
+        lookTarget: this.world.woodlandMountain.summit.clone().setY(86),
         camDist: 7.4,
         camFov: 72,
         camPitch: -0.44,
@@ -2245,6 +2247,7 @@
       for (const foam of this.rapids) {
         foam.position.x -= dt * 5;
         if (foam.position.x < -30) foam.position.x += 137.5;
+        foam.visible = this.world.getWaterLevel(foam.position.x,foam.position.z) !== null;
       }
       for (const cf of this.campFlames) {
         const flicker = Math.sin(time * 9.5 + cf.phase) * 0.14 + Math.sin(time * 16 + cf.phase * 2) * 0.08;
@@ -2584,7 +2587,10 @@
       const upperLip = new V(19.6, upperPts[upperPts.length - 1].y - 0.1, -288.7);
       const midPool = new V(17.2, 14.9, -285.8);
       const mainLip = new V(16.7, 14.85, -285.3);
-      const plungePos = new V(14.1, 9.12, -281.9);
+      const pool = this.world.plungePool;
+      const [px,pz] = pool.points[1];
+      const poolY = this.world.getWaterLevel(px,pz);
+      const plungePos = new V(px, poolY ?? this.world.getGrottoGroundHeight(px,pz), pz);
 
       // Dark wet rock backdrop behind upper & lower falls so the water pours down carved slate
       addRock(18.9, 17.2, -287.8, 2.3, 3.2, 1.8, wetSlateMat, 0.69);
@@ -2671,12 +2677,8 @@
         this.scene.add(rock);
       }
 
-      // 3. Stone-rimmed turquoise plunge pool at the base of the falls
-      const poolCenter = new V(13.6, 9.12, -281.3);
-      const poolMesh = new THREE.Mesh(new THREE.CircleGeometry(2.7, 22), creekMat);
-      poolMesh.rotation.x = -Math.PI / 2;
-      poolMesh.position.copy(poolCenter);
-      this.scene.add(poolMesh);
+      // The terrain builder supplies the pool and its shoreline.
+      if (poolY === null) return;
 
       // Animated white foam splash rings pulsing outward where the waterfall hits the plunge pool
       const rippleGeo = new THREE.RingGeometry(0.45, 0.72, 20);

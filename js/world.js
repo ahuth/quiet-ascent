@@ -268,7 +268,7 @@
       });
       this.reedPool = this.graph.addWaterway({
         id: 'reed_pool', points: [[17, -340], [17, -351], [35, -351], [40, -356], [40, -365], [25, -365], [14, -375]],
-        waterLevel: 8.45, wadeDepth: 0.45, innerWidth: 7, outerWidth: 10,
+        waterLevel: 8.45, marsh: true, wadeDepth: 0.45, innerWidth: 7, outerWidth: 10,
         bedHeight: (x, z) => 8.36 + 0.37 * Math.sin(x * 0.6 + z * 0.24)
           + 0.23 * Math.cos(z * 0.78) - 0.6 * Math.exp(-(((z + 346) / 3) ** 2)),
         bounds: { minX: 3, maxX: 51, minZ: -386, maxZ: -329 },
@@ -324,11 +324,12 @@
       };
       this.graph.addNode({ id: 'slate_camp', kind: 'campsite', x: 19, z: -433, y: 27, radius: 10 });
       window.QuietAscent.WoodlandTwo.terrain(this.graph);
+      window.QuietAscent.Canyons.terrain(this.graph);
       // One broad basin shared by both routes. Small changes in peat height
       // expose islands of sedge between pools, even directly under the boards.
       this.fen = this.graph.addWaterway({
         id: 'alder_fen', points: [[20, -215], [30, -234], [36, -243], [30, -250]],
-        waterLevel: 8.45, wadeDepth: 0.45, innerWidth: 16, outerWidth: 20,
+        waterLevel: 8.45, marsh: true, wadeDepth: 0.45, innerWidth: 16, outerWidth: 20,
         bedHeight: (x, z) => {
           const peat = 8.53 + 0.32 * Math.sin(x * 0.51 + z * 0.23)
             + 0.25 * Math.cos(z * 0.69 - x * 0.11) + 0.14 * Math.sin(x * 1.1 - z * 0.65);
@@ -337,6 +338,14 @@
           return Math.min(8.88, peat - channel) + fenRidge(x, z);
         },
         bounds: { minX: -1, maxX: 53, minZ: -270, maxZ: -194 },
+      });
+
+      // A shallow bowl with a raised stone lip below the cascade.
+      this.plungePool = this.graph.addWaterway({
+        id: 'plunge_pool', points: [[13.6,-281.3],[14.1,-281.9]],
+        waterLevel: 8.98, wadeDepth: .45, innerWidth: 3.4, outerWidth: 4.5,
+        bedHeight: (x,z) => 8.55 + .8 * THREE.MathUtils.smoothstep(Math.hypot(x-13.6,z+281.3),1.8,3.2),
+        bounds: {minX:8,maxX:20,minZ:-288,maxZ:-276},
       });
 
       // Waterways carved directly into the graph terrain
@@ -371,7 +380,7 @@
       this._buildFloatingMotes();
 
       // The Mountain Reveal Vista (hidden behind the continuous East Screening Ridge until Woodland Camp!)
-      this._vistaBounds = new THREE.Box3(new THREE.Vector3(60, -45, -390), new THREE.Vector3(430, 270, 40));
+      this._vistaBounds = new THREE.Box3(new THREE.Vector3(60, -45, -1040), new THREE.Vector3(510, 270, 40));
       this._viewProjection = new THREE.Matrix4();
       this._viewFrustum = new THREE.Frustum();
       this.revealVistaGroup = new THREE.Group();
@@ -379,7 +388,14 @@
       this.scene.add(this.revealVistaGroup);
 
       this._buildAlpineClouds();
-      this._buildRevealMountain();
+      // Two views of the same landmark. Share the rotations so the second
+      // view doesn't advance the procedural scenery sequence.
+      const rotations = Array.from({length: 5}, () => this.rand() * Math.PI);
+      this.woodlandMountain = this._buildRevealMountain(248, -200, 98, rotations,
+        { x: -102, y: -16, z: 18, r: 34, h: 46, snow: false });
+      this.canyonMountain = this._buildRevealMountain(305, -822, 160, rotations,
+        { x: -58, y: -16, z: -92, r: 68, h: 147, snow: false });
+      this._selectMountainView(0);
       this._buildDistantRanges();
     }
 
@@ -618,8 +634,8 @@
         vertWidth[i] = s.width;
         vertKind[i] = s.kind;
         vertSdf[i] = sdf;
-        vertInWater[i] = this.getWaterLevel(x, z, safeY) !== null ? 1 : 0;
       }
+      const waterSurface = this.graph.buildWaterSurface(geo, wSegs+1, vertInWater);
 
       // Pass B: color by trail surface, waterbed, and steep continuous cliff rock faces!
       const colsPerRow = wSegs + 1;
@@ -677,6 +693,9 @@
         if (z < -650) {
           col.lerp(cRockyPath, .58 * THREE.MathUtils.smoothstep(-z,650,703));
         }
+        if (z < -710) {
+          window.QuietAscent.Canyons.tint(col, x, safeY, z, slope, sDist / sWidth);
+        }
         const c3 = i * 3;
         colors[c3] = col.r;
         colors[c3 + 1] = col.g;
@@ -697,6 +716,7 @@
       floor.updateMatrix();
       this.scene.add(floor);
       this.meadow = floor;
+      this.builder.setTerrain(geo, wSegs+1);
 
       // Auto-Extruded Watertight Perimeter Cliff Skirts along all 4 terrain rims.
       // Shares exact rim coordinates with the terrain mesh and orients every triangle outward by construction.
@@ -719,7 +739,10 @@
           #include <common>
           varying vec3 vWorldPos;
           varying float vFogDepth;
+          varying float vMarsh;
+          attribute float marsh;
           void main() {
+            vMarsh = marsh;
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vWorldPos = wp.xyz;
             vec4 mv = viewMatrix * wp;
@@ -737,10 +760,11 @@
           uniform float uFogDensity;
           varying vec3 vWorldPos;
           varying float vFogDepth;
+          varying float vMarsh;
 
           void main() {
             vec2 p = vWorldPos.xz * 0.5;
-            bool fen = vWorldPos.z < -190.0;
+            bool fen = vMarsh > 0.5;
             float t = uTime * (fen ? 0.24 : 0.92);
 
             float w1 = sin(p.x * 2.0 - t * 1.3 + sin(p.y * 1.5 - t * 0.8) * 1.1);
@@ -768,29 +792,7 @@
         `,
       });
 
-      // Stage 5 lower perpendicular creek water plane
-      const creekWater = new THREE.Mesh(new THREE.PlaneGeometry(50, 18), this.waterShaderMat);
-      creekWater.rotation.x = -Math.PI / 2;
-      creekWater.position.set(-1, this.waterLevel, -18.5);
-      creekWater.matrixAutoUpdate = false;
-      creekWater.updateMatrix();
-      this.scene.add(creekWater);
-
-      // Stage 7 Upper Mountain River water plane (lengthwise river gorge at y = 10.6!)
-      const upperWater = new THREE.Mesh(new THREE.PlaneGeometry(38, 38), this.waterShaderMat);
-      upperWater.rotation.x = -Math.PI / 2;
-      upperWater.position.set(-2, this.upperWaterLevel, -124.5);
-      upperWater.matrixAutoUpdate = false;
-      upperWater.updateMatrix();
-      this.scene.add(upperWater);
-
-      for (const marsh of [this.fen, this.reedPool]) {
-        const { minX, maxX, minZ, maxZ } = marsh.bounds;
-        const pool = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX, maxZ - minZ), this.waterShaderMat);
-        pool.rotation.x = -Math.PI / 2;
-        pool.position.set((minX + maxX) / 2, marsh.waterLevel, (minZ + maxZ) / 2);
-        this.scene.add(pool);
-      }
+      this.scene.add(new THREE.Mesh(waterSurface, this.waterShaderMat));
 
       // Smooth river pebbles on both creek beds
       const ramp = this.textures ? this.textures.toonRamp : null;
@@ -1565,14 +1567,19 @@
       this._cloudInstSoft = makeCloudInst(this._cloudPuffsSoft, cloudMatSoft);
     }
 
-    _buildRevealMountain() {
-      const mx = 248;
-      const mz = -200;
+    _selectMountainView(z) {
+      // Change backdrop inside the enclosed bend of the limestone cave.
+      // Position alone handles backtracking and loading a later campsite.
+      const woodland = z > this.cave[Math.floor(this.cave.length / 2)][1];
+      this.woodlandMountain.group.visible = woodland;
+      this.canyonMountain.group.visible = !woodland;
+    }
+
+    _buildRevealMountain(mx, mz, baseR, rotations, shoulder) {
       const mGroup = new THREE.Group();
       mGroup.position.set(mx, -16, mz);
 
       const height = 228;
-      const baseR = 98;
       const geo = new THREE.CylinderGeometry(1.6, baseR, height, 56, 52, false);
       geo.translate(0, height / 2, 0);
 
@@ -1649,14 +1656,14 @@
         { x: 18, y: -18, z: 72, r: 52, h: 148, snow: true },
         { x: -64, y: -16, z: 34, r: 42, h: 76, snow: false },
         { x: -68, y: -16, z: -28, r: 38, h: 68, snow: false },
-        { x: -102, y: -16, z: 18, r: 34, h: 46, snow: false },
+        shoulder,
       ];
       const cSubRock = new THREE.Color(0x5a6e82);
       const cSubFoothill = new THREE.Color(0x31663c);
       const cSubSnow = new THREE.Color(0xf5faff);
       const subPeakMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: rampSoft });
 
-      for (const sp of subPeaks) {
+      for (const [index, sp] of subPeaks.entries()) {
         const spGeo = new THREE.ConeGeometry(sp.r, sp.h, 24, 18);
         const spPos = spGeo.attributes.position;
         const spCols = [];
@@ -1688,7 +1695,7 @@
         spGeo.computeVertexNormals();
         const mesh = new THREE.Mesh(spGeo, subPeakMat);
         mesh.position.set(sp.x, sp.y + sp.h * 0.45, sp.z);
-        mesh.rotation.y = this.rand() * Math.PI;
+        mesh.rotation.y = rotations[index];
         mGroup.add(mesh);
       }
 
@@ -1731,8 +1738,7 @@
       this.mountainFlags.push({ mesh: flag, phase: 0 });
 
       this.revealVistaGroup.add(mGroup);
-      this.mountainGroup = mGroup;
-      this.mountainSummitWorldPos = new THREE.Vector3(mx, 206, mz);
+      return { group: mGroup, summit: new THREE.Vector3(mx, mGroup.position.y + height, mz) };
     }
 
     _buildDistantRanges() {
@@ -1917,12 +1923,14 @@
     // Move the baked shadow volume once per crossing, preserving sun direction.
     updateShadowRegion(z, renderer) {
       const previous = this.shadowRegion || 0;
-      const region = z < (previous >= 3 ? -585 : -601) ? 3
+      const region = z < (previous >= 5 ? -865 : -881) ? 5
+        : z < (previous >= 4 ? -734 : -750) ? 4
+        : z < (previous >= 3 ? -585 : -601) ? 3
         : z < (previous >= 2 ? -400 : -416) ? 2
         : z < (previous >= 1 ? -148 : -164) ? 1 : 0;
       if (region === previous) return;
       this.shadowRegion = region;
-      const centers = [[10,12,-32],[10,12,-282],[39,40,-505],[30,60,-658]];
+      const centers = [[10,12,-32],[10,12,-282],[39,40,-505],[30,60,-658],[69,56,-812],[74,60,-947]];
       const shift = new THREE.Vector3(...centers[region]).sub(this.sunLight.target.position);
       this.sunLight.position.add(shift);
       this.sunLight.target.position.add(shift);
@@ -1944,7 +1952,10 @@
         this._tmpFogTarget.copy(this.grottoFogColor).lerp(this.revealFogColor, revealBlend);
         this.currentFogColor.lerp(this._tmpFogTarget, Math.min(1, dt * 8));
         this.scene.fog.color.copy(this.currentFogColor);
-        const targetDensity = THREE.MathUtils.lerp(this.valleyDensity, highWoods ? .00165 : this.overlookDensity, revealBlend);
+        const exposure = playerPos ? THREE.MathUtils.smoothstep(-playerPos.z, 750, 930) *
+          THREE.MathUtils.smoothstep(playerPos.y, 50, 65) : 0;
+        const targetDensity = THREE.MathUtils.lerp(this.valleyDensity,
+          highWoods ? .00165 - .00085 * exposure : this.overlookDensity, revealBlend);
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
       }
 
@@ -1964,6 +1975,7 @@
         this._viewFrustum.setFromProjectionMatrix(this._viewProjection);
       }
       const showVista = !camera || this._viewFrustum.intersectsBox(this._vistaBounds);
+      if (playerPos) this._selectMountainView(playerPos.z);
       this.revealVistaGroup.visible = showVista;
 
       for (const sb of this.sunbeams) {
