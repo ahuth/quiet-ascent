@@ -196,6 +196,14 @@
       }
       return this;
     }
+    localToWorld(v) {
+      const {x,y,z} = this.rotation;
+      v.set(v.x*this.scale.x,v.y*this.scale.y,v.z*this.scale.z);
+      v.set(v.x*Math.cos(z)-v.y*Math.sin(z),v.x*Math.sin(z)+v.y*Math.cos(z),v.z);
+      v.set(v.x*Math.cos(y)+v.z*Math.sin(y),v.y,v.z*Math.cos(y)-v.x*Math.sin(y));
+      v.set(v.x,v.y*Math.cos(x)-v.z*Math.sin(x),v.y*Math.sin(x)+v.z*Math.cos(x)).add(this.position);
+      return this.parent ? this.parent.localToWorld(v) : v;
+    }
     lookAt() {}
     updateMatrix() {}
     updateMatrixWorld() {}

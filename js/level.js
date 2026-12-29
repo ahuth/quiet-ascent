@@ -2488,10 +2488,10 @@
         return mesh;
       };
 
+      const segsX = 6;
       // Helper: parabolic waterfall sheet between top lip and landing pool
       const buildFallSheet = (top, bot, topW, botW, archOut) => {
         const segsY = 12;
-        const segsX = 6;
         const positions = [];
         const uvs = [];
         const indices = [];
@@ -2545,6 +2545,7 @@
         return mesh;
       };
 
+      const rocks = [];
       // Helper: place sculpted dark wet-slate / mossy rock outcrops (scenic hillside backdrop)
       const addRock = (x, y, z, rx, ry, rz, mat = wetSlateMat, rotY = 0) => {
         const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), mat);
@@ -2553,7 +2554,7 @@
         rock.rotation.set(0.15 * Math.sin(x), rotY, 0.12 * Math.cos(z));
         rock.castShadow = true;
         rock.receiveShadow = true;
-        this.scene.add(rock);
+        rocks.push(rock);
       };
 
       // 1. Upper mountain spring & rocky creek winding down the ridge into the upper cascade lip
@@ -2597,8 +2598,78 @@
       addRock(17.2, 14.3, -285.8, 2.0, 0.95, 1.7, wetSlateMat, 0.69);
 
       // Upper & lower animated waterfall curtains
-      buildFallSheet(upperLip, midPool, 0.95, 1.25, 0.45);
-      buildFallSheet(mainLip, plungePos, 1.15, 1.65, 0.55);
+      const upper = buildFallSheet(upperLip, midPool, 0.95, 1.25, 0.45);
+      const lower = buildFallSheet(mainLip, plungePos, 1.15, 1.65, 0.55);
+      // Join the actual edge rows, including the curved front of each lip.
+      const ledge = new THREE.BufferGeometry();
+      const a = upper.geometry.attributes.position, b = lower.geometry.attributes.position;
+      const row = segsX+1;
+      const strip = [], uv = [], faces = [];
+      for (let i=0;i<row;i++) {
+        const j = a.count-row+i;
+        strip.push(a.getX(j),a.getY(j),a.getZ(j),b.getX(i),b.getY(i),b.getZ(i));
+        uv.push(i/(row-1),0,i/(row-1),1);
+        const k = 2*i;
+        if (i+1<row) faces.push(k,k+1,k+2,k+2,k+1,k+3);
+      }
+      ledge.setAttribute('position',new THREE.Float32BufferAttribute(strip,3));
+      ledge.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+      ledge.setIndex(faces);
+      const shelf = new THREE.Mesh(ledge,creekMat);
+      this.scene.add(shelf);
+      const sheets = [upper,shelf,lower];
+
+      // Mossy river boulders & pebbles framing the plunge pool rim
+      const rimRocks = [
+        [11.3, 9.25, -282.1, 0.95, 0.55, 0.85, mossyRockMat],
+        [11.8, 9.15, -280.0, 0.72, 0.42, 0.65, wetSlateMat],
+        [13.0, 9.12, -278.9, 0.65, 0.36, 0.58, mossyRockMat],
+        [14.9, 9.18, -283.6, 1.05, 0.62, 0.88, wetSlateMat],
+        [16.2, 9.22, -282.2, 0.85, 0.48, 0.78, mossyRockMat],
+        [12.4, 9.35, -283.5, 1.15, 0.75, 0.95, wetSlateMat],
+      ];
+      for (const [rx, ry, rz, sx, sy, sz, mat] of rimRocks) {
+        addRock(rx, ry, rz, sx, sy, sz, mat, rx * 0.7);
+      }
+
+      // The water shader only animates colour. Support planes enclosing all
+      // sheet vertices therefore enclose every triangle for the entire fall.
+      const dx = plungePos.x-upperLip.x, dz = plungePos.z-upperLip.z;
+      const run = Math.hypot(dx,dz);
+      const planes = [
+        new V(dx/run, run/(upperLip.y-plungePos.y), dz/run).normalize(),
+        new V(-dz/run,0,dx/run), new V(dz/run,0,-dx/run),
+        new V(0,1,0), new V(0,-1,0), new V(-dx/run,0,-dz/run),
+      ].map(normal => {
+        let limit = Infinity;
+        for (const sheet of sheets) {
+          const p = sheet.geometry.attributes.position;
+          for (let i=0;i<p.count;i++) {
+            limit = Math.min(limit,normal.x*p.getX(i)+normal.y*p.getY(i)+normal.z*p.getZ(i));
+          }
+        }
+        return {normal, limit:limit-.06};
+      });
+      for (const rock of rocks) {
+        // Choose one outside half-space for the whole solid. Projecting
+        // individual vertices onto different faces could bridge the channel.
+        const gap = plane => plane.limit-plane.normal.dot(rock.position);
+        const plane = planes.reduce((a,b) => gap(a)>gap(b) ? a : b);
+        const n = plane.normal;
+        if (gap(plane)<.15) rock.position.addScaledVector(n,gap(plane)-.15);
+        rock.updateMatrixWorld(true);
+        const local = (x,y,z) => n.dot(rock.localToWorld(new V(x,y,z)).sub(rock.position));
+        const axis = new V(local(1,0,0),local(0,1,0),local(0,0,1));
+        const p = rock.geometry.attributes.position;
+        for (let i=0;i<p.count;i++) {
+          const v = new V(p.getX(i),p.getY(i),p.getZ(i));
+          const excess = Math.max(0,axis.dot(v)-gap(plane));
+          v.addScaledVector(axis,-excess/axis.dot(axis));
+          p.setXYZ(i,v.x,v.y,v.z);
+        }
+        rock.geometry.computeVertexNormals();
+        this.scene.add(rock);
+      }
 
       // 3. Stone-rimmed turquoise plunge pool at the base of the falls
       const poolCenter = new V(13.6, 9.12, -281.3);
@@ -2622,19 +2693,6 @@
         ring.position.set(plungePos.x, plungePos.y + 0.04, plungePos.z);
         this.scene.add(ring);
         this.waterfallRipples.push({ mesh: ring, offset: i / 3 });
-      }
-
-      // Mossy river boulders & pebbles framing the plunge pool rim
-      const rimRocks = [
-        [11.3, 9.25, -282.1, 0.95, 0.55, 0.85, mossyRockMat],
-        [11.8, 9.15, -280.0, 0.72, 0.42, 0.65, wetSlateMat],
-        [13.0, 9.12, -278.9, 0.65, 0.36, 0.58, mossyRockMat],
-        [14.9, 9.18, -283.6, 1.05, 0.62, 0.88, wetSlateMat],
-        [16.2, 9.22, -282.2, 0.85, 0.48, 0.78, mossyRockMat],
-        [12.4, 9.35, -283.5, 1.15, 0.75, 0.95, wetSlateMat],
-      ];
-      for (const [rx, ry, rz, sx, sy, sz, mat] of rimRocks) {
-        addRock(rx, ry, rz, sx, sy, sz, mat, rx * 0.7);
       }
 
       // 4. Drifting translucent waterfall mist puffs at the mid-ledge and main plunge pool
