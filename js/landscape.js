@@ -233,7 +233,7 @@ window.QuietAscent.landscape = {
       waterLevel:15.2,innerWidth:8,outerWidth:15,
       bounds:{minX:-200,maxX:200,minZ:-546,maxZ:-514}},
     {id:'willow_creek',points:[[70,-805.16],[89,-807.44]],
-      waterLevel:45.62,bedY:45.15,wadeDepth:.55,innerWidth:4,outerWidth:7,
+      waterLevel:45.62,bedY:45.15,innerWidth:4,outerWidth:7,
       bounds:{minX:70,maxX:89,minZ:-815,maxZ:-797}},
     {
       id: 'lower_creek',

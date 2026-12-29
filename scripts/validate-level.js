@@ -627,7 +627,7 @@
   // Drop onto open water, including the deepest marsh channels.
   for (const [name, x, z, shouldReset] of [
     ['lower creek', 4, -18, true], ['upper river', -2, -124.5, true],
-    ['Willow Creek', 74, -805, false], ['fen channel', 34, -242, false], ['fen shallows', 30, -234, false],
+    ['Willow Creek', 74, -805, true], ['fen channel', 34, -242, false], ['fen shallows', 30, -234, false],
     ['reed channel', 20, -346, false], ['reed shallows', 17, -346, false],
   ]) {
     const waterY = world.getWaterLevel(x, z);
@@ -871,6 +871,31 @@
     if (!trial.respawning || trial.recoveryPos) errors.push('Manual reset used local retry');
     trial._completeRespawn();
     if (trial.playerPos.distanceTo(trial.currentCamp.spawnPos) > 0.01) errors.push('Missed camp reset');
+  }
+
+  // Walk into Willow Creek from either bank and verify soft-fail local bank recovery.
+  for (const [sign, sx, sz] of [[-1, 77, -795], [1, 77, -816]]) {
+    const start = groundPoint(sx, sz);
+    const trial = Object.assign(Object.create(game), {
+      currentCamp: level.campsites[3], playerPos: start.clone(), playerVel: new Vector3(),
+      ada: { group: { position: new Vector3() }, triggerSquash() {} },
+      grounded: true, playerYaw: 0, crouchGraceTimer: 0, jumpBufferTimer: 0,
+      input: { moveX: 0, moveZ: sign },
+    });
+    for (let i = 0; i < 180 && !trial.respawning; i++) trial._updatePlayer(1 / 60);
+    if (!trial.respawning || !trial.recoveryPos) {
+      errors.push(`Missing local Willow Creek retry in direction ${sign}`);
+      continue;
+    }
+    let splashes = 0, fades = 0;
+    trial.sound = { playSplash() { splashes++; }, playRespawn() {} };
+    trial.ui = { setFade(active, local) { if (active && local) fades++; } };
+    for (let frame = 0; frame < 60 && trial.respawning; frame++) trial._advanceRespawn(1 / 60);
+    if (trial.respawning || splashes !== 3 || fades !== 1) errors.push(`Bad Willow Creek recovery in direction ${sign}`);
+    trial.sound = trial.ui = silent;
+    const bank = trial.playerPos;
+    if ((bank.z + 806) * sign >= 0 || world.getWaterLevel(bank.x, bank.z) !== null ||
+        bank.distanceTo(start) > 10) errors.push(`Unsafe Willow Creek retry in direction ${sign}`);
   }
 
   // Collect through the same interaction used by E, and round-trip the save.

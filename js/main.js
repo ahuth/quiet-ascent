@@ -1140,19 +1140,24 @@
       return false;
     }
 
+    _nearWater(x, y, z) {
+      for (const water of this.world.graph.waterways) {
+        const b = water.bounds;
+        if (b && (x < b.minX - 1 || x > b.maxX + 1 || z < b.minZ - 1 || z > b.maxZ + 1)) continue;
+        if (y < water.waterLevel + 0.15 ||
+            this.world.getWaterLevel(x, z) !== null ||
+            this.world.getWaterLevel(x + 1, z) !== null || this.world.getWaterLevel(x - 1, z) !== null ||
+            this.world.getWaterLevel(x, z + 1) !== null || this.world.getWaterLevel(x, z - 1) !== null) return true;
+      }
+      return false;
+    }
+
     _rememberBank() {
       const { x, y, z } = this.playerPos;
       // Keep a little room to run up again. Never save a stepping stone or wet bank.
       if (this.safeGround && this.safeGround.distanceTo(this.playerPos) < 0.5) return;
       const gradient = this.world.getTerrainGradient(x, z);
-      if (!gradient || gradient.slope >= 0.65) return;
-      for (const water of this.world.graph.waterways) {
-        const b = water.bounds;
-        if (b && (x < b.minX - 1 || x > b.maxX + 1 || z < b.minZ - 1 || z > b.maxZ + 1)) continue;
-        if (y < water.waterLevel + 0.15 ||
-            this.world.getWaterLevel(x + 1, z) !== null || this.world.getWaterLevel(x - 1, z) !== null ||
-            this.world.getWaterLevel(x, z + 1) !== null || this.world.getWaterLevel(x, z - 1) !== null) return;
-      }
+      if (!gradient || gradient.slope >= 0.65 || this._nearWater(x, y, z)) return;
       this.safeGround = this.playerPos.clone();
     }
 
@@ -1939,7 +1944,7 @@
           this._triggerRespawn(practiceGap ? this.safeGround : null);
           return;
         }
-        if (this.grounded && (landedOnTerrain
+        if (this.grounded && !this._nearWater(p.x, p.y, p.z) && (landedOnTerrain
             ? this.world.getTerrainGradient(p.x,p.z)?.slope < .85
             : nearbyPlats?.some(plat => plat.topY === p.y && this._isOverPlatform(plat,p.x,p.z,-.35)))) {
           this.safeGround = p.clone();
