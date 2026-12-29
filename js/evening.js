@@ -12,8 +12,7 @@
     w.sunDisc.material.color.setHex(0xffedb8);
     w.sunDisc.updateMatrix();
 
-    // Rotate the fixed shadow footprint with the sun, keeping its long
-    // axis along the trail. Each region reuses its shadows until Ada crosses the ridge.
+    // Rotate the fixed basin shadow footprint with the sun.
     const sun = w.sunLight;
     sun.position.copy(sun.target.position).addScaledVector(direction, 195);
     sun.color.setHex(0xffb375);
@@ -30,8 +29,8 @@
     w.revealFogColor.setHex(0xe5ad9e);
     w.currentFogColor.copy(w.grottoFogColor);
     w.scene.fog.color.copy(w.currentFogColor);
-    w.valleyDensity = 0.008;
-    w.overlookDensity = 0.0042;
+    w.valleyDensity = 0.0046;
+    w.overlookDensity = 0.0026;
     w.scene.fog.density = w.valleyDensity;
 
     for (const mat of [w.waterShaderMat, w.waterfallShaderMat].filter(Boolean)) {
@@ -84,7 +83,7 @@
     const colors = w.meadow.geometry.attributes.color;
     for (let i = 0; i < colors.count; i++) {
       const r = colors.getX(i), g = colors.getY(i), b = colors.getZ(i);
-      if (g > r) colors.setXYZ(i, g * 0.82, g * 0.83, b * 0.84);
+      if (g > r) colors.setXYZ(i, g * 0.65, g * 0.92, b * 0.93);
     }
 
     const paint = shader => {
@@ -135,21 +134,14 @@
     for (let i = 0; i < ground.index.count; i += 3) {
       const ia = ground.index.getX(i);
       a.fromBufferAttribute(points, ia);
-      if (a.x < -30 || a.x > 56 || a.z > 102 || a.y < -0.2) continue;
-      if (a.z < -336 && a.z > -374 && a.x < 1) continue;
-      if (a.z < -164) {
-        const inW = vertInWater ? vertInWater[ia] === 1 : w.getWaterLevel(a.x, a.z, a.y) !== null;
-        if (inW) continue;
-        const sdf = vertSdf ? vertSdf[ia] : w.graph.signedDistanceToPlayable(a.x, a.z);
-        if (sdf > 3) continue;
-      }
-      if (Math.hypot(a.x + 8, a.z - 88) < 9.5) continue;
+      if (a.y < .12 || vertInWater[ia] || vertSdf[ia] > 0) continue;
+      if (Math.hypot(a.x,a.z-54)<6 || Math.hypot(a.x,a.z+40)<5) continue;
       const trailDist = vertDist ? vertDist[ia] : (w.distanceToTrail ? w.distanceToTrail(a.x, a.z) : Infinity);
       if (trailDist < 2.9) continue;
       b.fromBufferAttribute(points, ground.index.getX(i + 1));
       c.fromBufferAttribute(points, ground.index.getX(i + 2));
       const patch = Math.sin(a.x * 0.92 + a.z * 0.36) + Math.cos(a.z * 1.24);
-      if (patch < -0.55 || random() < 0.34) continue;
+      if (patch < -0.55 || random() < 0.68) continue;
       blossom.setHex(random() < 0.55 ? 0xf56146 : 0xffe6a0);
       for (let j = 0; j < 6; j++) {
         const u = Math.sqrt(random()), v = random() * u;

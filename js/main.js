@@ -1,8 +1,6 @@
-// Quiet Ascent (Phase 1) — Main Loop, 3D Platforming Physics (Jump, Crouch, Long Jump, Ledge Clamber),
-// Orbit Camera, Interactive Trail Map, and The Mountain Reveal at Cloudbreak Overlook
 (function () {
   const QA = window.QuietAscent;
-  const SAVE_STORAGE_KEY = 'quiet-ascent:save';
+  const SAVE_STORAGE_KEY = 'quiet-ascent:stillwater:save';
 
   const SPLASH_DURATION = 0.85;
   const RETRY_FADE = 0.24;
@@ -61,10 +59,6 @@
       this.continuePopover = document.getElementById('continue-popover');
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
-      // Replay each warning on a fresh page, but not on checkpoint retries.
-      this.creekHintSeen = false;
-      this.ravineHintSeen = false;
-      this.hazardHintTimer = 0;
       this._worldReady = false;
       this._gameStarted = false;
       this._pendingStartChoice = null;
@@ -75,7 +69,6 @@
       this.elapsedTime = 0;
       this.lastFrameTime = performance.now();
       this.safeGround = null;
-      this.canyonTakeoffY = null;
       this.recoveryPos = null;
       this.respawning = false;
       this.respawnTimer = 0;
@@ -123,7 +116,7 @@
 
       // Orbit Camera state
       this.camYaw = 0.0; // 0 = camera behind Ada at +Z looking toward -Z (Archway & Grotto)
-      this.camPitch = 0.2;
+      this.camPitch = 0.065;
       this.camDist = 7.4;
       this.currentCamDist = 7.4;
       this.currentFov = 58;
@@ -230,8 +223,6 @@
 
     _clearSave() {
       this._savedProgress = null;
-      this.creekHintSeen = false;
-      this.ravineHintSeen = false;
       try {
         window.localStorage.removeItem(SAVE_STORAGE_KEY);
       } catch (_) {
@@ -271,7 +262,7 @@
           .sort((a, b) => a.id - b.id);
       }
       return [
-        { id: 0, name: 'Pinehead Base Camp' },
+        { id: 0, name: 'Stillwater Trailhead' },
         { id: maxId, name: this._savedProgress.campName || `Campsite ${maxId}` },
       ];
     }
@@ -838,7 +829,7 @@
       const isTouch = this.input.lastInputMode === 'touch';
       const isPlayStation = this.input.gamepadType === 'playstation';
 
-      const nearRing = this.swing || (this.playerPos.z < -440 && this._nearCrossing(4));
+      const nearRing = this.swing || (this._nearCrossing(4));
       if (nearRing && !this.hasHook) {
         this.ui.showControlHint([{ key:'Traverse hook', label:'Check the trail crew shelter' }]);
         return;
@@ -858,32 +849,6 @@
         return;
       }
       const { x, y, z } = this.playerPos;
-      // Keep the hint steady over small drops on the downhill run-up.
-      if (z <= -717 && z >= -737.85 && Math.abs(x-66) <= 9 && y >= 63 &&
-          !this.isLongJumping && !this.respawning) {
-        const key = isGamepad ? (isPlayStation ? 'L2 + ✕' : 'LT + A') : 'Shift + Space';
-        this.ui.showControlHint([isTouch
-          ? { key: 'Quick ↓ ↑ on left', label: 'Long jump while moving' }
-          : { prefix: 'While moving, press', key, label: 'to long jump' }]);
-        return;
-      }
-      // Introduce each kind of fall once, on the approach to the crossing.
-      const bankDistance = Math.abs(z + 530);
-      if (!this.creekHintSeen && !this.respawning && Math.abs(x - 2) < 7 && z >= -13 && z <= -4) {
-        this.creekHintSeen = true;
-        this.hazardHintText = 'Try to stay dry';
-        this.hazardHintTimer = 3;
-      } else if (!this.ravineHintSeen && !this.respawning && Math.abs(x) < 5 &&
-          bankDistance >= 9 && bankDistance <= 17 && y >= 39) {
-        this.ravineHintSeen = true;
-        this.hazardHintText = 'Better not fall down there…';
-        this.hazardHintTimer = 3;
-      }
-      if (this.hazardHintTimer > 0) {
-        this.hazardHintTimer -= dt;
-        this.ui.showControlHint([{ label: this.hazardHintText }]);
-        return;
-      }
 
       // 1. Track move & look completion at the start of the game
       if (!this.moveLookHintDone) {
@@ -893,20 +858,15 @@
         if (this.input.hasLookInput) {
           this.lookHintAccum += Math.abs(this.input.lookX) + Math.abs(this.input.lookY);
         }
-        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 75.5) {
+        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 43) {
           this.moveLookHintDone = true;
         }
       }
 
-      // 2. First jumps zone: approaching Stage 3's small gap in the wooden walkway (z = 27..18)
-      const nearFirstJumps =
-        this.playerPos.z <= 29.0 &&
-        this.playerPos.z >= 17.0 &&
-        this.playerPos.x >= 0.0 &&
-        this.playerPos.y < 4.5;
-
+      const nearFirstJumps = this.level.platforms.some(p =>
+        Math.hypot(p.position.x-x,p.position.z-z)<5.5 && p.topY>y+.15);
       if (!this.jumpHintDone) {
-        if (this.playerPos.z < 16.0 || this.playerPos.y >= 4.5) {
+        if (this.playerPos.y >= 15) {
           this.jumpHintDone = true;
         } else if (nearFirstJumps) {
           this.jumpHintShown = true;
@@ -1167,7 +1127,6 @@
       this._clearSwing();
       this.hookUsed = false;
       this.respawning = true;
-      this.hazardHintTimer = 0;
       this.recoveryPos = retryFrom;
       this.splashY = retryFrom ? waterY : null;
       this.respawnTimer = retryFrom ? (waterY === null ? 0.46 : SPLASH_DURATION) : 0.32;
@@ -1226,7 +1185,6 @@
     }
 
     resetToCamp(campIndex = 0) {
-      this.hazardHintTimer = 0;
       const camps = this.level.campsites;
       const idx = Math.max(0, Math.min(camps.length - 1, Math.floor(campIndex || 0)));
       const camp = camps[idx];
@@ -1293,7 +1251,7 @@
       this.camYaw = camp.lookTarget ? Math.atan2(camp.spawnPos.x-camp.lookTarget.x,
         camp.spawnPos.z-camp.lookTarget.z) : 0;
       this.playerYaw = this.camYaw + Math.PI;
-      this.camPitch = camp.lookTarget ? -.32 : .2;
+      this.camPitch = camp.lookTarget ? -.32 : .065;
       this.currentCamDist = this.camDist;
       this.currentFov = 58;
       this.camera.fov = this.currentFov;
@@ -1309,7 +1267,6 @@
       this._updateCamera(0);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
-      this.world.updateShadowRegion(this.playerPos.z, this.renderer);
       this.world.update(0, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this.renderer.render(this.scene, this.camera);
     }
@@ -1331,7 +1288,7 @@
             if (!camp.visited) {
               camp.visited = true;
               this.sound.playCampSave();
-              this.ui.showToast('Campsite reached. Progress saved.', 3200);
+              this.ui.showToast('Heron Bluff · Progress saved.', 3200);
             } else {
               this.ui.showToast('Resting at camp.', 1800);
             }
@@ -1581,9 +1538,6 @@
         return;
       }
 
-      // Capture support before jumping or walking off. A safe retry point
-      // can be several metres uphill from the last actual foot contact.
-      if (this.grounded) this.canyonTakeoffY = this.playerPos.y;
 
       // Camera-relative movement direction (reusing scratch vectors for zero GC!)
       this._camFwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
@@ -1934,40 +1888,7 @@
       }
 
       const p = this.playerPos;
-      if (p.z >= -440 && this.grounded && landedOnTerrain) this._rememberBank();
-      if (p.z < -720) {
-        // Measure one continuous drop, including its landing frame. The
-        // deep gorge also catches slides down the cliff that skip free fall.
-        const inDepths = p.y < 34;
-        if (inDepths || (this.canyonTakeoffY != null && this.canyonTakeoffY - p.y >= 12)) {
-          const practiceGap = !inDepths && Math.abs(p.z+742) <= 9 && Math.abs(p.x-64) <= 7;
-          this._triggerRespawn(practiceGap ? this.safeGround : null);
-          return;
-        }
-        if (this.grounded && !this._nearWater(p.x, p.y, p.z) && (landedOnTerrain
-            ? this.world.getTerrainGradient(p.x,p.z)?.slope < .85
-            : nearbyPlats?.some(plat => plat.topY === p.y && this._isOverPlatform(plat,p.x,p.z,-.35)))) {
-          this.safeGround = p.clone();
-        }
-      } else if (p.z < -440) {
-        const river = Math.abs(p.z+530);
-        const gap = this.level.crossings.find(c =>
-          Math.abs(c.north ? p.x-c.x : p.z-c.z) < 9 &&
-          Math.abs(c.north ? p.z-c.z : p.x-c.x) < c.r+.6);
-        if (p.z < -570 && p.y < 38) {
-          this._triggerRespawn();
-          return;
-        }
-        if ((river < 16 && p.y < 34) || (gap && p.y < gap.y-6)) {
-          // Only marked hook crossings offer a local retry along the ravine.
-          this._triggerRespawn(gap ? this.safeGround : null);
-          return;
-        }
-        if (this.grounded && river > 10 && !gap && (p.z > -570 || p.x < 76)
-            && this.world.getTerrainGradient(p.x,p.z)?.slope < .65) {
-          this.safeGround = p.clone();
-        }
-      }
+      if (this.grounded && landedOnTerrain) this._rememberBank();
       // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
       const fellOffWorldEdge = p.y < -15 || this.world.graph.vistas.some(v =>
         p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
@@ -2209,7 +2130,7 @@
         this.benchCamPitchOff *= Math.exp(-3.0 * dt);
       }
 
-      const overlookOpen = THREE.MathUtils.smoothstep(this.playerPos.x, 34, 48) * this.world.ridgeExposure(this.playerPos);
+      const overlookOpen = this.world.ridgeExposure(this.playerPos);
       const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
       const targetFov = THREE.MathUtils.lerp(baseFov, this.benchCamFov, benchEase);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
@@ -2377,19 +2298,11 @@
       this._updateCamera(dt);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
-      this.world.updateShadowRegion(this.playerPos.z, this.renderer);
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
       this._updateDust(dt);
 
-      const openness = Math.max(THREE.MathUtils.smoothstep(-this.playerPos.z,650,705),
-        THREE.MathUtils.smoothstep(this.playerPos.x, 28, 44) * this.world.ridgeExposure(this.playerPos));
-      const lowerBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x, this.playerPos.z + 18.5) / 34, 0, 1);
-      const upperBrook = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x + 2, this.playerPos.z + 124.5) / 36, 0, 1);
-      const marsh = this.playerPos.z < -300 ? this.world.reedPool : this.world.fen;
-      const fenProx = 1 - THREE.MathUtils.clamp(this.world.graph._distanceToPolyline(
-        marsh.points, this.playerPos.x, this.playerPos.z) / 22, 0, 1);
-      const cascadeProx = 1 - THREE.MathUtils.clamp(Math.hypot(this.playerPos.x - 15.5, this.playerPos.z + 283.5) / 28, 0, 1);
-      const brookProx = Math.max(2.4 * (1-THREE.MathUtils.smoothstep(Math.abs(this.playerPos.z+530),6,38)),lowerBrook, upperBrook, cascadeProx * 0.85, fenProx * 0.35);
+      const openness = this.world.ridgeExposure(this.playerPos);
+      const brookProx = 1 - THREE.MathUtils.smoothstep(this.world.graph.shore(this.playerPos.x,this.playerPos.z),0,17);
       this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
 
       if (render) {

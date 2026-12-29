@@ -1,6 +1,3 @@
-// World Environment for Quiet Ascent — Section 1 (True Trail-Carved Foothills):
-// Continuous winding dirt-and-rock trail sculpted directly into the terrain (up & down hills, S-bends, natural washouts & creek)
-// 1. Base camp -> 2. Enclosed woodland -> 3. Rocky creek -> 4. Woodland interior -> 5. Rocky ascent -> 6. Mountain reveal
 (function () {
   window.QuietAscent = window.QuietAscent || {};
 
@@ -71,100 +68,18 @@
       this.underwaterFogColor = new THREE.Color(0x0d5870);
       this.currentFogColor = this.grottoFogColor.clone();
       this.landscape = new window.QuietAscent.Landforms(window.QuietAscent.landscape);
-      const {waterways} = this.landscape.plan;
-      this.waterLevel = waterways.find(w => w.id === 'lower_creek').waterLevel;
-      this.upperWaterLevel = waterways.find(w => w.id === 'upper_river').waterLevel;
-      this.waterShaderMat = null;
-      this.waterfallShaderMat = null;
-      this.underwaterPlants = [];
-
-      // =======================================================================
-      // PASS 1: CARVE-FIRST LEVEL GRAPH
-      // Nodes (clearings/camps/vistas) + Named Edges (trails) + Waterways + Cuts.
-      // Rock walls & enclosing valley cliffs are generated automatically from
-      // the NEGATIVE SPACE outside this graph — so new sections never clip walls!
-      // =======================================================================
-      this.graph = new window.QuietAscent.LevelGraph();
+      this.waterLevel = 0;
+      this.graph = new window.QuietAscent.Basin(this.landscape.plan);
       this.builder = new window.QuietAscent.WorldBuilder(scene, this);
-      this._foliageFinalized = false;
-
-      this.landscape.terrain(this.graph, 'foothills');
-      // Keep the original scatter domain stable as the trail grows north.
-      this.foothillBounds = this.graph.computeTerrainBounds();
-      this.landscape.terrain(this.graph, 'fen');
-      this.caveOffset = this.landscape.cave.offset;
-      this.cave = this.landscape.carveCave(this.graph);
-      this.landscape.terrain(this.graph, 'reeds');
-      this.reedPool = this.graph.addWaterway({
-        ...this.landscape.plan.reedPoolWater,
-        bedHeight: (x, z) => 8.36 + 0.37 * Math.sin(x * 0.6 + z * 0.24)
-          + 0.23 * Math.cos(z * 0.78) - 0.6 * Math.exp(-(((z + 346) / 3) ** 2)),
-      });
-      this.landscape.terrain(this.graph, 'slate');
-      const fenRidge = (x, z) => {
-        const crest = 9 + 2 * Math.sin(z * 0.23);
-        return (21 + 2 * Math.sin(z * 0.43)) *
-          THREE.MathUtils.smoothstep(z, -255, -246) * THREE.MathUtils.smoothstep(-z, 222, 231) *
-          (1 - THREE.MathUtils.smoothstep(Math.abs(x - crest), 2, 10));
-      };
-      this.graph.heightProfile = (x, z, y) => {
-        if (z < -222 && z > -255) {
-          const bluff = THREE.MathUtils.smoothstep(z, -249, -247) * THREE.MathUtils.smoothstep(-z, 235, 237)
-            * (1 - THREE.MathUtils.smoothstep(Math.abs(x + 15), 7.8, 10.8));
-          return y + fenRidge(x, z) + (17 + 2 * Math.cos(x * 0.51 + z * 0.28)) * bluff;
-        }
-        if (x > -19 && x < -4 && z < -335 && z > -377) {
-          const spine = THREE.MathUtils.smoothstep(z, -377, -372) * THREE.MathUtils.smoothstep(-z, 335, 340);
-          return y + 20 * spine * (1 - THREE.MathUtils.smoothstep(Math.abs(x + 12), 2, 7));
-        }
-        if (x < this.caveOffset + 1 && z < -336 && z > -374) {
-          x -= this.caveOffset;
-          const fade = THREE.MathUtils.smoothstep(-z, 336, 343) * THREE.MathUtils.smoothstep(z, -374, -367);
-          const rubble = 0.28 * Math.sin(x * 0.94 + z * 0.57) + 0.18 * Math.cos(z * 1.56);
-          return y + fade * THREE.MathUtils.smoothstep(-x, 0, 4) * rubble;
-        }
-        // Leave the broken flight visible against the face. A projecting
-        // buttress backs the narrow shelves right up to the upper landing.
-        const buttress = THREE.MathUtils.smoothstep(x, 8, 10) * (1 - THREE.MathUtils.smoothstep(x, 15, 18));
-        const cliff = 10 + 9.6 * THREE.MathUtils.smoothstep(-z, 407, 411);
-        const strata = 10 + 9.6 * THREE.MathUtils.smoothstep(-z, 393, 407);
-        const face = THREE.MathUtils.lerp(cliff, strata, buttress)
-          + 3.75 * THREE.MathUtils.smoothstep(-z, 411, 418.6);
-        const weight = THREE.MathUtils.smoothstep(-z, 389, 397) *
-          (1 - THREE.MathUtils.smoothstep(-z, 418, 423));
-        return THREE.MathUtils.lerp(y, face, weight);
-      };
-      this.graph.addNode(this.landscape.plan.slateCamp);
-      for (const trail of this.landscape.plan.trails) this.graph.addEdge(trail);
-      this.landscape.terrain(this.graph, 'woodland2');
-      window.QuietAscent.WoodlandTwo.terrain(this.graph);
-      this.landscape.terrain(this.graph, 'canyons');
-      window.QuietAscent.Canyons.terrain(this.graph);
-      // One broad basin shared by both routes. Small changes in peat height
-      // expose islands of sedge between pools, even directly under the boards.
-      this.fen = this.graph.addWaterway({
-        ...this.landscape.plan.fenWater,
-        bedHeight: (x, z) => {
-          const peat = 8.53 + 0.32 * Math.sin(x * 0.51 + z * 0.23)
-            + 0.25 * Math.cos(z * 0.69 - x * 0.11) + 0.14 * Math.sin(x * 1.1 - z * 0.65);
-          const pool = (cx, cz, w, d) => Math.exp(-(((x - cx) / w) ** 2 + ((z - cz) / d) ** 2));
-          const channel = pool(21, -208, 10, 3) + pool(34, -242, 9, 4) + pool(28, -227, 4, 6);
-          return Math.min(8.88, peat - channel) + fenRidge(x, z);
-        },
-      });
-
-      this.landscape.carveWater(this);
-
-      this.landscape.terrain(this.graph, 'cuts');
-      // PASS 2: SKY, CONTINUOUS HEIGHTFIELD + CLIFFS + AUTO-SKIRT + WATER + VISTA
+      this.underwaterPlants = [];
       this._initSharedMaterials();
       this._buildSkyAndLighting();
       this._buildFoothillTerrainAndCreek();
       this._buildWoodlandSunbeams();
       this._buildFloatingMotes();
 
-      // The Mountain Reveal Vista (hidden behind the continuous East Screening Ridge until Woodland Camp!)
-      this._vistaBounds = new THREE.Box3(new THREE.Vector3(60, -45, -1040), new THREE.Vector3(510, 270, 40));
+      // The summit stays in the same place as Ada circles the basin.
+      this._vistaBounds = new THREE.Box3(new THREE.Vector3(-500, -45, -1040), new THREE.Vector3(510, 270, 500));
       this._viewProjection = new THREE.Matrix4();
       this._viewFrustum = new THREE.Frustum();
       this.revealVistaGroup = new THREE.Group();
@@ -172,13 +87,8 @@
       this.scene.add(this.revealVistaGroup);
 
       this._buildAlpineClouds();
-      // Two views of the same landmark. Share the rotations so the second
-      // view doesn't advance the procedural scenery sequence.
-      const rotations = Array.from({length: 5}, () => this.rand() * Math.PI);
-      const mountain = ({x,z,radius,shoulder}) => this._buildRevealMountain(x,z,radius,rotations,shoulder);
-      this.woodlandMountain = mountain(this.landscape.plan.mountains.woodland);
-      this.canyonMountain = mountain(this.landscape.plan.mountains.canyon);
-      this._selectMountainView(0);
+      const {x,z,radius,shoulder} = this.landscape.plan.mountain;
+      this.mountain = this._buildRevealMountain(x,z,radius,Array.from({length:5},()=>this.rand()*Math.PI),shoulder);
       this._buildDistantRanges();
     }
 
@@ -188,7 +98,6 @@
       if (this._foliageFinalized) return;
       this._foliageFinalized = true;
       this._buildWoodlandFoliage();
-      this._buildAlderFen();
       this._flushStaticInstances();
     }
 
@@ -314,7 +223,7 @@
       this.skyLight = hemi;
 
       this.sunLight = new THREE.DirectionalLight(0xfff1cc, 1.38);
-      this.sunLight.target.position.set(10, 12, -32);
+      this.sunLight.target.position.set(0, 10, 0);
       this.sunLight.position.set(106, 168, 16);
       this.sunLight.castShadow = true;
       const shadow = this.sunLight.shadow;
@@ -374,8 +283,8 @@
       const d = b.maxZ - b.minZ;
       const cx = (b.minX + b.maxX) * 0.5;
       const cz = (b.minZ + b.maxZ) * 0.5;
-      const wSegs = Math.max(80, Math.min(260, Math.round(w / 0.95)));
-      const dSegs = Math.max(160, Math.min(940, Math.round(d / 1.1)));
+      const wSegs = Math.max(80, Math.min(260, Math.round(w / 0.65)));
+      const dSegs = Math.max(160, Math.min(940, Math.round(d / 0.65)));
 
       const geo = new THREE.PlaneGeometry(w, d, wSegs, dSegs);
       geo.rotateX(-Math.PI / 2);
@@ -390,9 +299,9 @@
       const vertSdf = new Float32Array(vertCount);
       const vertInWater = new Uint8Array(vertCount);
 
-      const cLushGrass = new THREE.Color(0x3a9e30);
-      const cSunMeadow = new THREE.Color(0x52b83e);
-      const cShadeMoss = new THREE.Color(0x2a7a32);
+      const cLushGrass = new THREE.Color(0x619549);
+      const cSunMeadow = new THREE.Color(0x9bb95a);
+      const cShadeMoss = new THREE.Color(0x296546);
       const cWarmPath = new THREE.Color(0xb88b54);
       const cRockyPath = new THREE.Color(0x8c7d6b);
       const cCreekSand = new THREE.Color(0x736953);
@@ -449,9 +358,7 @@
         const sKind = vertKind[i];
         const inWater = vertInWater[i] === 1;
 
-        if (sKind === 'cave' && z < -337 && z > -373) {
-          col.lerpColors(cCragRock, cCreekSand, patch * 0.65).multiplyScalar(0.6);
-        } else if (inWater) {
+        if (inWater) {
           col.lerpColors(cCreekSand, cCragRock, 0.45);
         } else if (slope > 0.78) {
           // Continuous rocky cliff face wherever negative-space valley walls rise steeply!
@@ -463,22 +370,12 @@
           const pathCol = sKind === 'rocky' ? cRockyPath : cWarmPath;
           const edgeBlend = THREE.MathUtils.smoothstep(sDist, sWidth * 0.42, sWidth * 0.85);
           col.lerpColors(pathCol, sKind === 'rocky' ? cCragRock : cSunMeadow, edgeBlend);
-        } else if (z < -170 && Math.hypot(x - 6, z + 272) > 10) {
-          col.lerpColors(cShadeMoss, cCreekSand, 0.2 + patch * 0.48);
-        } else if (z < -100 && z > -152 && x < 24) {
-          col.lerpColors(cShadeMoss, cCragRock, 0.48 + patch * 0.35);
         } else if (z > 42 || safeY > 17.5) {
           col.lerpColors(cLushGrass, cSunMeadow, patch);
         } else {
           col.lerpColors(cShadeMoss, cLushGrass, patch);
         }
 
-        if (z < -650) {
-          col.lerp(cRockyPath, .58 * THREE.MathUtils.smoothstep(-z,650,703));
-        }
-        if (z < -710) {
-          window.QuietAscent.Canyons.tint(col, x, safeY, z, slope, sDist / sWidth);
-        }
         const c3 = i * 3;
         colors[c3] = col.r;
         colors[c3 + 1] = col.g;
@@ -577,29 +474,15 @@
 
       this.scene.add(new THREE.Mesh(waterSurface, this.waterShaderMat));
 
-      // Smooth river pebbles on both creek beds
+      // Smooth pebbles at the lake outlet
       const ramp = this.textures ? this.textures.toonRamp : null;
       const pebbleMat = new THREE.MeshToonMaterial({ color: 0x5c7480, gradientMap: ramp });
       for (let i = 0; i < 24; i++) {
         const px = -22 + this.rand() * 42;
-        const pz = -25 + this.rand() * 13;
+        const pz = 2 + this.rand() * 13;
         const py = this.getGrottoGroundHeight(px, pz);
         if (py === null || py > this.waterLevel - 0.1) continue;
         const r = 0.28 + this.rand() * 0.38;
-        const rock = new THREE.Mesh(this.unitDodecaLow, pebbleMat);
-        rock.scale.set(r * 1.35, r * 0.45, r * 1.1);
-        rock.position.set(px, py + 0.08, pz);
-        rock.rotation.y = this.rand() * Math.PI;
-        rock.matrixAutoUpdate = false;
-        rock.updateMatrix();
-        this.scene.add(rock);
-      }
-      for (let i = 0; i < 28; i++) {
-        const px = -16 + this.rand() * 28;
-        const pz = -139 + this.rand() * 30;
-        const py = this.getGrottoGroundHeight(px, pz);
-        if (py === null || py > this.upperWaterLevel - 0.1) continue;
-        const r = 0.28 + this.rand() * 0.4;
         const rock = new THREE.Mesh(this.unitDodecaLow, pebbleMat);
         rock.scale.set(r * 1.35, r * 0.45, r * 1.1);
         rock.position.set(px, py + 0.08, pz);
@@ -777,81 +660,6 @@
       }
     }
 
-    _buildAlderFen() {
-      const P = window.QuietAscent.Placement;
-      const rand = mulberry32(4815);
-      const trees = [];
-      // Stagger the crowns on both banks, leaving the pool of sunlight open.
-      for (const id of ['woodland_descent', 'fen_walk', 'alder_spur', 'alder_bank', 'reed_walk', 'slate_rise', 'limestone_hollow', 'cedar_rise', 'crew_path', 'far_bank', 'high_wood']) {
-        const length = this.graph.getEdge(id).totalLen;
-        for (let d = 0; d < length; d += 0.8) {
-          const a = this.graph.sampleEdge(id, d / length);
-          const offset = id === 'fen_walk' ? 5 + rand() * 8 : a.halfWidth + 0.6 + rand() * 3;
-          const side = rand() < 0.5 ? -offset : offset;
-          const x = a.x + side * a.rightX;
-          const z = a.z + side * a.rightZ;
-          if (id === 'crew_path' && (Math.hypot(x-49,z+484)<6 || this.distanceToTrail(x,z)<3.8)) continue;
-          if (z < -671 || Math.abs(z+530) < 12 || (z < -644 && rand() < .55)) continue;
-          if (id === 'limestone_hollow' && z < -336 && z > -374) continue;
-          // Leave the broken stairs and the exposed rock visible from the approach.
-          if (x > -3 && x < 19 && z < -387 && z > -422) continue;
-
-          if (z > -166 || this.graph.isInsideClearing(x, z, 2) || this.distanceToTrail(x, z) < 4 ||
-              this.builder.isBlockedForFoliage(x, z, 2.6) ||
-              trees.some(t => Math.hypot(t.x - x, t.z - z) < 5.2)) continue;
-          const { ok, y } = P.checkHabitat(this, 'alder', x, z);
-          if (!ok) continue;
-          const scale = 3.4 + rand() * 1.5;
-          trees.push({ x, z });
-          this.placedFoliage.push({ type: 'alder', x, y, z, scale });
-          this._queueBroadleafInstance(x, y - 0.65, z, scale, rand() * Math.PI * 2);
-          this.builder.registry.register({
-            id: `alder-${trees.length}`, layer: 'foliage', type: 'circle', cx: x, cz: z,
-            radius: 0.31 * scale, minY: y - 1, maxY: y + 2.8 * scale, solid: true,
-          });
-        }
-      }
-
-      // Clumps of rushes in the shallows and pads floating farther out.
-      const stems = [], heads = [], pads = [], sedges = [];
-      const stamp = (batch, x, y, z, w, h, depth) => {
-        batch.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
-          new THREE.Quaternion(), new THREE.Vector3(w, h, depth)));
-      };
-      const water = this.fen.waterLevel;
-      for (let i = 0; i < 1950; i++) {
-        const a = this.graph.sampleEdge(i < 1250 ? 'fen_walk' : 'reed_walk', rand());
-        const offset = (rand() < 0.5 ? -1 : 1) * (2 + rand() * 13);
-        const x = a.x + offset * a.rightX, z = a.z + offset * a.rightZ;
-        if (this.builder.isBlockedForFoliage(x, z, 0.65)) continue;
-        const y = this.getGrottoGroundHeight(x, z);
-        if (y > water + 0.55) continue;
-        if (y > water - 0.13) {
-          for (let j = 0; j < 8; j++) {
-            const px = x + rand() - 0.5, pz = z + rand() - 0.5;
-            const h = 0.24 + rand() * 0.55;
-            const base = this.getGrottoGroundHeight(px, pz);
-            const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rand() - 0.5);
-            sedges.push(new THREE.Matrix4().compose(new THREE.Vector3(px, base + h * 0.32, pz),
-              lean, new THREE.Vector3(0.08, h, 0.08)));
-          }
-        } else if (water - y > 0.65) {
-          const r = 0.16 + rand() * 0.28;
-          stamp(pads, x, water + 0.025, z, r, 0.035, r * 0.8);
-        } else if (P.checkHabitat(this, 'reed', x, z).ok) {
-          this.placedFoliage.push({ type: 'reed', x, y, z, scale: 1 });
-          for (let j = 0; j < 7; j++) {
-            const px = x + rand() - 0.5, pz = z + rand() - 0.5;
-            const top = water + 0.35 + rand() * 0.85;
-            const base = this.getGrottoGroundHeight(px, pz) - 0.15;
-            stamp(stems, px, (top + base) / 2, pz, 0.035, top - base, 0.035);
-            if (j % 3 === 0) stamp(heads, px, top, pz, 0.065, 0.29, 0.065);
-          }
-        }
-      }
-      this._fenBatches = [[sedges, 0x829647, this.unitCone7], [stems, 0x84973c], [heads, 0x783e24], [pads, 0x589548]];
-    }
-
     _flushStaticInstances() {
       const makeInst = (geo, mat, matrices, castShadow = false) => {
         if (!matrices.length) return;
@@ -865,12 +673,9 @@
         this.scene.add(inst);
       };
 
-      for (const [batch, color, geometry = this.unitCyl6] of this._fenBatches) {
-        makeInst(geometry, new THREE.MeshToonMaterial({ color }), batch);
-      }
       makeInst(this.unitCyl6, this.matBark, this._pineTrunkMatrices, false);
-      makeInst(this.unitCone7, this.matPineA, this._pineFoliageMatricesA, false);
-      makeInst(this.unitCone7, this.matPineB, this._pineFoliageMatricesB, false);
+      makeInst(this.unitCone7, this.matPineA, this._pineFoliageMatricesA, true);
+      makeInst(this.unitCone7, this.matPineB, this._pineFoliageMatricesB, true);
       makeInst(this.unitCyl6, this.matBark, this._broadleafTrunkMatrices, true);
       makeInst(this.unitDodeca, this.matFoliageA, this._broadleafCanopyCastA, true);
       makeInst(this.unitDodeca, this.matFoliageA, this._broadleafCanopyA, false);
@@ -991,222 +796,45 @@
     }
 
     _buildWoodlandFoliage() {
-      const P = window.QuietAscent.Placement;
-      const b = this.foothillBounds;
-
-      // Grounded habitat-checked broadleaf trees flanking Base Camp and every trail bend!
-      // Exclusion is derived directly from LevelGraph clearings + WorldBuilder SpatialRegistry!
-      const sampleTrees = (rand) => {
-        const x = b.minX + 22 + rand() * (b.maxX - b.minX - 28);
-        const z = b.minZ + 18 + rand() * (b.maxZ - b.minZ - 34);
-        return [x, z];
-      };
-      const excludeTrailAndClearings = (x, z) => {
-        if (z < -671 || Math.abs(z+530)<19 || (z < -440 && this.distanceToTrail(x,z)<5)) return true;
-        if (this.graph.isInsideClearing(x, z) || this.graph.isInVistaArc(x, z)) return true;
-        if (this.distanceToTrail(x, z) < 4.5) return true;
-        if (this.builder && this.builder.isBlockedForFoliage(x, z, 2.2)) return true;
-        return false;
-      };
-
-      // Helper: lowest terrain height within footprint radius so nothing ever floats on triangle creases!
-      const minFootprintY = (cx, cz, rad, fallback) => {
-        let m = fallback;
-        const pts = [[rad, 0], [-rad, 0], [0, rad], [0, -rad]];
-        for (let i = 0; i < pts.length; i++) {
-          const hy = this.getGrottoGroundHeight(cx + pts[i][0], cz + pts[i][1]);
-          if (hy !== null && hy < m) m = hy;
-        }
-        return m;
-      };
-
-      const treeSpots = P.scatterInHabitat(this, 'broadleafTree', sampleTrees, 46, this.rand, {
-        exclude: excludeTrailAndClearings,
-        minSpacing: 6.2,
-        maxAttempts: 1600,
-      });
-      for (const spot of treeSpots) {
-        const sc = 1.15 + this.rand() * 0.3;
-        const baseY = minFootprintY(spot.x, spot.z, 0.7 * sc, spot.y);
-        this.placedFoliage.push({ type: 'broadleafTree', x: spot.x, y: spot.y, z: spot.z, scale: sc });
-        this._queueBroadleafInstance(spot.x, baseY - 0.45, spot.z, sc, this.rand() * Math.PI * 2);
-        this.builder.registry.register({
-          id: `tree-${this.placedFoliage.length}`,
-          layer: 'foliage',
-          type: 'circle',
-          cx: spot.x,
-          cz: spot.z,
-          radius: 0.42 * sc,
-          minY: baseY - 1.0,
-          maxY: baseY + 4.5 * sc,
-          solid: true,
+      const sample = rand => [rand()*144-72,rand()*148-72];
+      const clear = (x,z) => Math.hypot(x,z-54)<9 || Math.hypot(x,z+40)<9 ||
+        (z>-41 && z<55 && Math.abs(x)<4.3) || (z<-41 && Math.abs(x-4+.48*(z+44))<5);
+      for (const type of ['broadleafTree','pineTree']) {
+        const pine = type === 'pineTree';
+        const trees = window.QuietAscent.Placement.scatterInHabitat(this,type,sample,pine?420:86,this.rand,{
+          minSpacing:pine?3.7:5.2, maxAttempts:6500,
+          exclude:(x,z) => clear(x,z) || this.distanceToTrail(x,z)<2.5 ||
+            this.builder.isBlockedForFoliage(x,z,2.3) ||
+            (Math.sin(x*.17+z*.09)+Math.cos(.23*z)>.95 && this.graph.signedDistanceToPlayable(x,z)<-8),
         });
-      }
-
-      // Framing pines along the upper slopes & enclosing valley ridge crests (habitat-checked so none grow on sheer cliffs!)
-      const samplePines = (rand) => [
-        b.minX + 6 + rand() * (b.maxX - b.minX - 10),
-        b.minZ + 6 + rand() * (b.maxZ - b.minZ - 12),
-      ];
-      const pineSpots = P.scatterInHabitat(this, 'pineTree', samplePines, 75, this.rand, {
-        exclude: (px, pz) => {
-          const sdf = this.graph.signedDistanceToPlayable(px, pz);
-          if (sdf < 8.5 || this.graph.isInVistaArc(px, pz)) return true;
-          if (this.builder && this.builder.isBlockedForFoliage(px, pz, 1.8)) return true;
-          return false;
-        },
-        maxAttempts: 4500,
-      });
-      for (const spot of pineSpots) {
-        const sc = 1.65 + this.rand() * 0.95;
-        const baseY = minFootprintY(spot.x, spot.z, 0.8 * sc, spot.y);
-        this.placedFoliage.push({ type: 'pineTree', x: spot.x, y: spot.y, z: spot.z, scale: sc });
-        this._queuePineInstance(spot.x, baseY - 0.8, spot.z, sc, this.rand() * Math.PI * 2);
-        this.builder.registry.register({
-          id: `pine-${this.placedFoliage.length}`,
-          layer: 'foliage',
-          type: 'circle',
-          cx: spot.x,
-          cz: spot.z,
-          radius: 0.35 * sc,
-          minY: baseY - 1.0,
-          maxY: baseY + 5.5 * sc,
-          solid: true,
-        });
-      }
-
-      // Distant groves share the pine batches but never enter gameplay or
-      // consume the trail's random sequence. Keep every crown below the lip.
-      const grove = mulberry32(731);
-      const bounds = this.graph.computeTerrainBounds();
-      for (const vista of this.graph.vistas) {
-        for (let i = 0; i < 650; i++) {
-          const x = THREE.MathUtils.lerp(vista.lipX + 10, bounds.maxX - 3, grove());
-          const z = vista.z + (grove() * 2 - 1) * (x - vista.lipX) * 1.8;
-          if (this.graph.vistaWeight(vista, x, z) < 1) continue;
-          if (Math.sin(x * .23) + Math.cos(z * .18 + x * .08) < -.3) continue;
-          const y = this.getGrottoGroundHeight(x, z);
-          if (y === null || y > vista.floor + 8 || y > vista.lipY - 15) continue;
-          if (this.getTerrainGradient(x, z)?.slope > .85) continue;
-          this._queuePineInstance(x, y - .6, z, .7 + grove() * .95, grove() * Math.PI * 2, grove);
+        for (const tree of trees) {
+          const {x,y,z} = tree;
+          const scale = tree.scale = pine ? 1.1+this.rand()*1.45 : 1.1+this.rand()*.62;
+          this.placedFoliage.push(tree);
+          const queue = pine ? this._queuePineInstance : this._queueBroadleafInstance;
+          queue.call(this,x,y-.36,z,scale,this.rand()*6.28);
+          this.builder.registry.register({layer:'foliage',type:'circle',cx:x,cz:z,
+            radius:(pine ? .21 : .39)*scale,minY:y-1,maxY:y+3*scale,solid:true});
+          this._treeShadowMatrices.push(new THREE.Matrix4().makeScale(scale*3,1,scale*3).setPosition(x,y+.03,z));
         }
       }
-
-      // Bushes & mossy boulders tucked right along the flatter trail edges & clearings
-      const mInst = new THREE.Matrix4();
-      const qInst = new THREE.Quaternion();
-      const eInst = new THREE.Euler();
-      const pInst = new THREE.Vector3();
-      const sInst = new THREE.Vector3();
-
-      const bushSpots = P.scatterInHabitat(this, 'bush', sampleTrees, 48, this.rand, {
-        exclude: (x, z) => {
-          if (this.graph.isInsideClearing(x, z) || this.graph.isInVistaArc(x, z)) return true;
-          const d = this.distanceToTrail(x, z);
-          if (d < 4.5 || d > 12.0) return true;
-          if (this.builder && this.builder.isBlockedForFoliage(x, z, 2.2)) return true;
-          return false;
-        },
-        maxAttempts: 1800,
-      });
-      for (const spot of bushSpots) {
-        const r = 0.65 + this.rand() * 0.9;
-        const baseY = minFootprintY(spot.x, spot.z, r * 0.85, spot.y);
-        pInst.set(spot.x, baseY + r * 0.12, spot.z);
-        eInst.set(this.rand(), this.rand() * 3, this.rand());
-        qInst.setFromEuler(eInst);
-        sInst.set(r * 1.2, r * 0.72, r * 1.05);
-        mInst.compose(pInst, qInst, sInst);
-        this._bushMatrices.push(mInst.clone());
-        this.placedFoliage.push({ type: 'bush', x: spot.x, y: spot.y, z: spot.z, scale: r });
-        this.builder.registry.register({
-          id: `bush-${this.placedFoliage.length}`,
-          layer: 'foliage',
-          type: 'circle',
-          cx: spot.x,
-          cz: spot.z,
-          radius: r * 1.0,
-          minY: baseY - 0.6,
-          maxY: baseY + r * 1.0,
-          solid: true,
-        });
-      }
-
-      const boulderSpots = P.scatterInHabitat(this, 'boulder', sampleTrees, 44, this.rand, {
-        exclude: (x, z) => {
-          if (this.graph.isInsideClearing(x, z) || this.graph.isInVistaArc(x, z)) return true;
-          const d = this.distanceToTrail(x, z);
-          if (d < 3.4 || d > 11.5) return true;
-          if (this.builder && this.builder.isBlockedForFoliage(x, z, 1.8)) return true;
-          return false;
-        },
-        maxAttempts: 1800,
-      });
-      for (const spot of boulderSpots) {
-        const r = 0.7 + this.rand() * 1.0;
-        const baseY = minFootprintY(spot.x, spot.z, r * 0.95, spot.y);
-        pInst.set(spot.x, baseY + r * 0.04, spot.z);
-        eInst.set(this.rand(), this.rand() * 3, this.rand());
-        qInst.setFromEuler(eInst);
-        sInst.set(r * 1.25, r * 0.78, r * 1.1);
-        mInst.compose(pInst, qInst, sInst);
-        this._boulderMatrices.push(mInst.clone());
-        this.placedFoliage.push({ type: 'boulder', x: spot.x, y: spot.y, z: spot.z, scale: r });
-        this.builder.registry.register({
-          id: `boulder-${this.placedFoliage.length}`,
-          layer: 'foliage',
-          type: 'circle',
-          cx: spot.x,
-          cz: spot.z,
-          radius: r * 1.0,
-          minY: baseY - 0.6,
-          maxY: baseY + r * 1.0,
-          solid: true,
-        });
-      }
-
-      // Cattails / reeds along the Stage 5 perpendicular creek edges
-      const reedMat = new THREE.MeshToonMaterial({ color: 0x489440, gradientMap: this.textures ? this.textures.toonRampSoft : null });
-      const tipMat = new THREE.MeshToonMaterial({ color: 0x704128, gradientMap: this.textures ? this.textures.toonRamp : null });
-      const stemGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.35, 5);
-      const tipGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.32, 6);
-      const reedCoords = [
-        [6.5, -15.5], [-6.5, -16.5], [4.5, -21.5], [-8.5, -22.0],
-      ];
-      for (const [rx, rz] of reedCoords) {
-        const res = P.checkHabitat(this, 'reed', rx, rz);
-        if (!res.ok) continue;
-        this.placedFoliage.push({ type: 'reed', x: rx, y: res.y, z: rz, scale: 1 });
-        for (let k = 0; k < 4; k++) {
-          const stem = new THREE.Mesh(stemGeo, reedMat);
-          stem.position.set(rx + (this.rand() - 0.5) * 0.85, res.y + 0.52, rz + (this.rand() - 0.5) * 0.85);
-          stem.rotation.z = (this.rand() - 0.5) * 0.24;
-          const tip = new THREE.Mesh(tipGeo, tipMat);
-          tip.position.y = 0.5;
-          tip.matrixAutoUpdate = false;
-          tip.updateMatrix();
-          stem.add(tip);
-          stem.matrixAutoUpdate = false;
-          stem.updateMatrix();
-          this.scene.add(stem);
-        }
+      // Low salal along forest margins, with gaps where the ground is worn.
+      for (let i=0;i<2000;i++) {
+        const [x,z] = sample(this.rand);
+        if (clear(x,z) || this.distanceToTrail(x,z)<1.65 || this.graph.shore(x,z)<1 ||
+            this.builder.isBlockedForFoliage(x,z,.65) || this.getTerrainGradient(x,z).slope>.76) continue;
+        const r = .25+this.rand()*.68;
+        this._bushMatrices.push(new THREE.Matrix4().makeScale(r,r*.65,r*.88)
+          .setPosition(x,this.getGrottoGroundHeight(x,z),z));
       }
     }
 
     _buildWoodlandSunbeams() {
       if (!this.textures || !this.textures.sunbeamTex) return;
       const beamSpecs = [
-        { x: 11, y: 50, z: -514, w: 9, h: 30, rotZ: -0.34, rotY: 0.15, op: 0.19 },
-        { x: 27, y: 62, z: -584, w: 12, h: 31, rotZ: -0.28, rotY: 0.25, op: 0.13 },
-        { x: 6, y: 22, z: -272, w: 14, h: 32, rotZ: -0.35, rotY: 0.2, op: 0.18 },
-        { x: 23, y: 21, z: -215, w: 5, h: 30, rotZ: -0.35, rotY: 0.2, op: 0.1 },
-        { x: -8.5, y: 14, z: 78, w: 9.0, h: 32, rotZ: -0.4, rotY: 0.25, op: 0.12 },
-        { x: -18.0, y: 16, z: 54, w: 10.0, h: 34, rotZ: -0.42, rotY: 0.18, op: 0.13 },
-        { x: -7.5, y: 14, z: -3, w: 11.0, h: 34, rotZ: -0.38, rotY: 0.3, op: 0.14 },
-        { x: 5.0, y: 18, z: -64, w: 10.0, h: 32, rotZ: -0.4, rotY: 0.22, op: 0.12 },
-        { x: -25.0, y: 19, z: -77, w: 9.0, h: 30, rotZ: -0.36, rotY: 0.15, op: 0.15 },
-        { x: -14.0, y: 27, z: -127, w: 10.5, h: 32, rotZ: -0.4, rotY: 0.2, op: 0.13 },
-        { x: 38.0, y: 34, z: -152, w: 11.0, h: 28, rotZ: -0.35, rotY: 0.1, op: 0.15 },
+        {x:-42,y:13,z:-8,w:9,h:28,rotZ:-.36,rotY:.2,op:.17},
+        {x:32,y:14,z:12,w:12,h:32,rotZ:-.38,rotY:.2,op:.13},
+        {x:-19,y:16,z:33,w:8,h:34,rotZ:-.4,rotY:.3,op:.14},
       ];
       for (let i = 0; i < beamSpecs.length; i++) {
         const b = beamSpecs[i];
@@ -1251,9 +879,9 @@
 
       for (let i = 0; i < count; i++) {
         const origin = new THREE.Vector3(
-          -22 + this.rand() * 74,
+          -47 + this.rand() * 94,
           2.0 + this.rand() * 24,
-          -158 + this.rand() * 252
+          -46 + this.rand() * 96
         );
         this._tmpMat4.makeTranslation(origin.x, origin.y, origin.z);
         this.moteInst.setMatrixAt(i, this._tmpMat4);
@@ -1261,10 +889,6 @@
       }
       this.moteInst.instanceMatrix.needsUpdate = true;
     }
-
-    // =========================================================================
-    // BEAT 6: THE MOUNTAIN REVEAL VISTA (East-Northeast of Woodland Camp at z = -152!)
-    // =========================================================================
 
     _buildAlpineClouds() {
       const rampSoft = this.textures ? this.textures.toonRampSoft : null;
@@ -1348,14 +972,6 @@
 
       this._cloudInstBright = makeCloudInst(this._cloudPuffsBright, cloudMatBright);
       this._cloudInstSoft = makeCloudInst(this._cloudPuffsSoft, cloudMatSoft);
-    }
-
-    _selectMountainView(z) {
-      // Change backdrop inside the enclosed bend of the limestone cave.
-      // Position alone handles backtracking and loading a later campsite.
-      const woodland = z > this.cave[Math.floor(this.cave.length / 2)][1];
-      this.woodlandMountain.group.visible = woodland;
-      this.canyonMountain.group.visible = !woodland;
     }
 
     _buildRevealMountain(mx, mz, baseR, rotations, shoulder) {
@@ -1703,30 +1319,12 @@
       });
     }
 
-    // Move the baked shadow volume once per crossing, preserving sun direction.
-    updateShadowRegion(z, renderer) {
-      const previous = this.shadowRegion || 0;
-      const region = z < (previous >= 5 ? -865 : -881) ? 5
-        : z < (previous >= 4 ? -734 : -750) ? 4
-        : z < (previous >= 3 ? -585 : -601) ? 3
-        : z < (previous >= 2 ? -400 : -416) ? 2
-        : z < (previous >= 1 ? -148 : -164) ? 1 : 0;
-      if (region === previous) return;
-      this.shadowRegion = region;
-      const centers = [[10,12,-32],[10,12,-282],[39,40,-505],[30,60,-658],[69,56,-812],[74,60,-947]];
-      const shift = new THREE.Vector3(...centers[region]).sub(this.sunLight.target.position);
-      this.sunLight.position.add(shift);
-      this.sunLight.target.position.add(shift);
-      renderer.shadowMap.needsUpdate = true;
-    }
-
     ridgeExposure(pos) {
-      return THREE.MathUtils.smoothstep(pos.z, -184, -160);
+      return THREE.MathUtils.smoothstep(pos.y,6,20);
     }
 
     update(dt, time, playerPos, sound, cameraUnderwater = false, camera = null) {
-      const highWoods = playerPos ? THREE.MathUtils.smoothstep(-playerPos.z,440,480) : 0;
-      const revealBlend = highWoods || (playerPos ? THREE.MathUtils.smoothstep(playerPos.x, 26, 44) * this.ridgeExposure(playerPos) : 0);
+      const revealBlend = playerPos ? this.ridgeExposure(playerPos) : 0;
       if (cameraUnderwater) {
         this.currentFogColor.lerp(this.underwaterFogColor, Math.min(1, dt * 10));
         this.scene.fog.color.copy(this.currentFogColor);
@@ -1735,10 +1333,7 @@
         this._tmpFogTarget.copy(this.grottoFogColor).lerp(this.revealFogColor, revealBlend);
         this.currentFogColor.lerp(this._tmpFogTarget, Math.min(1, dt * 8));
         this.scene.fog.color.copy(this.currentFogColor);
-        const exposure = playerPos ? THREE.MathUtils.smoothstep(-playerPos.z, 750, 930) *
-          THREE.MathUtils.smoothstep(playerPos.y, 50, 65) : 0;
-        const targetDensity = THREE.MathUtils.lerp(this.valleyDensity,
-          highWoods ? .00165 - .00085 * exposure : this.overlookDensity, revealBlend);
+        const targetDensity = THREE.MathUtils.lerp(this.valleyDensity,this.overlookDensity,revealBlend);
         this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 8);
       }
 
@@ -1758,7 +1353,6 @@
         this._viewFrustum.setFromProjectionMatrix(this._viewProjection);
       }
       const showVista = !camera || this._viewFrustum.intersectsBox(this._vistaBounds);
-      if (playerPos) this._selectMountainView(playerPos.z);
       this.revealVistaGroup.visible = showVista;
 
       for (const sb of this.sunbeams) {

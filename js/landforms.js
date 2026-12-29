@@ -89,10 +89,59 @@
     }
   }
 
+  // A single terrain function is shared by rendering, ground contact and slopes.
+  class Basin extends QA.LevelGraph {
+    constructor(plan) {
+      super();
+      this.brook = this.addWaterway({
+        id: 'stillwater', points: plan.creek, waterLevel: 0, wadeDepth: .55,
+        outerWidth: 16, bounds: {minX:-55,maxX:48,minZ:-20,maxZ:38},
+      });
+      plan.trails.forEach((points,i) => this.addEdge({
+        id: 'trace-'+i, waypoints: points.map(([x,z,w]) => [x,z,this.getGroundHeight(x,z),w]),
+      }));
+    }
+
+    computeTerrainBounds() { return {minX:-82,maxX:82,minZ:-84,maxZ:88}; }
+
+    signedDistanceToPlayable(x,z) {
+      return Math.hypot(x * 1.12,z-2) - 66 + 2*Math.sin(x*.21+z*.09) + 2*Math.cos(z*.25);
+    }
+
+    shore(x,z) {
+      const lake = Math.hypot((x+29)*1.04,(z-12)*.91) - 12 + Math.sin(z*.42+x*.19);
+      return Math.min(lake, this._distanceToPolyline(this.brook.points,x,z)-2.6-.65*Math.sin(x*.48));
+    }
+
+    getGroundHeight(x,z) {
+      const smooth = THREE.MathUtils.smoothstep;
+      const hill = (cx,cz,w,d) => Math.exp(-(((x-cx)/w)**2 + ((z-cz)/d)**2));
+      const roll = .44*Math.sin(.23*x+.1*z) + .33*Math.cos(.28*z-.11*x) + .13*Math.sin(.53*x+.4*z);
+      let y = 1.42 + roll + 4*hill(-12,23,6,10) + 6*hill(23,23,8,7)
+        + 5*hill(-39,-14,7,10) + 7*hill(32,-19,8,10) + 3*hill(10,35,5,8);
+      // Two glacial scarps. Each widens into walkable shoulders at a different longitude.
+      const north = -z + 1.6*Math.sin(x*.24) + .9*Math.cos(x*.39);
+      const lower = smooth(Math.abs(x+3),5,21);
+      const upper = smooth(Math.abs(x-4),6,24);
+      y += 6*smooth(-z,2,30) + 5*smooth(north,19-12*lower,21.6+6*lower)
+        + 7.6*smooth(north,30-10*upper,33.4+11*upper);
+      y += 3*hill(-16,-15,6,7) + 2*hill(19,-32,6,9);
+      const shore = this.shore(x,z);
+      y = THREE.MathUtils.lerp(-.48+.06*roll,y,smooth(shore,-1.7,4.6));
+      // A little bedrock island shelters the far inlet.
+      y += 2.25*hill(-30,12,4.7,3.9);
+      y = THREE.MathUtils.lerp(2.8,y,smooth(Math.hypot(x,z-54),7,16));
+      y = THREE.MathUtils.lerp(20,y,smooth(Math.hypot(x,z+40),5.6,9));
+      y -= 1.8*hill(-2,-33,6,2.8);
+      const rim = this.signedDistanceToPlayable(x,z);
+      return y + (16+3*Math.sin(x*.14+z*.11))*smooth(rim,-2,6);
+    }
+  }
+  QA.Basin = Basin;
+
   class Landforms {
     constructor(plan) {
       this.plan = plan;
-      this.cave = plan.cave;
       this.clearance = new ClearanceField();
     }
 
@@ -103,57 +152,44 @@
       }));
     }
 
-    terrain(graph, region) {
-      if (region === 'canyons') {
-        graph.addEdge({
-          id: 'canyon_trail', kind: 'rocky', halfWidth: 2.1,
-          waypoints: this.plan.canyon.trail.map(([x, s, y]) => [x, -s, y]),
-        });
-      }
-      for (const [kind, spec] of this.plan[region]) {
-        switch (kind) {
-          case 'trail': graph.addEdge(spec); break;
-          case 'clearing': graph.addNode(spec); break;
-          case 'vista': graph.addVista(spec); break;
-          case 'cut': graph.addCut(spec); break;
-          default: throw new Error('Unknown terrain feature '+kind);
-        }
-      }
-    }
-
-    carveCave(graph) {
-      const {id,offset,sections,approach,exit} = this.cave;
-      const rows = sections.map(([x,...rest]) => [x+offset,...rest]);
-      graph.addEdge({id,kind:'cave',waypoints:[
-        ...approach,...rows.map(row=>row.slice(0,4)),...exit,
-      ]});
-      // Reserve each span separately so solid spurs can remain between bends.
-      for (let i=1;i<rows.length;i++) {
-        const corners = [];
-        for (const [x,z,y,w,roof] of [rows[i-1],rows[i]]) {
-          for (const side of [-w,w]) for (const height of [y,roof]) {
-            corners.push(new V(x+side,height,z));
-          }
-        }
-        this.clearance.reserve(corners);
-      }
-      return rows;
-    }
-
-    carveWater(world) {
-      this.pools = this.plan.cascades.map(({pool}) => {
-        const {id,center,inlet,radius,depth,bankHeight,waterLevel,wadeDepth} = pool;
-        const [cx,cz] = center;
-        const outerWidth = radius+1.1;
-        const extent = outerWidth+1;
-        return world.graph.addWaterway({
-          id,points:[center,inlet],waterLevel,wadeDepth,innerWidth:radius,outerWidth,
-          bedHeight:(x,z) => waterLevel-depth+bankHeight*
-            THREE.MathUtils.smoothstep(Math.hypot(x-cx,z-cz),radius-1.6,radius-.2),
-          bounds:{minX:cx-extent,maxX:cx+extent,minZ:cz-extent,maxZ:cz+extent},
-        });
+    build(level) {
+      const ground = (x,z) => new V(x,level.world.getGrottoGroundHeight(x,z),z);
+      level.crossings = [];
+      level._addCampsiteFurnishings({
+        id:0, name:'Stillwater Trailhead', pos:ground(0,54), spawnPos:ground(0,54),
+        tentOffset:new V(-4,0,2), fireOffset:new V(4,0,1), triggerRadius:5,
       });
-      for (const channel of this.plan.waterways) world.graph.addWaterway(channel);
+      level._addTrailheadArchway({x:0,y:2.8,z:53});
+      level._addCampsiteFurnishings({
+        id:1, name:'Heron Bluff', pos:ground(0,-40), spawnPos:ground(0,-38),
+        tentOffset:new V(-2.5,0,2.8), fireOffset:new V(2,0,1), triggerRadius:5.4,
+        lookTarget:new V(104,192,-249),
+      });
+      for (let i=0;i<11;i++) {
+        const mesh = new THREE.Mesh(level._sharedSmokeGeo,new THREE.MeshBasicMaterial({
+          color:0xfff4dd, transparent:true, depthWrite:false,
+        }));
+        level.builder.mountAir(mesh);
+        level.chimneySmoke.push({mesh,origin:new V(2,20.65,-39),offset:i/11});
+      }
+      for (const [x,z,r,y] of this.plan.rocks) level._addRiverBoulder(new V(x,y,z),r);
+      level._addLogCrossing(new V(26,1.65,1),1.65,13,-.15);
+      for (const [x,z] of [[-28,12],[-41,22],[17,12],[-22,-43],[8,-36]]) level._placeCairnAtTerrain(x,z,true);
+      for (const [x,z] of [[-30,12],[-43,-8],[-39,-12],[-47,-14],[38,19],[18,-42]]) {
+        this._placeBlossomTree(level,{id:'dogwood-'+x,x,z,scale:1.25,embed:.36,height:5,radius:.42});
+      }
+      for (const [x,z,tx,tz] of [[-43,17,-24,9],[4,-44,104,-249]]) {
+        const pos = ground(x,z);
+        const yaw = Math.atan2(tx-x,tz-z);
+        level._addBench(pos,yaw-Math.PI/2);
+        level.interactables.push({id:'seat-'+x,type:'bench',position:pos,seatPos:pos.clone(),
+          seatYaw:yaw,lookTarget:new V(tx,z<0?175:1,tz),radius:2.4,promptText:'Sit and rest',
+          camPitch:z<0?-.45:.12,camDist:6,camFov:62});
+      }
+      for (const [x,z] of [[-42,-6],[37,16],[-24,30],[14,37],[-20,-29],[4,-36]]) {
+        for (let i=0;i<5;i++) level._placeFlowerAt(x+Math.sin(i*4)*1.8,z+Math.cos(i*4)*1.8,
+          i%2 ? 0xffcb58 : 0xff8292,.85);
+      }
     }
 
     // Decorative vegetation has no author-supplied elevation. Platform
@@ -163,75 +199,6 @@
       if (!surface || this.clearance.blocksPlant(x,z,radius)) return null;
       const water = world.getWaterLevel(x,z);
       return water!==null && water>=surface.y ? null : surface.y;
-    }
-
-    steppingStones(level, name) {
-      for (const [x,z,y,r,blossomAngle] of this.plan.stones[name]) {
-        level._addRiverBoulder(new V(x,y,z),r,{blossomAngle});
-      }
-    }
-
-    boardwalks(level, name) {
-      for (const run of this.plan.boardwalks[name]) level._addBoardwalk(...run);
-    }
-
-    build(level) {
-      this.plan.cascades.forEach((spec,i)=>this._cascade(level,spec,this.pools[i]));
-      const stone = color => new THREE.MeshToonMaterial({color,gradientMap:level.textures?.toonRamp || null});
-      const materials = {slate:stone(0x3b4858),moss:stone(0x52645a)};
-      for (const [x,y,z,rx,ry,rz,type,yaw=x*.7,offset=0] of this.plan.rocks) {
-        const base = y ?? level.world.getGrottoGroundHeight(x,z);
-        if (base===null) continue;
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),materials[type]);
-        rock.position.set(x,base+offset,z);
-        rock.scale.set(rx,ry,rz);
-        rock.rotation.set(.15*Math.sin(x),yaw,.12*Math.cos(z));
-        rock.castShadow = rock.receiveShadow = true;
-        if (this.clearance.fitRock(rock)) level.scene.add(rock);
-      }
-      this._buildSections(level);
-    }
-
-    _vec(arr) {
-      return arr ? new V(arr[0], arr[1], arr[2]) : null;
-    }
-
-    _mountainPeak(level, key) {
-      return key === 'woodland' ? level.world.woodlandMountain.summit : level.world.canyonMountain.summit;
-    }
-
-    _placeCairns(level, list) {
-      for (const entry of list) {
-        if (Array.isArray(entry)) {
-          level._placeCairnAtTerrain(entry[0], entry[1], !!entry[2]);
-        } else if (entry.edge) {
-          level.builder.placeOnEdge(entry.edge, { t: entry.t, lateral: entry.lateral },
-            (p) => level._placeCairnAtTerrain(p.x, p.z, !!entry.bird));
-        } else if (entry.node) {
-          level.builder.placeInNode(entry.node, { angle: entry.angle, rFrac: entry.rFrac },
-            (p) => level._placeCairnAtTerrain(p.x, p.z, !!entry.bird));
-        }
-      }
-    }
-
-    _placeFlowers(level, list) {
-      for (const entry of list) {
-        if (Array.isArray(entry)) {
-          level._placeFlowerAt(entry[0], entry[1], entry[2], entry[3]);
-        } else if (entry.edge) {
-          level.builder.placeOnEdge(entry.edge, { t: entry.t, lateral: entry.lateral },
-            (p) => level._placeFlowerAt(p.x, p.z, entry.color, entry.scale));
-        } else if (entry.node) {
-          level.builder.placeInNode(entry.node, { angle: entry.angle, rFrac: entry.rFrac },
-            (p) => level._placeFlowerAt(p.x, p.z, entry.color, entry.scale));
-        }
-      }
-    }
-
-    _placePlatforms(level, list) {
-      for (const [x, y, z, w, h, d, rotY, style] of list) {
-        level._addBoxPlatform(new V(x, y, z), w, h, d, rotY, style);
-      }
     }
 
     _placeBlossomTree(level, spec) {
@@ -249,160 +216,6 @@
       } else {
         mount(spec.x, spec.z);
       }
-    }
-
-    _placeBench(level, spec) {
-      if (spec.node) {
-        level.builder.placeInNode(spec.node, { angle: spec.angle, rFrac: spec.rFrac }, (p) => {
-          level._addBench(p, spec.rotY);
-          level.interactables.push({
-            id: spec.id, type: 'bench', position: new V(p.x, p.y, p.z),
-            seatPos: new V(p.x, p.y, p.z).add(this._vec(spec.seatOffset)),
-            seatYaw: spec.seatYaw,
-            lookTarget: new V(p.x, p.y, p.z).add(this._vec(spec.lookOffset)),
-            camDist: spec.camDist, camFov: spec.camFov, camPitch: spec.camPitch,
-            radius: spec.radius, promptText: spec.promptText,
-          });
-        });
-        return;
-      }
-      const pos = this._vec(spec.pos);
-      if (spec.faceMountain) {
-        const peak = this._mountainPeak(level, spec.faceMountain);
-        const yaw = Math.atan2(peak.x - pos.x, peak.z - pos.z);
-        level._addBench(pos, yaw - Math.PI / 2);
-        level.interactables.push({
-          id: spec.id, type: 'bench', position: pos, radius: spec.radius,
-          seatPos: pos.clone().add(new V(0.12 * Math.sin(yaw), 0, 0.12 * Math.cos(yaw))),
-          seatYaw: yaw, lookTarget: peak,
-          camDist: spec.camDist, camFov: spec.camFov, camPitch: spec.camPitch, boomPitch: spec.boomPitch,
-          promptText: spec.promptText,
-        });
-        return;
-      }
-      level._addBench(pos, spec.rotY || 0);
-      const lookTarget = spec.lookMountain
-        ? this._mountainPeak(level, spec.lookMountain).clone().setY(spec.lookY)
-        : this._vec(spec.lookTarget);
-      const item = {
-        id: spec.id, type: 'bench',
-        position: spec.interactPos ? this._vec(spec.interactPos) : pos,
-        seatPos: this._vec(spec.seatPos), seatYaw: spec.seatYaw,
-        lookTarget, camDist: spec.camDist, camFov: spec.camFov, camPitch: spec.camPitch,
-        radius: spec.radius, promptText: spec.promptText,
-      };
-      if (spec.boomPitch !== undefined) item.boomPitch = spec.boomPitch;
-      level.interactables.push(item);
-    }
-
-    _placeTrailMap(level, spec) {
-      const cfg = { ...spec, pos: this._vec(spec.pos) };
-      level._addTrailMapBoard(cfg);
-    }
-
-    _placeCampsite(level, spec) {
-      const tentMats = { warm: level.matTentWarm, teal: level.matTentTeal };
-      const cfg = {
-        id: spec.id, name: spec.name, elevationLabel: spec.elevationLabel,
-        pos: this._vec(spec.pos),
-        tentOffset: this._vec(spec.tentOffset),
-        fireOffset: this._vec(spec.fireOffset),
-        spawnPos: this._vec(spec.spawnPos),
-        triggerRadius: spec.triggerRadius,
-      };
-      if (spec.tentRot !== undefined) cfg.tentRot = spec.tentRot;
-      if (spec.tentMat) cfg.tentMat = tentMats[spec.tentMat];
-      if (spec.lookMountain) cfg.lookTarget = this._mountainPeak(level, spec.lookMountain);
-      level._addCampsiteFurnishings(cfg);
-    }
-
-    _buildSections(level) {
-      const s = this.plan.sections;
-      if (!s) return;
-
-      // Base Camp
-      const bc = s.baseCamp;
-      level._addCabin(bc.cabin);
-      level._addGearShed(bc.shed);
-      this._placeTrailMap(level, bc.trailMap);
-      level._addTrailheadArchway(bc.archway);
-      level._addPennantLine(this._vec(bc.pennant.from), this._vec(bc.pennant.to), bc.pennant.postHeight);
-      this._placeFlowers(level, bc.flowers);
-      this._placeCampsite(level, bc.campsite);
-
-      // Enclosed Woodland
-      const ew = s.enclosedWoodland;
-      this._placeCairns(level, ew.cairnsBefore);
-      this._placePlatforms(level, ew.platforms);
-      this._placeCairns(level, ew.cairnsAfter);
-      this._placeFlowers(level, ew.flowers);
-
-      // Rocky Creek
-      this.steppingStones(level, s.rockyCreek.stones);
-      this._placeCairns(level, s.rockyCreek.cairns);
-
-      // Woodland Interior & Discovery Nook
-      const wi = s.woodlandInterior;
-      this._placeCairns(level, wi.cairns);
-      this._placeFlowers(level, wi.flowers);
-      this._placeBlossomTree(level, { ...wi.nook.blossomTree, node: wi.nook.node });
-      this._placeBench(level, { ...wi.nook.bench, node: wi.nook.node });
-      this._placeCairns(level, [{ ...wi.nook.cairn, node: wi.nook.node }]);
-      this._placeFlowers(level, wi.nook.flowers.map(f => ({ ...f, node: wi.nook.node })));
-
-      // Rocky Ascent
-      const ra = s.rockyAscent;
-      this.steppingStones(level, ra.approachStones);
-      const [lx, ly, lz, lw, ll, la] = ra.logCrossing;
-      level._addLogCrossing(new V(lx, ly, lz), lw, ll, la);
-      this.steppingStones(level, ra.exitStones);
-      this._placePlatforms(level, ra.platforms);
-      this._placeCairns(level, ra.cairns);
-
-      // Mountain Reveal / Woodland Camp
-      const mr = s.mountainReveal;
-      const t = mr.terrace;
-      const terrace = level._addBoxPlatform(this._vec(t.pos), t.width, t.height, t.depth, t.rotY, t.style);
-      level._addOverlookRailing(terrace, t.railing);
-      this._placeBench(level, mr.bench);
-      this._placeBlossomTree(level, mr.blossomTree);
-      level._addPennantLine(this._vec(mr.pennant.from), this._vec(mr.pennant.to), mr.pennant.postHeight);
-      this._placeCairns(level, mr.cairns);
-      this._placeFlowers(level, mr.flowers);
-      this._placeTrailMap(level, mr.trailMap);
-      this._placeCampsite(level, mr.campsite);
-
-      // Woodland 1 (Alder Fen, Limestone Hollow, Broken Stairs, Slate Camp)
-      const w1 = s.woodlandOne;
-      this._placeCairns(level, w1.entryCairns);
-      this.boardwalks(level, w1.fenBoardwalks);
-      const spur = this.plan.stones[w1.spurStones];
-      for (const [i, [x, z, y, r]] of spur.entries()) {
-        const rock = level._addRiverBoulder(new V(x, y, z), r, { slate: true });
-        if (rock && w1.spurCairnIndices.includes(i)) {
-          level._placeCairnOn(rock, { angle: i === 13 ? 0 : i === 0 ? Math.PI / 2 : Math.PI, rFrac: 0.72 });
-        }
-      }
-      this._placeCairns(level, w1.midCairns);
-      this._placeBench(level, w1.bench);
-      this._placeFlowers(level, w1.flowers);
-      this._placeCairns(level, w1.bankCairns);
-      level._buildSlatePassage();
-      this.boardwalks(level, w1.reedsBoardwalks);
-      this._placeCairns(level, w1.postReedsCairns);
-      level._buildBrokenStairs(w1.brokenStairs);
-      this._placeCairns(level, w1.brokenStairs.exitCairns);
-      this._placeTrailMap(level, w1.trailMap);
-      this._placeCampsite(level, w1.campsite);
-
-      // Woodland 2 (Crew Shelter, Crossings, Finch Bench, Canyon Rim Camp)
-      const w2 = s.woodlandTwo;
-      this._placeCairns(level, w2.cairns);
-      QA.WoodlandTwo.build(level, w2, this);
-
-      // Canyons (Outcrops, Cacti, Ranges, Sun Basin Bench, Sunward Camp)
-      const cy = s.canyons;
-      QA.Canyons.build(level, this.plan.canyon, cy, this);
     }
 
     _reserveFlow(sheets,top,foot) {
