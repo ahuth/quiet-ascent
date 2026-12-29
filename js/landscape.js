@@ -1,6 +1,217 @@
 // Landscape authoring data. Positions use world X,Y,Z, paths use X,Z,height.
 // The compiler supplies the scene, materials, collision and ground contacts.
+// Pure data only: no Three.js objects, scene references, or functions belong here.
+window.QuietAscent = window.QuietAscent || {};
 window.QuietAscent.landscape = {
+  foothills: [
+    ['clearing', {
+      id: 'base_camp',
+      x: -8.0,
+      z: 88.0,
+      y: 0.0,
+      radius: 14.0,
+      flatRadius: 12.8,
+      blendRadius: 20.0,
+      excludeFoliageRadius: 13.5,
+      kind: 'campsite',
+    }],
+    ['clearing', {
+      id: 'discovery_nook',
+      x: -24.5,
+      z: -84.5,
+      y: 8.5,
+      radius: 4.5,
+      flatRadius: 4.0,
+      blendRadius: 7.0,
+      excludeFoliageRadius: 5.0,
+      kind: 'discovery',
+    }],
+    ['clearing', {
+      id: 'woodland_camp',
+      x: 46.0,
+      z: -152.0,
+      y: 19.0,
+      radiusX: 12.6,
+      radiusZ: 10.2,
+      flatFrac: 0.88,
+      blendFrac: 1.32,
+      kind: 'campsite',
+    }],
+    ['vista', {
+      benchId: 'woodland-overlook-bench', lipX: 58.2, lipY: 19, z: -152, halfWidth: 12,
+      north: 2, south: 1.55, floor: -23,
+    }],
+    ['trail', {
+      id: 'stage1_trailhead',
+      waypoints: [
+        [-8.0, 92.0, 0.0, 4.5, 'dirt'],
+        [-8.0, 76.0, 0.0, 3.2, 'dirt'],
+        [-13.5, 65.5, 0.0, 3.1, 'dirt'],
+        [-18.0, 55.0, 0.0, 3.1, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'stage2_slopes',
+      waypoints: [
+        [-18.0, 55.0, 0.0, 3.1, 'dirt'],
+        [-18.5, 45.0, 1.35, 3.0, 'dirt'],
+        [-13.0, 36.5, 2.45, 3.0, 'dirt'],
+        [-4.5, 32.5, 1.9, 3.0, 'dirt'],
+        [3.5, 28.5, 1.55, 3.0, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'stage3_walkway',
+      waypoints: [
+        [3.5, 28.5, 1.55, 3.0, 'dirt'],
+        [5.0, 21.5, 1.55, 3.0, 'walkwayDip'],
+        [6.5, 14.5, 1.55, 3.0, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'stage4_woods',
+      waypoints: [
+        [6.5, 14.5, 1.55, 3.0, 'dirt'],
+        [10.5, 5.5, 1.25, 3.1, 'dirt'],
+        [8.0, -3.5, 0.75, 3.1, 'dirt'],
+        [2.0, -10.5, 0.35, 3.1, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'stage5_creek',
+      waypoints: [
+        [2.0, -10.5, 0.35, 3.1, 'dirt'],
+        [0.0, -18.5, -1.1, 4.8, 'creek'],
+        [-2.0, -27.5, 0.9, 3.2, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'stage6_rock_bends',
+      waypoints: [
+        [-2.0, -27.5, 0.9, 3.2, 'dirt'],
+        [-10.5, -35.5, 2.0, 3.1, 'dirt'],
+        [-15.5, -45.5, 3.1, 3.1, 'dirt'],
+        [-14.0, -56.5, 4.0, 3.1, 'dirt'],
+        [-4.5, -63.0, 4.9, 3.1, 'dirt'],
+        [7.0, -66.5, 5.7, 3.1, 'dirt'],
+        [11.5, -75.5, 6.5, 3.1, 'dirt'],
+        [2.0, -82.5, 7.2, 3.1, 'dirt'],
+        [-10.5, -86.5, 8.0, 3.1, 'dirt'],
+        [-15.5, -94.0, 9.2, 3.1, 'dirt'],
+        [-5.5, -100.5, 10.6, 3.1, 'dirt'],
+        [2.5, -106.5, 11.2, 3.2, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'stage7_upper_river',
+      waypoints: [
+        [2.5, -106.5, 11.2, 3.2, 'dirt'],
+        [3.5, -115.0, 9.6, 5.2, 'upperRiver'],
+        [-2.0, -124.5, 9.6, 5.4, 'upperRiver'],
+        [-7.5, -134.5, 9.6, 5.4, 'upperRiver'],
+        [-4.0, -143.5, 13.8, 3.2, 'rocky'],
+        [4.5, -148.0, 15.6, 3.0, 'rocky'],
+        [13.5, -151.0, 17.2, 3.0, 'dirt'],
+        [22.0, -152.0, 18.2, 3.1, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'stage8_reveal_approach',
+      waypoints: [
+        [22.0, -152.0, 18.2, 3.1, 'dirt'],
+        [30.0, -152.0, 18.75, 3.4, 'dirt'],
+        [37.5, -152.0, 19.0, 4.5, 'dirt'],
+        [46.0, -152.0, 19.0, 8.0, 'dirt'],
+        [54.5, -152.0, 19.0, 5.5, 'dirt'],
+      ],
+    }],
+    ['trail', {
+      id: 'discovery_spur',
+      waypoints: [
+        [-10.5, -86.5, 8.0, 2.4, 'dirt'],
+        [-18.5, -85.5, 8.3, 2.4, 'dirt'],
+        [-24.5, -84.5, 8.5, 4.0, 'dirt'],
+      ],
+    }],
+  ],
+  fen: [
+    ['trail', {
+      id: 'woodland_descent',
+      waypoints: [
+        [45, -152, 19], [45, -163, 19], [39, -173, 16],
+        [27, -180, 13], [20, -190, 10], [20, -198, 9],
+      ],
+    }],
+    ['trail', {
+      id: 'fen_walk', kind: 'marsh', halfWidth: 7,
+      waypoints: [[20, -198, 9], [20, -220, 9], [36, -236, 9], [46, -236, 9],
+        [46, -250, 9], [36, -250, 9], [21, -265, 9], [6, -272, 9]],
+    }],
+    ['trail', {
+      id: 'alder_spur', kind: 'marsh', halfWidth: 5,
+      waypoints: [[20, -217, 9], [6, -222, 10], [-8, -227, 13],
+        [-17, -233, 15], [-27, -233, 16], [-29, -241, 17], [-27, -250, 16], [-15, -251, 15],
+        [-4, -255, 14], [8, -256.5, 11], [12.5, -259, 10], [12, -264, 9], [9, -268, 9]],
+    }],
+    ['clearing', { id: 'sun_pool', x: 6, z: -272, y: 9, radius: 11 }],
+    ['trail', {
+      id: 'alder_bank',
+      waypoints: [[6, -272, 9], [-3, -283, 9], [-6, -292, 10],
+        [2, -301, 11.4], [13, -307, 10.8], [15, -316, 9.8], [6, -327, 9]],
+    }],
+  ],
+  reeds: [
+    ['trail', {
+      id: 'reed_walk', kind: 'marsh', halfWidth: 6,
+      waypoints: [[6, -327, 9], [17, -338, 9], [17, -351, 9], [35, -351, 9],
+        [40, -356, 9], [40, -365, 9], [25, -365, 9], [6, -384, 9]],
+    }],
+  ],
+  slate: [
+    ['trail', {
+      id: 'slate_rise', kind: 'rocky',
+      waypoints: [[6, -384, 9], [6, -397, 10.5], [6, -406, 21],
+        [6, -415, 23], [16, -424, 25], [19, -433, 27]],
+    }],
+    ['trail', {
+      id: 'slate_bench', kind: 'rocky', halfWidth: 6,
+      waypoints: [[6, -399, 10], [15, -399, 10]],
+    }],
+    ['trail', {
+      id: 'slate_rim', kind: 'rocky', halfWidth: 4,
+      waypoints: [[15, -407, 21], [6, -407, 21]],
+    }],
+  ],
+  cuts: [
+    ['cut', { x: 5.0, z: 21.5, rx: 4.0, rz: 5.2, depth: 1.25 }],
+    ['cut', { x: 0.2, z: -145.8, rx: 2.6, rz: 2.6, depth: 1.8 }],
+  ],
+  reedPoolWater: {
+    id: 'reed_pool', points: [[17, -340], [17, -351], [35, -351], [40, -356], [40, -365], [25, -365], [14, -375]],
+    waterLevel: 8.45, marsh: true, wadeDepth: 0.45, innerWidth: 7, outerWidth: 10,
+    bounds: { minX: 3, maxX: 51, minZ: -386, maxZ: -329 },
+  },
+  fenWater: {
+    id: 'alder_fen', points: [[20, -215], [30, -234], [36, -243], [30, -250]],
+    waterLevel: 8.45, marsh: true, wadeDepth: 0.45, innerWidth: 16, outerWidth: 20,
+    bounds: { minX: -1, maxX: 53, minZ: -270, maxZ: -194 },
+  },
+  slateCamp: {id:'slate_camp',kind:'campsite',x:19,z:-433,y:27,radius:10},
+  woodland2: [
+    ['clearing', {id:'canyon_rim',kind:'campsite',x:70,z:-708,y:68,radius:11}],
+    // Open northwards, keeping the wooded divide above the far bank.
+    ['vista', {
+      benchId:'finch-bench', lipX:33, lipY:50, z:-584, halfWidth:8,
+      north:2.35, south:.105, floor:9, feather:3.5,
+    }],
+  ],
+  canyons: [
+    ['clearing', {id:'sunward',kind:'campsite',x:101,z:-970,y:66,radius:11}],
+  ],
+  mountains: {
+    woodland: {x:248,z:-200,radius:98,shoulder:{x:-102,y:-16,z:18,r:34,h:46,snow:false}},
+    canyon: {x:305,z:-822,radius:160,shoulder:{x:-58,y:-16,z:-92,r:68,h:147,snow:false}},
+  },
   trails: [
     {id:'cedar_rise',halfWidth:2.8,kind:'dirt',waypoints:[[19,-433,27],[22,-447,29],[9,-463,32],[9,-474,33],
       [-12,-485,35],[0,-501,39],[0,-515,40],[0,-522,40]]},
@@ -165,5 +376,286 @@ window.QuietAscent.landscape = {
     cacti: [[68,730],[71,759],[78,774],[81,797],[71,815],[86,859],
       [73,898],[66,915],[82,920],[89,930],[77,949],[96,982],[106,975]],
     rimCacti: [[36,782],[54,829],[22,904],[35,925],[62,938]],
+    // Approach & washout lips: [x, start, end, topY, width, joinsTrail]
+    lips: [
+      [64, 733, 737.5, 64, 12, false],
+      [64, 746.5, 751, 64, 12, true],
+      [82, 865, 869, 54, 10, false],
+      [82, 883, 887, 54, 10, false],
+    ],
+    grassCount: 80,
+    ranges: [-1, 1],
+  },
+  // Pure level data for all structures, platforms, props, campsites and views.
+  // No Three.js objects or scene references belong here.
+  sections: {
+    baseCamp: {
+      cabin: { id: 'base-camp-cabin', x: -16.6, z: 92.0, rotY: 0.48 },
+      shed: { id: 'base-camp-shed', x: 0.4, z: 91.2, rotY: -0.52 },
+      trailMap: {
+        id: 'trail-map-base',
+        pos: [-11.8, 0, 82.0],
+        rotY: 0.38,
+        locationTag: 'PINEHEAD BASE CAMP — FOOTHILLS TRAILHEAD',
+        elevTag: 'TRAILHEAD',
+        notePin: { x: 569, y: 166, rot: 0.1 },
+        note: {
+          title: 'Trailhead Register',
+          body:
+            'The foothills trail to Woodland Camp winds through the trees, across the shallow creek, up the wooded valley, and over the northern river crossing. Follow the dirt footpath and coral-ribbon cairns.\n\nYou will not catch sight of the mountain down here in the woods. Take your time, enjoy the walk, and wait for the clearing at the top of the ridge.',
+          signature: '- Pinehead Warden',
+        },
+      },
+      archway: { x: -8, y: 0, z: 75.5 },
+      pennant: { from: [-10.6, 1.2, 75.5], to: [-5.4, 1.2, 75.5], postHeight: 2.7 },
+      flowers: [
+        [-12.8, 79.2, 0xef6c84, 1.15],
+        [-3.1, 78.8, 0xf28c5c, 1.15],
+        [-2.2, 87.5, 0xef6c84, 1.15],
+        [-14.0, 86.0, 0xf2b84b, 1.15],
+      ],
+      campsite: {
+        id: 0,
+        name: 'Pinehead Base Camp',
+        elevationLabel: 'Foothills',
+        pos: [-8, 0, 88],
+        tentOffset: null,
+        fireOffset: [2.8, 0, -2.2],
+        spawnPos: [-8, 0.08, 92.0],
+        triggerRadius: 9.0,
+      },
+    },
+    enclosedWoodland: {
+      cairnsBefore: [
+        { edge: 'stage1_trailhead', t: 0.62, lateral: 0.95, bird: true },
+        { edge: 'stage2_slopes', t: 0.52, lateral: -0.95, bird: true },
+      ],
+      platforms: [
+        [4.4, 1.6, 25.0, 3.2, 0.42, 4.8, -0.22, 'wood'],
+        [5.8, 1.6, 17.8, 3.2, 0.42, 4.8, -0.22, 'wood'],
+      ],
+      cairnsAfter: [
+        { edge: 'stage4_woods', t: 0.62, lateral: 0.95, bird: true },
+      ],
+      flowers: [
+        { edge: 'stage1_trailhead', t: 0.85, lateral: -0.95, color: 0xf2b84b, scale: 1.05 },
+        { edge: 'stage2_slopes', t: 0.36, lateral: -0.95, color: 0xef6c84, scale: 1.05 },
+        { edge: 'stage4_woods', t: 0.25, lateral: -0.95, color: 0xf28c5c, scale: 1.05 },
+        { edge: 'stage4_woods', t: 0.78, lateral: -0.95, color: 0xf2b84b, scale: 1.05 },
+      ],
+    },
+    rockyCreek: {
+      stones: 'creek',
+      cairns: [[-4.8, -28.0, true]],
+    },
+    woodlandInterior: {
+      cairns: [[-5.5, -65.2, true], [-9.5, -88.2, false]],
+      flowers: [
+        [-15.5, -52.5, 0xf2b84b, 1.1],
+        [8.5, -71.0, 0xef6c84, 1.1],
+        [-12.5, -90.5, 0xf28c5c, 1.1],
+      ],
+      nook: {
+        node: 'discovery_nook',
+        blossomTree: { id: 'discovery-blossom-tree', angle: -2.6, rFrac: 0.75, scale: 0.88, embed: 0.2, height: 4.0, radius: 0.5 },
+        bench: {
+          id: 'discovery-nook-bench', angle: 1.8, rFrac: 0.28, rotY: 0.72,
+          seatOffset: [0.09, 0, -0.08], seatYaw: Math.PI / 2 + 0.72,
+          lookOffset: [5, 1, -4.4], camDist: 4.2, camFov: 58, camPitch: -0.12,
+          radius: 2.4, promptText: 'Sit on Bench',
+        },
+        cairn: { angle: 0.7, rFrac: 0.65, bird: true },
+        flowers: [
+          { angle: 2.9, rFrac: 0.3, color: 0xef6c84, scale: 1.2 },
+          { angle: -0.6, rFrac: 0.5, color: 0xf2b84b, scale: 1.15 },
+        ],
+      },
+    },
+    rockyAscent: {
+      approachStones: 'approach',
+      logCrossing: [-1.8, 12.0, -124.2, 2.0, 7.6, 0.34],
+      exitStones: 'exit',
+      platforms: [
+        [-3.8, 14.3, -143.6, 3.0, 0.45, 5.6, -1.04, 'wood'],
+        [4.6, 15.9, -148.0, 3.0, 0.45, 5.6, -1.04, 'wood'],
+      ],
+      cairns: [[14.5, -149.8, true]],
+    },
+    mountainReveal: {
+      terrace: {
+        pos: [55.4, 19.1, -152.0], width: 4.2, height: 'auto', depth: 9.4, rotY: 0, style: 'stone',
+        railing: { id: 'woodland-overlook-railing', localX: 1.8, localZ: 0 },
+      },
+      bench: {
+        id: 'woodland-overlook-bench',
+        pos: [55.0, 19.1, -152.0], rotY: 0,
+        seatPos: [55.12, 19.1, -152.0], seatYaw: Math.PI / 2,
+        lookMountain: 'woodland', lookY: 86,
+        camDist: 7.4, camFov: 72, camPitch: -0.44, boomPitch: 0.36,
+        radius: 2.4, promptText: 'Sit on Bench',
+      },
+      blossomTree: { id: 'woodland-blossom-tree', x: 38.0, z: -157.5, scale: 0.95, embed: 0.1, height: 4.4, radius: 0.55 },
+      pennant: { from: [38.5, 19.0, -146.0], to: [49.5, 19.0, -146.0], postHeight: 3.0 },
+      cairns: [[51.2, -157.2, true]],
+      flowers: [
+        [40.5, -147.5, 0xef6c84, 1.1],
+        [52.0, -148.2, 0xf2b84b, 1.1],
+        [49.0, -157.5, 0xf28c5c, 1.1],
+      ],
+      trailMap: {
+        id: 'trail-map-woodland',
+        pos: [48.8, 19.0, -155.4],
+        rotY: -0.55,
+        locationTag: 'WOODLAND CAMP — FIRST RIDGE OVERLOOK',
+        elevTag: 'FIRST RIDGE',
+        notePin: { x: 569, y: 166, rot: 0.14 },
+        note: {
+          title: 'First Sight of the Peak',
+          body:
+            'There it is. All morning through the foothills you could barely see past the pines, and then the ridge opens and the whole mountain stands right across the valley.\n\nTake the path between the tent and the map board. Past the first missing planks, the boardwalk bends right. I like to take the rocks on the left. Around the bluff the boards disappear, and for a stretch all you can hear is the wind in the alders. Look for coral ribbons on the shelves above the clearing. Rest by the fire as long as you like—the mountain is not going anywhere.',
+          signature: '- Arlo',
+        },
+      },
+      campsite: {
+        id: 1,
+        name: 'Woodland Camp',
+        elevationLabel: 'First Ridge',
+        pos: [45.5, 19.0, -152.0],
+        tentOffset: [-4.0, 0, -4.4],
+        tentRot: 0.45,
+        tentMat: 'warm',
+        fireOffset: [-0.5, 0, -1.0],
+        spawnPos: [39.0, 19.08, -152.0],
+        triggerRadius: 11.5,
+      },
+    },
+    woodlandOne: {
+      entryCairns: [[46.6, -162, true], [26, -179, false], [18.3, -195, false]],
+      fenBoardwalks: 'fen',
+      spurStones: 'spur',
+      spurCairnIndices: [0, 6, 7, 13],
+      midCairns: [[-27, -242, true], [17, -266, true]],
+      bench: {
+        id: 'alder-fen-bench',
+        pos: [6, 9, -278], rotY: 0.69,
+        seatPos: [6.09, 9, -278.08], seatYaw: Math.PI / 2 + 0.69,
+        lookTarget: [17.2, 14.2, -285.6],
+        camDist: 7.4, camFov: 64, camPitch: -0.34,
+        radius: 2.4, promptText: 'Sit on Bench',
+      },
+      flowers: [
+        [1, -276, 0xffdc88, 1.35], [2, -275, 0xffdc88, 1.35],
+        [8, -279, 0xffdc88, 1.35], [12, -278, 0xffdc88, 1.35],
+        [7, -265, 0xffdc88, 1.35], [5, -266, 0xffdc88, 1.35],
+      ],
+      bankCairns: [[-4, -292, true], [12, -309, false], [4, -326, true]],
+      reedsBoardwalks: 'reeds',
+      postReedsCairns: [[4, -385, true]],
+      brokenStairs: {
+        x: 6, startZ: -390, baseY: 9.8, run: 0.5, rise: 0.25, width: 3.6,
+        upperStart: 32, flights: [[0, 13], [32, 55]],
+        landing: { z: -418.95, y: 23.8, width: 3.6, depth: 2.4, eastSteps: [23.66, 23.52] },
+        wreck: {
+          x: 5.6, z: -400, rotY: -0.38, depth: 3.6,
+          planks: [[3, -398, 2.3, 0.7], [7, -402.6, 3.5, -0.2], [4, -402.4, 2.1, -0.65], [8.2, -399, 3, 1.1], [5, -397.6, 1.8, 0.12]],
+          rail: [5, -400, 4.8, 0.76],
+        },
+        // [x, z, y, width, hasCairn]
+        ledges: [
+          [11.8, -396.7, 14.75, 6.4, true],
+          [12.8, -399, 16.5, 7.4, false],
+          [12, -401.3, 18.25, 7.1, false],
+          [12.8, -403.6, 19.75, 7.8, false],
+          [11.8, -405.9, 20.95, 6.8, true],
+        ],
+        exitCairns: [[12, -409, true], [15, -425, true]],
+      },
+      trailMap: {
+        id: 'trail-map-slate', pos: [24, 27, -433], rotY: -0.85,
+        locationTag: 'SLATE CAMP — ABOVE ALDER FEN', elevTag: 'SLATE RIDGE',
+        notePin: { x: 569, y: 166, rot: -0.12 },
+        note: {
+          title: 'Above the Alders',
+          body: 'I came up here with wet socks and a pocket full of alder cones. I hung the socks by the fire. The cones opened in the warmth.\n\nThere are tiny winged seeds all through my bedroll now.',
+          signature: '- Arlo',
+        },
+      },
+      campsite: {
+        id: 2, name: 'Slate Camp', elevationLabel: 'Above Alder Fen',
+        pos: [19, 27, -433], spawnPos: [22, 27.08, -430], triggerRadius: 7,
+        tentOffset: [-4, 0, -3], tentRot: 0.75, tentMat: 'teal',
+        fireOffset: [0, 0, -1],
+      },
+    },
+    woodlandTwo: {
+      cairns: [
+        [20.9, -449, false], [1.9, -500, false], [1.9, -548, false],
+        [-13.1, -569, false], [11.9, -632, false], [34.9, -690, false],
+      ],
+      brokenBridge: { z: -530, halfSpan: 9, deckY: 40 },
+      rapids: { z: -530, count: 55, startX: -30, stepX: 2.5 },
+      crewShelter: {
+        x: 49, y: 40, z: -485,
+        hook: {
+          id: 'crew-hook', position: [49, 41, -484], radius: 4.3,
+          promptText: 'Take traverse hook and read notice',
+          note: {
+            title: 'Upper Woodland Trail',
+            body: 'The spring floods took the lower bridge again. Repairs will have to wait until the river settles.\n\nThe old traverse anchors upstream are still sound. Take a hook if you need one.\n\nLook for the brass rings. Catch a ring in mid-air, then release on the upswing.',
+            signature: '— Trail Crew',
+          },
+        },
+      },
+      birds: [[32.8, 51.1, -582], [32.8, 51.1, -586.5]],
+      bench: {
+        id: 'finch-bench', pos: [30, 50, -584], interactPos: [30, 50, -584.4], rotY: 0,
+        seatPos: [30.12, 50, -584.26], seatYaw: Math.PI / 2,
+        lookTarget: [70, 51, -604], camDist: 6.4, camFov: 66, camPitch: -0.19, boomPitch: 0.33,
+        radius: 2.4, promptText: 'Sit on Bench',
+      },
+      note: {
+        id: 'finch-note', pos: [30, 50.53, -583.35], interactPos: [30, 50, -583.24],
+        rotY: 0.18, radius: 1.65, promptText: 'Read folded note',
+        note: {
+          title: 'A quiet hour',
+          body: 'I sat here long enough for the birds to forget about me.\n\nTurns out there are quite a lot of them.',
+          signature: '— Arlo',
+        },
+      },
+      spires: { count: 17, baseX: 104, ampX: 11, startZ: -749, stepZ: 5.8 },
+      overlookRailings: [[32.8, 50, -584], [76, 68, -708]],
+      trailMap: {
+        id: 'trail-map-rim', pos: [66, 68, -713], rotY: 0.45,
+        locationTag: 'CANYON RIM CAMP', elevTag: 'UPPER WOODLAND',
+      },
+      campsite: {
+        id: 3, name: 'Canyon Rim Camp', elevationLabel: 'Above the Canyon',
+        pos: [70, 68, -708], spawnPos: [67, 68.08, -706], triggerRadius: 7,
+        tentOffset: [-1, 0, 4], tentRot: 2.5, tentMat: 'teal', fireOffset: [1, 0, -1],
+      },
+    },
+    canyons: {
+      cairns: [
+        [66, -726, false], [68, -757, false], [70, -768, false],
+        [79, -792, false], [73, -818, false], [83, -860, false],
+        [76, -902, false], [81, -939, false], [78, -969, false],
+      ],
+      bench: {
+        id: 'sun-basin-bench', pos: [88, 52, -926], faceMountain: 'canyon',
+        camDist: 6.6, camFov: 68, camPitch: -0.46, boomPitch: 0.35,
+        radius: 2.4, promptText: 'Sit on Bench',
+      },
+      birds: [[60, 70.2, -939]],
+      trailMap: {
+        id: 'trail-map-sunward', pos: [106, 66, -973], rotY: -1.4,
+        locationTag: 'SUNWARD CAMP', elevTag: 'CANYONS',
+      },
+      campsite: {
+        id: 4, name: 'Sunward Camp', elevationLabel: 'Beyond the Canyons',
+        pos: [101, 66, -970], spawnPos: [100, 66.08, -974], triggerRadius: 7,
+        lookMountain: 'canyon',
+        tentOffset: [-4, 0, 0], tentRot: 1.3, tentMat: 'teal', fireOffset: [1, 0, 1],
+      },
+    },
   },
 };

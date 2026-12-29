@@ -317,11 +317,22 @@
   globalThis.window = globalThis;
   window.addEventListener = () => {};
 
-  // Load game modules in the same order as index.html
+  // Load landscape data with THREE hidden to guarantee level definitions stay pure data.
+  const savedThree = globalThis.THREE;
+  globalThis.THREE = undefined;
+  if (typeof load === 'function') {
+    load('js/landscape.js');
+  } else {
+    const fs = require('fs');
+    const vm = require('vm');
+    vm.runInThisContext(fs.readFileSync('js/landscape.js', 'utf8'), { filename: 'js/landscape.js' });
+  }
+  globalThis.THREE = savedThree;
+
+  // Load remaining game modules in the same order as index.html
   if (typeof load === 'function') {
     load('js/placement.js');
     load('js/builder.js');
-    load('js/landscape.js');
     load('js/landforms.js');
     load('js/woodland2.js');
     load('js/canyons.js');
@@ -333,12 +344,25 @@
   } else {
     const fs = require('fs');
     const vm = require('vm');
-    for (const file of ['js/placement.js', 'js/builder.js', 'js/landscape.js', 'js/landforms.js', 'js/woodland2.js', 'js/canyons.js', 'js/world.js', 'js/trail-map.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
+    for (const file of ['js/placement.js', 'js/builder.js', 'js/landforms.js', 'js/woodland2.js', 'js/canyons.js', 'js/world.js', 'js/trail-map.js', 'js/level.js', 'js/ui.js', 'js/main.js']) {
       vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
     }
   }
 
   const QA = globalThis.QuietAscent;
+  // Verify landscape authoring data contains no functions or Three.js objects.
+  (function assertPureData(value, path) {
+    if (value === null || typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') return;
+    if (typeof value === 'function') throw new Error(`Landscape data contains a function at ${path}`);
+    if (Array.isArray(value)) {
+      value.forEach((v, i) => assertPureData(v, `${path}[${i}]`));
+      return;
+    }
+    if (Object.getPrototypeOf(value) !== Object.prototype) {
+      throw new Error(`Landscape data contains a non-plain object at ${path}`);
+    }
+    for (const [k, v] of Object.entries(value)) assertPureData(v, `${path}.${k}`);
+  })(QA.landscape, 'landscape');
   const scene = new THREE.Scene();
   const world = new QA.MountainWorld(scene, null);
   const level = new QA.Phase1Level(scene, world, null);

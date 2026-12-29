@@ -7,9 +7,6 @@
   const crossings = QA.Landforms.crossings(QA.landscape.crossings.canyons,true);
 
   function terrain(graph) {
-    graph.addEdge({id:'canyon_trail', kind:'rocky', halfWidth:2.1,
-      waypoints:trail.map(([x,s,y])=>[x,-s,y])});
-    graph.addNode({id:'sunward',kind:'campsite',x:101,z:-970,y:66,radius:11});
     const previous = graph.finishHeight;
     graph.finishHeight = (x,z,h) => {
       const s = -z;
@@ -200,7 +197,7 @@
     scene.add(new THREE.Mesh(faces,new THREE.MeshToonMaterial({vertexColors:true})));
   }
 
-  function build(level) {
+  function build(level, canyonSpec, sectionSpec, landforms) {
     const {scene,world,builder} = level;
     const paint = color => new THREE.MeshToonMaterial({color,gradientMap:level.textures?.toonRampSoft || null});
     const layers = [0xe4a46e,0xb76042,0xcc8051,0x964b39,0xc16e48,0xe09862].map(paint);
@@ -258,17 +255,16 @@
         return group;
       },{type:'box',x,z,topY,halfW:w/2,halfD:d/2,surface:'stone'});
     }
-    outcrop(64,733,737.5,64,12);
-    outcrop(64,746.5,751,64,12,true);
-    for (const shelf of rim) outcrop(...shelf);
-    for (const fan of fans) for (const [x,s,y,w] of fan) outcrop(x,s-2.6,s+2.6,y,w);
+    const [lip0, lip1, lip2, lip3] = canyonSpec.lips;
+    outcrop(...lip0);
+    outcrop(...lip1);
+    for (const shelf of canyonSpec.rim) outcrop(...shelf);
+    for (const fan of canyonSpec.fans) for (const [x,s,y,w] of fan) outcrop(x,s-2.6,s+2.6,y,w);
     // Steps cut into the descent, then a shallow ford with a dry line.
-    for (const [x,s,y,w,d] of steps) outcrop(x,s-d/2,s+d/2,y,w);
-    outcrop(82,865,869,54,10);
-    outcrop(82,883,887,54,10);
-    for (const [x,s] of [[66,726],[68,757],[70,768],[79,792],[73,818],[83,860],[76,902],[81,939],[78,969]]) {
-      level._placeCairnAtTerrain(x,-s,false);
-    }
+    for (const [x,s,y,w,d] of canyonSpec.steps) outcrop(x,s-d/2,s+d/2,y,w);
+    outcrop(...lip2);
+    outcrop(...lip3);
+    landforms._placeCairns(level, sectionSpec.cairns);
 
     const sage = paint(0x618858), gold = paint(0xd9a240), bloom = paint(0xe75542);
     function cactus(x,s,size) {
@@ -287,12 +283,12 @@
       }
       mesh(scene,new THREE.DodecahedronGeometry(.13*size),bloom,x,y+1.78*size,-s);
     }
-    for (const [x,s] of cacti) {
+    for (const [x,s] of canyonSpec.cacti) {
       cactus(x,s,.65+.38*(1+Math.sin(s)));
     }
-    for (const [x,s] of rimCacti) cactus(x,s,.92);
-    for (let i=0;i<80;i++) {
-      const [cx,s] = trail[2+i%23];
+    for (const [x,s] of canyonSpec.rimCacti) cactus(x,s,.92);
+    for (let i=0;i<canyonSpec.grassCount;i++) {
+      const [cx,s] = canyonSpec.trail[2+i%23];
       const x = cx+Math.sin(i*13)*(4+i%6), n=s+5*Math.cos(i*1.9);
       const y = world.landscape.plantSite(world,x,-n,.4);
       if (y===null || y<41 || world.distanceToTrail(x,-n)<2.45 || world.getTerrainGradient(x,-n).slope>.75) continue;
@@ -302,24 +298,11 @@
         blade.rotation.z = -j*.55;
       }
     }
-    buildRanges(world,scene,-1);
-    buildRanges(world,scene,1);
-    const bench = new V(88,52,-926);
-    const peak = world.canyonMountain.summit;
-    const yaw = Math.atan2(peak.x-bench.x,peak.z-bench.z);
-    level._addBench(bench,yaw-Math.PI/2);
-    level.interactables.push({
-      id:'sun-basin-bench', type:'bench', position:bench, radius:2.4,
-      seatPos:bench.clone().add(new V(.12*Math.sin(yaw),0,.12*Math.cos(yaw))), seatYaw:yaw,
-      lookTarget:peak, camDist:6.6, camFov:68, camPitch:-.46, boomPitch:.35,
-      promptText:'Sit on Bench',
-    });
-    world.spawnBird(new V(60,70.2,-939));
-    level._addTrailMapBoard({id:'trail-map-sunward',pos:new V(106,66,-973),rotY:-1.4,
-      locationTag:'SUNWARD CAMP',elevTag:'CANYONS'});
-    level._addCampsiteFurnishings({id:4,name:'Sunward Camp',elevationLabel:'Beyond the Canyons',
-      pos:new V(101,66,-970),spawnPos:new V(100,66.08,-974),triggerRadius:7,lookTarget:peak,
-      tentOffset:new V(-4,0,0),tentRot:1.3,tentMat:level.matTentTeal,fireOffset:new V(1,0,1)});
+    for (const side of canyonSpec.ranges) buildRanges(world,scene,side);
+    landforms._placeBench(level, sectionSpec.bench);
+    for (const b of sectionSpec.birds) world.spawnBird(landforms._vec(b));
+    landforms._placeTrailMap(level, sectionSpec.trailMap);
+    landforms._placeCampsite(level, sectionSpec.campsite);
   }
   QA.Canyons = {terrain,build,tint,crossings};
 })(window.QuietAscent);

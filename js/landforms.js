@@ -103,6 +103,24 @@
       }));
     }
 
+    terrain(graph, region) {
+      if (region === 'canyons') {
+        graph.addEdge({
+          id: 'canyon_trail', kind: 'rocky', halfWidth: 2.1,
+          waypoints: this.plan.canyon.trail.map(([x, s, y]) => [x, -s, y]),
+        });
+      }
+      for (const [kind, spec] of this.plan[region]) {
+        switch (kind) {
+          case 'trail': graph.addEdge(spec); break;
+          case 'clearing': graph.addNode(spec); break;
+          case 'vista': graph.addVista(spec); break;
+          case 'cut': graph.addCut(spec); break;
+          default: throw new Error('Unknown terrain feature '+kind);
+        }
+      }
+    }
+
     carveCave(graph) {
       const {id,offset,sections,approach,exit} = this.cave;
       const rows = sections.map(([x,...rest]) => [x+offset,...rest]);
@@ -171,6 +189,220 @@
         rock.castShadow = rock.receiveShadow = true;
         if (this.clearance.fitRock(rock)) level.scene.add(rock);
       }
+      this._buildSections(level);
+    }
+
+    _vec(arr) {
+      return arr ? new V(arr[0], arr[1], arr[2]) : null;
+    }
+
+    _mountainPeak(level, key) {
+      return key === 'woodland' ? level.world.woodlandMountain.summit : level.world.canyonMountain.summit;
+    }
+
+    _placeCairns(level, list) {
+      for (const entry of list) {
+        if (Array.isArray(entry)) {
+          level._placeCairnAtTerrain(entry[0], entry[1], !!entry[2]);
+        } else if (entry.edge) {
+          level.builder.placeOnEdge(entry.edge, { t: entry.t, lateral: entry.lateral },
+            (p) => level._placeCairnAtTerrain(p.x, p.z, !!entry.bird));
+        } else if (entry.node) {
+          level.builder.placeInNode(entry.node, { angle: entry.angle, rFrac: entry.rFrac },
+            (p) => level._placeCairnAtTerrain(p.x, p.z, !!entry.bird));
+        }
+      }
+    }
+
+    _placeFlowers(level, list) {
+      for (const entry of list) {
+        if (Array.isArray(entry)) {
+          level._placeFlowerAt(entry[0], entry[1], entry[2], entry[3]);
+        } else if (entry.edge) {
+          level.builder.placeOnEdge(entry.edge, { t: entry.t, lateral: entry.lateral },
+            (p) => level._placeFlowerAt(p.x, p.z, entry.color, entry.scale));
+        } else if (entry.node) {
+          level.builder.placeInNode(entry.node, { angle: entry.angle, rFrac: entry.rFrac },
+            (p) => level._placeFlowerAt(p.x, p.z, entry.color, entry.scale));
+        }
+      }
+    }
+
+    _placePlatforms(level, list) {
+      for (const [x, y, z, w, h, d, rotY, style] of list) {
+        level._addBoxPlatform(new V(x, y, z), w, h, d, rotY, style);
+      }
+    }
+
+    _placeBlossomTree(level, spec) {
+      const mount = (x, z) => {
+        const tree = level.world.createBroadleafTree(spec.scale, true);
+        level.builder.mountGround(tree, {
+          id: spec.id, x, z, embed: spec.embed,
+          layer: 'structure', solid: true, height: spec.height,
+          footprint: { type: 'circle', radius: spec.radius },
+          conflictPolicy: 'warn',
+        });
+      };
+      if (spec.node) {
+        level.builder.placeInNode(spec.node, { angle: spec.angle, rFrac: spec.rFrac }, (p) => mount(p.x, p.z));
+      } else {
+        mount(spec.x, spec.z);
+      }
+    }
+
+    _placeBench(level, spec) {
+      if (spec.node) {
+        level.builder.placeInNode(spec.node, { angle: spec.angle, rFrac: spec.rFrac }, (p) => {
+          level._addBench(p, spec.rotY);
+          level.interactables.push({
+            id: spec.id, type: 'bench', position: new V(p.x, p.y, p.z),
+            seatPos: new V(p.x, p.y, p.z).add(this._vec(spec.seatOffset)),
+            seatYaw: spec.seatYaw,
+            lookTarget: new V(p.x, p.y, p.z).add(this._vec(spec.lookOffset)),
+            camDist: spec.camDist, camFov: spec.camFov, camPitch: spec.camPitch,
+            radius: spec.radius, promptText: spec.promptText,
+          });
+        });
+        return;
+      }
+      const pos = this._vec(spec.pos);
+      if (spec.faceMountain) {
+        const peak = this._mountainPeak(level, spec.faceMountain);
+        const yaw = Math.atan2(peak.x - pos.x, peak.z - pos.z);
+        level._addBench(pos, yaw - Math.PI / 2);
+        level.interactables.push({
+          id: spec.id, type: 'bench', position: pos, radius: spec.radius,
+          seatPos: pos.clone().add(new V(0.12 * Math.sin(yaw), 0, 0.12 * Math.cos(yaw))),
+          seatYaw: yaw, lookTarget: peak,
+          camDist: spec.camDist, camFov: spec.camFov, camPitch: spec.camPitch, boomPitch: spec.boomPitch,
+          promptText: spec.promptText,
+        });
+        return;
+      }
+      level._addBench(pos, spec.rotY || 0);
+      const lookTarget = spec.lookMountain
+        ? this._mountainPeak(level, spec.lookMountain).clone().setY(spec.lookY)
+        : this._vec(spec.lookTarget);
+      const item = {
+        id: spec.id, type: 'bench',
+        position: spec.interactPos ? this._vec(spec.interactPos) : pos,
+        seatPos: this._vec(spec.seatPos), seatYaw: spec.seatYaw,
+        lookTarget, camDist: spec.camDist, camFov: spec.camFov, camPitch: spec.camPitch,
+        radius: spec.radius, promptText: spec.promptText,
+      };
+      if (spec.boomPitch !== undefined) item.boomPitch = spec.boomPitch;
+      level.interactables.push(item);
+    }
+
+    _placeTrailMap(level, spec) {
+      const cfg = { ...spec, pos: this._vec(spec.pos) };
+      level._addTrailMapBoard(cfg);
+    }
+
+    _placeCampsite(level, spec) {
+      const tentMats = { warm: level.matTentWarm, teal: level.matTentTeal };
+      const cfg = {
+        id: spec.id, name: spec.name, elevationLabel: spec.elevationLabel,
+        pos: this._vec(spec.pos),
+        tentOffset: this._vec(spec.tentOffset),
+        fireOffset: this._vec(spec.fireOffset),
+        spawnPos: this._vec(spec.spawnPos),
+        triggerRadius: spec.triggerRadius,
+      };
+      if (spec.tentRot !== undefined) cfg.tentRot = spec.tentRot;
+      if (spec.tentMat) cfg.tentMat = tentMats[spec.tentMat];
+      if (spec.lookMountain) cfg.lookTarget = this._mountainPeak(level, spec.lookMountain);
+      level._addCampsiteFurnishings(cfg);
+    }
+
+    _buildSections(level) {
+      const s = this.plan.sections;
+      if (!s) return;
+
+      // Base Camp
+      const bc = s.baseCamp;
+      level._addCabin(bc.cabin);
+      level._addGearShed(bc.shed);
+      this._placeTrailMap(level, bc.trailMap);
+      level._addTrailheadArchway(bc.archway);
+      level._addPennantLine(this._vec(bc.pennant.from), this._vec(bc.pennant.to), bc.pennant.postHeight);
+      this._placeFlowers(level, bc.flowers);
+      this._placeCampsite(level, bc.campsite);
+
+      // Enclosed Woodland
+      const ew = s.enclosedWoodland;
+      this._placeCairns(level, ew.cairnsBefore);
+      this._placePlatforms(level, ew.platforms);
+      this._placeCairns(level, ew.cairnsAfter);
+      this._placeFlowers(level, ew.flowers);
+
+      // Rocky Creek
+      this.steppingStones(level, s.rockyCreek.stones);
+      this._placeCairns(level, s.rockyCreek.cairns);
+
+      // Woodland Interior & Discovery Nook
+      const wi = s.woodlandInterior;
+      this._placeCairns(level, wi.cairns);
+      this._placeFlowers(level, wi.flowers);
+      this._placeBlossomTree(level, { ...wi.nook.blossomTree, node: wi.nook.node });
+      this._placeBench(level, { ...wi.nook.bench, node: wi.nook.node });
+      this._placeCairns(level, [{ ...wi.nook.cairn, node: wi.nook.node }]);
+      this._placeFlowers(level, wi.nook.flowers.map(f => ({ ...f, node: wi.nook.node })));
+
+      // Rocky Ascent
+      const ra = s.rockyAscent;
+      this.steppingStones(level, ra.approachStones);
+      const [lx, ly, lz, lw, ll, la] = ra.logCrossing;
+      level._addLogCrossing(new V(lx, ly, lz), lw, ll, la);
+      this.steppingStones(level, ra.exitStones);
+      this._placePlatforms(level, ra.platforms);
+      this._placeCairns(level, ra.cairns);
+
+      // Mountain Reveal / Woodland Camp
+      const mr = s.mountainReveal;
+      const t = mr.terrace;
+      const terrace = level._addBoxPlatform(this._vec(t.pos), t.width, t.height, t.depth, t.rotY, t.style);
+      level._addOverlookRailing(terrace, t.railing);
+      this._placeBench(level, mr.bench);
+      this._placeBlossomTree(level, mr.blossomTree);
+      level._addPennantLine(this._vec(mr.pennant.from), this._vec(mr.pennant.to), mr.pennant.postHeight);
+      this._placeCairns(level, mr.cairns);
+      this._placeFlowers(level, mr.flowers);
+      this._placeTrailMap(level, mr.trailMap);
+      this._placeCampsite(level, mr.campsite);
+
+      // Woodland 1 (Alder Fen, Limestone Hollow, Broken Stairs, Slate Camp)
+      const w1 = s.woodlandOne;
+      this._placeCairns(level, w1.entryCairns);
+      this.boardwalks(level, w1.fenBoardwalks);
+      const spur = this.plan.stones[w1.spurStones];
+      for (const [i, [x, z, y, r]] of spur.entries()) {
+        const rock = level._addRiverBoulder(new V(x, y, z), r, { slate: true });
+        if (rock && w1.spurCairnIndices.includes(i)) {
+          level._placeCairnOn(rock, { angle: i === 13 ? 0 : i === 0 ? Math.PI / 2 : Math.PI, rFrac: 0.72 });
+        }
+      }
+      this._placeCairns(level, w1.midCairns);
+      this._placeBench(level, w1.bench);
+      this._placeFlowers(level, w1.flowers);
+      this._placeCairns(level, w1.bankCairns);
+      level._buildSlatePassage();
+      this.boardwalks(level, w1.reedsBoardwalks);
+      this._placeCairns(level, w1.postReedsCairns);
+      level._buildBrokenStairs(w1.brokenStairs);
+      this._placeCairns(level, w1.brokenStairs.exitCairns);
+      this._placeTrailMap(level, w1.trailMap);
+      this._placeCampsite(level, w1.campsite);
+
+      // Woodland 2 (Crew Shelter, Crossings, Finch Bench, Canyon Rim Camp)
+      const w2 = s.woodlandTwo;
+      this._placeCairns(level, w2.cairns);
+      QA.WoodlandTwo.build(level, w2, this);
+
+      // Canyons (Outcrops, Cacti, Ranges, Sun Basin Bench, Sunward Camp)
+      const cy = s.canyons;
+      QA.Canyons.build(level, this.plan.canyon, cy, this);
     }
 
     _reserveFlow(sheets,top,foot) {

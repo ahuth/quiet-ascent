@@ -16,17 +16,23 @@ A continuous 3D climbing platformer set across a hidden forest grotto and an alp
 
 ## Authoring a landscape
 
-Edit the feature descriptions in [js/landscape.js](js/landscape.js). This data works when opening the game directly from disk. The engine reads it in dependency order, so moving a rock earlier in the file cannot give it priority over a water channel.
+The game separates level authoring into three layers:
+
+1. **Level definitions** ([js/landscape.js](js/landscape.js)) — Pure data describing every trail, clearing, vista, waterway, cascade, cave, structure, platform, campsite, bench, trail map, prop, and distant landmark. No Three.js objects, scene references, or functions are permitted here; `scripts/validate-level.js` loads it with `THREE` undefined and checks that every value is plain data.
+2. **Engine / compiler** ([js/landforms.js](js/landforms.js), [js/builder.js](js/builder.js), [js/placement.js](js/placement.js)) — Compiles `QuietAscent.landscape` in dependency order (terrain & water → clearances → structures & platforms → props & vegetation), resolving ground contacts, collisions, and surface ownership automatically.
+3. **Renderer** ([js/world.js](js/world.js), [js/level.js](js/level.js), [js/woodland2.js](js/woodland2.js), [js/canyons.js](js/canyons.js)) — Owns Three.js meshes, materials, shaders, lighting, and instanced geometry.
 
 | Feature | Author supplies | Engine supplies |
 | --- | --- | --- |
-| Trails | Waypoints, material and width | Terrain corridor and surface paint |
-| Waterways | Polyline, banks and water level | Basin, shoreline, wading and hazard footprint |
+| Trails, clearings & vistas | Waypoints, clearings, vista frames and cuts | Terrain corridor, surface paint and sightline openings |
+| Waterways | Polyline, banks and water level | Enclosed basin, shoreline, wading and hazard footprint |
 | Two-tier cascades | Source path, lips, widths, arcs and receiving pool | Water sheets, middle connection, flow clearance, foam and mist |
 | Decorative rocks | Position, dimensions and stone type | Ground contact when Y is null, geometry fitted around reserved spaces |
 | Cave | Cross sections and shelf elevations | Trail, walls, roof, shelf spans and clear passage for scenery |
-| Stepping stones, canyon shelves and boardwalks | Route, dimensions and elevations | Bedrock or supports, walkable caps and collision |
-| Canyon plants | Horizontal position | Dry supporting surface and clearance |
+| Stepping stones, canyon shelves, boardwalks & crossings | Route, dimensions and elevations | Bedrock or supports, walkable caps, rigging and collision |
+| Structures, campsites, benches & trail maps | Placement data, text and look targets | Grounded foundations, railings, interactables and colliders |
+| Vegetation & wildlife | Horizontal positions or edge/node rules | Dry supporting surface, slope filtering and clearance |
+| Mountains & distant ranges | Coordinates, scale and shoulder profiles | Regional reveal views and layered horizon mesas |
 
 For example, an entry in `rocks` can place a mossy boulder on the ground at X 12 and Z −282.
 
@@ -35,8 +41,6 @@ For example, an entry in `rocks` can place a mossy boulder on the ground at X 12
 ```
 
 [Landforms](js/landforms.js) reserves the space occupied by the spring, waterfall sheets and cave spans before generating scenery. A decorative rock is reshaped to stay on one side of each reserved volume. If its centre is buried, it moves to a nearby clear face. Rigid placements whose declared envelopes intersect the flow are omitted before the builder creates meshes and colliders. This can leave a gap in a route. Foliage avoids the reserved columns.
-
-These rules apply to the feature data and builder mounts. Bespoke scenery that engine code adds directly to Three.js and meshes moved after construction are outside this contract.
 
 ## Authoring water
 

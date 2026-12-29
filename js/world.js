@@ -88,196 +88,19 @@
       this.builder = new window.QuietAscent.WorldBuilder(scene, this);
       this._foliageFinalized = false;
 
-      // Nodes (flat clearings & vista overlooks)
-      this.graph.addNode({
-        id: 'base_camp',
-        x: -8.0,
-        z: 88.0,
-        y: 0.0,
-        radius: 14.0,
-        flatRadius: 12.8,
-        blendRadius: 20.0,
-        excludeFoliageRadius: 13.5,
-        kind: 'campsite',
-      });
-      this.graph.addNode({
-        id: 'discovery_nook',
-        x: -24.5,
-        z: -84.5,
-        y: 8.5,
-        radius: 4.5,
-        flatRadius: 4.0,
-        blendRadius: 7.0,
-        excludeFoliageRadius: 5.0,
-        kind: 'discovery',
-      });
-      this.graph.addNode({
-        id: 'woodland_camp',
-        x: 46.0,
-        z: -152.0,
-        y: 19.0,
-        radiusX: 12.6,
-        radiusZ: 10.2,
-        flatFrac: 0.88,
-        blendFrac: 1.32,
-        kind: 'campsite',
-      });
-
-      this.graph.addVista({
-        benchId: 'woodland-overlook-bench', lipX: 58.2, lipY: 19, z: -152, halfWidth: 12,
-        north: 2, south: 1.55, floor: -23,
-      });
-
-      // Named Trail Edges (8-stage continuous foothill ascent)
-      this.graph.addEdge({
-        id: 'stage1_trailhead',
-        waypoints: [
-          [-8.0, 92.0, 0.0, 4.5, 'dirt'],
-          [-8.0, 76.0, 0.0, 3.2, 'dirt'],
-          [-13.5, 65.5, 0.0, 3.1, 'dirt'],
-          [-18.0, 55.0, 0.0, 3.1, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'stage2_slopes',
-        waypoints: [
-          [-18.0, 55.0, 0.0, 3.1, 'dirt'],
-          [-18.5, 45.0, 1.35, 3.0, 'dirt'],
-          [-13.0, 36.5, 2.45, 3.0, 'dirt'],
-          [-4.5, 32.5, 1.9, 3.0, 'dirt'],
-          [3.5, 28.5, 1.55, 3.0, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'stage3_walkway',
-        waypoints: [
-          [3.5, 28.5, 1.55, 3.0, 'dirt'],
-          [5.0, 21.5, 1.55, 3.0, 'walkwayDip'],
-          [6.5, 14.5, 1.55, 3.0, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'stage4_woods',
-        waypoints: [
-          [6.5, 14.5, 1.55, 3.0, 'dirt'],
-          [10.5, 5.5, 1.25, 3.1, 'dirt'],
-          [8.0, -3.5, 0.75, 3.1, 'dirt'],
-          [2.0, -10.5, 0.35, 3.1, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'stage5_creek',
-        waypoints: [
-          [2.0, -10.5, 0.35, 3.1, 'dirt'],
-          [0.0, -18.5, -1.1, 4.8, 'creek'],
-          [-2.0, -27.5, 0.9, 3.2, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'stage6_rock_bends',
-        waypoints: [
-          [-2.0, -27.5, 0.9, 3.2, 'dirt'],
-          [-10.5, -35.5, 2.0, 3.1, 'dirt'],
-          [-15.5, -45.5, 3.1, 3.1, 'dirt'],
-          [-14.0, -56.5, 4.0, 3.1, 'dirt'],
-          [-4.5, -63.0, 4.9, 3.1, 'dirt'],
-          [7.0, -66.5, 5.7, 3.1, 'dirt'],
-          [11.5, -75.5, 6.5, 3.1, 'dirt'],
-          [2.0, -82.5, 7.2, 3.1, 'dirt'],
-          [-10.5, -86.5, 8.0, 3.1, 'dirt'],
-          [-15.5, -94.0, 9.2, 3.1, 'dirt'],
-          [-5.5, -100.5, 10.6, 3.1, 'dirt'],
-          [2.5, -106.5, 11.2, 3.2, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'stage7_upper_river',
-        waypoints: [
-          [2.5, -106.5, 11.2, 3.2, 'dirt'],
-          [3.5, -115.0, 9.6, 5.2, 'upperRiver'],
-          [-2.0, -124.5, 9.6, 5.4, 'upperRiver'],
-          [-7.5, -134.5, 9.6, 5.4, 'upperRiver'],
-          [-4.0, -143.5, 13.8, 3.2, 'rocky'],
-          [4.5, -148.0, 15.6, 3.0, 'rocky'],
-          [13.5, -151.0, 17.2, 3.0, 'dirt'],
-          [22.0, -152.0, 18.2, 3.1, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'stage8_reveal_approach',
-        waypoints: [
-          [22.0, -152.0, 18.2, 3.1, 'dirt'],
-          [30.0, -152.0, 18.75, 3.4, 'dirt'],
-          [37.5, -152.0, 19.0, 4.5, 'dirt'],
-          [46.0, -152.0, 19.0, 8.0, 'dirt'],
-          [54.5, -152.0, 19.0, 5.5, 'dirt'],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'discovery_spur',
-        waypoints: [
-          [-10.5, -86.5, 8.0, 2.4, 'dirt'],
-          [-18.5, -85.5, 8.3, 2.4, 'dirt'],
-          [-24.5, -84.5, 8.5, 4.0, 'dirt'],
-        ],
-      });
-
+      this.landscape.terrain(this.graph, 'foothills');
       // Keep the original scatter domain stable as the trail grows north.
       this.foothillBounds = this.graph.computeTerrainBounds();
-      this.graph.addEdge({
-        id: 'woodland_descent',
-        waypoints: [
-          [45, -152, 19], [45, -163, 19], [39, -173, 16],
-          [27, -180, 13], [20, -190, 10], [20, -198, 9],
-        ],
-      });
-      this.graph.addEdge({
-        id: 'fen_walk', kind: 'marsh', halfWidth: 7,
-        waypoints: [[20, -198, 9], [20, -220, 9], [36, -236, 9], [46, -236, 9],
-          [46, -250, 9], [36, -250, 9], [21, -265, 9], [6, -272, 9]],
-      });
-      this.graph.addEdge({
-        id: 'alder_spur', kind: 'marsh', halfWidth: 5,
-        waypoints: [[20, -217, 9], [6, -222, 10], [-8, -227, 13],
-          [-17, -233, 15], [-27, -233, 16], [-29, -241, 17], [-27, -250, 16], [-15, -251, 15],
-          [-4, -255, 14], [8, -256.5, 11], [12.5, -259, 10], [12, -264, 9], [9, -268, 9]],
-      });
-      this.graph.addNode({ id: 'sun_pool', x: 6, z: -272, y: 9, radius: 11 });
-      this.graph.addEdge({
-        id: 'alder_bank',
-        waypoints: [[6, -272, 9], [-3, -283, 9], [-6, -292, 10],
-          [2, -301, 11.4], [13, -307, 10.8], [15, -316, 9.8], [6, -327, 9]],
-      });
+      this.landscape.terrain(this.graph, 'fen');
       this.caveOffset = this.landscape.cave.offset;
       this.cave = this.landscape.carveCave(this.graph);
-      this.graph.addEdge({
-        id: 'reed_walk', kind: 'marsh', halfWidth: 6,
-        waypoints: [[6, -327, 9], [17, -338, 9], [17, -351, 9], [35, -351, 9],
-          [40, -356, 9], [40, -365, 9], [25, -365, 9], [6, -384, 9]],
-      });
+      this.landscape.terrain(this.graph, 'reeds');
       this.reedPool = this.graph.addWaterway({
-        id: 'reed_pool', points: [[17, -340], [17, -351], [35, -351], [40, -356], [40, -365], [25, -365], [14, -375]],
-        waterLevel: 8.45, marsh: true, wadeDepth: 0.45, innerWidth: 7, outerWidth: 10,
+        ...this.landscape.plan.reedPoolWater,
         bedHeight: (x, z) => 8.36 + 0.37 * Math.sin(x * 0.6 + z * 0.24)
           + 0.23 * Math.cos(z * 0.78) - 0.6 * Math.exp(-(((z + 346) / 3) ** 2)),
-        bounds: { minX: 3, maxX: 51, minZ: -386, maxZ: -329 },
       });
-      this.graph.addEdge({
-        id: 'slate_rise', kind: 'rocky',
-        waypoints: [[6, -384, 9], [6, -397, 10.5], [6, -406, 21],
-          [6, -415, 23], [16, -424, 25], [19, -433, 27]],
-      });
-      // The washout exposes one continuous rock face across the stair line.
-      // A wide bench at its foot gives a safe return from a missed jump.
-      this.graph.addEdge({
-        id: 'slate_bench', kind: 'rocky', halfWidth: 6,
-        waypoints: [[6, -399, 10], [15, -399, 10]],
-      });
-      this.graph.addEdge({
-        id: 'slate_rim', kind: 'rocky', halfWidth: 4,
-        waypoints: [[15, -407, 21], [6, -407, 21]],
-      });
-      // The wooded divide tapers away at the split and the reunion.
+      this.landscape.terrain(this.graph, 'slate');
       const fenRidge = (x, z) => {
         const crest = 9 + 2 * Math.sin(z * 0.23);
         return (21 + 2 * Math.sin(z * 0.43)) *
@@ -311,15 +134,16 @@
           (1 - THREE.MathUtils.smoothstep(-z, 418, 423));
         return THREE.MathUtils.lerp(y, face, weight);
       };
-      this.graph.addNode({ id: 'slate_camp', kind: 'campsite', x: 19, z: -433, y: 27, radius: 10 });
+      this.graph.addNode(this.landscape.plan.slateCamp);
       for (const trail of this.landscape.plan.trails) this.graph.addEdge(trail);
+      this.landscape.terrain(this.graph, 'woodland2');
       window.QuietAscent.WoodlandTwo.terrain(this.graph);
+      this.landscape.terrain(this.graph, 'canyons');
       window.QuietAscent.Canyons.terrain(this.graph);
       // One broad basin shared by both routes. Small changes in peat height
       // expose islands of sedge between pools, even directly under the boards.
       this.fen = this.graph.addWaterway({
-        id: 'alder_fen', points: [[20, -215], [30, -234], [36, -243], [30, -250]],
-        waterLevel: 8.45, marsh: true, wadeDepth: 0.45, innerWidth: 16, outerWidth: 20,
+        ...this.landscape.plan.fenWater,
         bedHeight: (x, z) => {
           const peat = 8.53 + 0.32 * Math.sin(x * 0.51 + z * 0.23)
             + 0.25 * Math.cos(z * 0.69 - x * 0.11) + 0.14 * Math.sin(x * 1.1 - z * 0.65);
@@ -327,15 +151,11 @@
           const channel = pool(21, -208, 10, 3) + pool(34, -242, 9, 4) + pool(28, -227, 4, 6);
           return Math.min(8.88, peat - channel) + fenRidge(x, z);
         },
-        bounds: { minX: -1, maxX: 53, minZ: -270, maxZ: -194 },
       });
 
       this.landscape.carveWater(this);
 
-      // Local dips under bridges/boardwalks
-      this.graph.addCut({ x: 5.0, z: 21.5, rx: 4.0, rz: 5.2, depth: 1.25 });
-      this.graph.addCut({ x: 0.2, z: -145.8, rx: 2.6, rz: 2.6, depth: 1.8 });
-
+      this.landscape.terrain(this.graph, 'cuts');
       // PASS 2: SKY, CONTINUOUS HEIGHTFIELD + CLIFFS + AUTO-SKIRT + WATER + VISTA
       this._initSharedMaterials();
       this._buildSkyAndLighting();
@@ -355,10 +175,9 @@
       // Two views of the same landmark. Share the rotations so the second
       // view doesn't advance the procedural scenery sequence.
       const rotations = Array.from({length: 5}, () => this.rand() * Math.PI);
-      this.woodlandMountain = this._buildRevealMountain(248, -200, 98, rotations,
-        { x: -102, y: -16, z: 18, r: 34, h: 46, snow: false });
-      this.canyonMountain = this._buildRevealMountain(305, -822, 160, rotations,
-        { x: -58, y: -16, z: -92, r: 68, h: 147, snow: false });
+      const mountain = ({x,z,radius,shoulder}) => this._buildRevealMountain(x,z,radius,rotations,shoulder);
+      this.woodlandMountain = mountain(this.landscape.plan.mountains.woodland);
+      this.canyonMountain = mountain(this.landscape.plan.mountains.canyon);
       this._selectMountainView(0);
       this._buildDistantRanges();
     }
