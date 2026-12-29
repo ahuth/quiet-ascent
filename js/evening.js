@@ -134,8 +134,9 @@
     for (let i = 0; i < ground.index.count; i += 3) {
       const ia = ground.index.getX(i);
       a.fromBufferAttribute(points, ia);
+      if (a.z < -40 && a.z > -64 && Math.abs(a.x)<13) continue;
       if (a.y < .12 || vertInWater[ia] || vertSdf[ia] > 0) continue;
-      if (Math.hypot(a.x,a.z-54)<6 || Math.hypot(a.x,a.z+40)<5) continue;
+      if (Math.hypot(a.x,a.z-84)<6 || Math.hypot(a.x,a.z+68)<5) continue;
       const trailDist = vertDist ? vertDist[ia] : (w.distanceToTrail ? w.distanceToTrail(a.x, a.z) : Infinity);
       if (trailDist < 2.9) continue;
       b.fromBufferAttribute(points, ground.index.getX(i + 1));

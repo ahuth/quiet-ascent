@@ -858,7 +858,7 @@
         if (this.input.hasLookInput) {
           this.lookHintAccum += Math.abs(this.input.lookX) + Math.abs(this.input.lookY);
         }
-        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 43) {
+        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 73) {
           this.moveLookHintDone = true;
         }
       }
@@ -866,7 +866,7 @@
       const nearFirstJumps = this.level.platforms.some(p =>
         Math.hypot(p.position.x-x,p.position.z-z)<5.5 && p.topY>y+.15);
       if (!this.jumpHintDone) {
-        if (this.playerPos.y >= 15) {
+        if (this.playerPos.y >= 29) {
           this.jumpHintDone = true;
         } else if (nearFirstJumps) {
           this.jumpHintShown = true;
@@ -2303,7 +2303,10 @@
 
       const openness = this.world.ridgeExposure(this.playerPos);
       const brookProx = 1 - THREE.MathUtils.smoothstep(this.world.graph.shore(this.playerPos.x,this.playerPos.z),0,17);
-      this.sound.updateAmbience(openness, brookProx * (1 - openness), this.elapsedTime);
+      const [fx,fz] = this.world.landscape.plan.falls.plunge;
+      const fallDistance = Math.hypot(this.playerPos.x-fx,this.playerPos.z-fz);
+      const falls = 1 - THREE.MathUtils.smoothstep(fallDistance,5,34);
+      this.sound.updateAmbience(openness, brookProx * (1 - openness) + 1.4 * falls, this.elapsedTime);
 
       if (render) {
         this.renderer.render(this.scene, this.camera);

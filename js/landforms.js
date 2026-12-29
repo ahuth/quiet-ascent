@@ -102,15 +102,17 @@
       }));
     }
 
-    computeTerrainBounds() { return {minX:-82,maxX:82,minZ:-84,maxZ:88}; }
+    computeTerrainBounds() { return {minX:-103,maxX:103,minZ:-106,maxZ:112}; }
 
     signedDistanceToPlayable(x,z) {
-      return Math.hypot(x * 1.12,z-2) - 66 + 2*Math.sin(x*.21+z*.09) + 2*Math.cos(z*.25);
+      return Math.hypot(x * 1.18,z-3) - 95 + 2*Math.sin(x*.21+z*.09) + 2*Math.cos(z*.25);
     }
 
     shore(x,z) {
       const lake = Math.hypot((x+29)*1.04,(z-12)*.91) - 12 + Math.sin(z*.42+x*.19);
-      return Math.min(lake, this._distanceToPolyline(this.brook.points,x,z)-2.6-.65*Math.sin(x*.48));
+      const plunge = Math.hypot((x-26)*.88,z+13)-5.2 + 3*Math.max(0,-z-17);
+      const channel = Math.abs(x-26-1.3*Math.sin(z*.45)) - 2.1 + Math.max(0,-13-z,z)*1.5;
+      return Math.min(lake,plunge,channel, this._distanceToPolyline(this.brook.points,x,z)-2.6-.65*Math.sin(x*.48));
     }
 
     getGroundHeight(x,z) {
@@ -126,12 +128,44 @@
       y += 6*smooth(-z,2,30) + 5*smooth(north,19-12*lower,21.6+6*lower)
         + 7.6*smooth(north,30-10*upper,33.4+11*upper);
       y += 3*hill(-16,-15,6,7) + 2*hill(19,-32,6,9);
+      // Wooded spurs screen the adjoining hollows. Their low saddles allow
+      // lateral crossings between the lake, ravine and outer forest.
+      y += 12*hill(-15,48,6,18) + 10*hill(15,53,6,13)
+        + 10*hill(-39,32,7,8) + 12*hill(38,34,6,13)
+        + 11*hill(-53,1,7,11) + 13*hill(-28,-21,6,13)
+        + 14*hill(12,-10,6,13) + 15*hill(39,-9,6,17)
+        + 9*hill(-29,-48,8,9) + 10*hill(32,-52,7,12);
+
+      // The spring runs over two benches of bedrock. The lip drops away
+      // ahead of each sheet, leaving room to wade behind the lower fall.
+      const bank = Math.abs(x-26);
+      const ledge = 1 + 7*smooth(-z,17.5,20) + 8*smooth(-z,22.5,27)
+        + .32*Math.max(0,-z-27) + 2*smooth(bank,2.3,6);
+      const gorge = (1-smooth(bank,4,10))*smooth(-z,11,18)*(1-smooth(-z,36,43));
+      y = THREE.MathUtils.lerp(y,ledge,gorge);
       const shore = this.shore(x,z);
       y = THREE.MathUtils.lerp(-.48+.06*roll,y,smooth(shore,-1.7,4.6));
+      // A broken west bank and a longer eastern ramp meet at the spring.
+      // Keep the middle bench continuous beneath the spray.
+      const ramp = smooth(-z,10,32);
+      const shelf = x<26 ? 1.1 + 16*ramp : 1.2 + 18*smooth(-z,8,34);
+      const weight = smooth(bank,4,6.6)*(1-smooth(bank,8,12))
+        * smooth(-z,4,11)*(1-smooth(-z,31,38));
+      y = THREE.MathUtils.lerp(y,shelf,weight);
+      // Fractured upper bluff. Each seam tapers independently toward the
+      // flanks, where a longer route winds up around the exposed rock.
+      const fracture = 1.6*Math.sin(.29*x) + .9*Math.sin(.41*x+.13*z);
+      const seam = -z + fracture * (.12+.88*smooth(Math.abs(x),2,8));
+      const flank = smooth(Math.abs(x),12,32);
+      y += 1.72*smooth(seam,43-5*flank,44+5*flank)
+        + 1.72*smooth(seam,50-6*flank,51+4*flank)
+        + 1.72*smooth(seam,57-4*flank,58+5*flank)
+        + 3.9*smooth(-z,58,67)*smooth(Math.abs(x),7,18);
+      y += 4.3*hill(-9,-51,4,6) + 5*hill(11,-56,4,7);
       // A little bedrock island shelters the far inlet.
       y += 2.25*hill(-30,12,4.7,3.9);
-      y = THREE.MathUtils.lerp(2.8,y,smooth(Math.hypot(x,z-54),7,16));
-      y = THREE.MathUtils.lerp(20,y,smooth(Math.hypot(x,z+40),5.6,9));
+      y = THREE.MathUtils.lerp(2.8,y,smooth(Math.hypot(x,z-84),7,16));
+      y = THREE.MathUtils.lerp(y,30,smooth(-z,58,64)*(1-smooth(Math.abs(x),7,18)));
       y -= 1.8*hill(-2,-33,6,2.8);
       const rim = this.signedDistanceToPlayable(x,z);
       return y + (16+3*Math.sin(x*.14+z*.11))*smooth(rim,-2,6);
@@ -156,12 +190,12 @@
       const ground = (x,z) => new V(x,level.world.getGrottoGroundHeight(x,z),z);
       level.crossings = [];
       level._addCampsiteFurnishings({
-        id:0, name:'Stillwater Trailhead', pos:ground(0,54), spawnPos:ground(0,54),
+        id:0, name:'Stillwater Trailhead', pos:ground(0,84), spawnPos:ground(0,84),
         tentOffset:new V(-4,0,2), fireOffset:new V(4,0,1), triggerRadius:5,
       });
-      level._addTrailheadArchway({x:0,y:2.8,z:53});
+      level._addTrailheadArchway({x:0,y:2.8,z:83});
       level._addCampsiteFurnishings({
-        id:1, name:'Heron Bluff', pos:ground(0,-40), spawnPos:ground(0,-38),
+        id:1, name:'Heron Bluff', pos:ground(0,-68), spawnPos:ground(0,-66),
         tentOffset:new V(-2.5,0,2.8), fireOffset:new V(2,0,1), triggerRadius:5.4,
         lookTarget:new V(104,192,-249),
       });
@@ -170,15 +204,26 @@
           color:0xfff4dd, transparent:true, depthWrite:false,
         }));
         level.builder.mountAir(mesh);
-        level.chimneySmoke.push({mesh,origin:new V(2,20.65,-39),offset:i/11});
+        level.chimneySmoke.push({mesh,origin:new V(2,30.65,-67),offset:i/11});
       }
-      for (const [x,z,r,y] of this.plan.rocks) level._addRiverBoulder(new V(x,y,z),r);
-      level._addLogCrossing(new V(26,1.65,1),1.65,13,-.15);
-      for (const [x,z] of [[-28,12],[-41,22],[17,12],[-22,-43],[8,-36]]) level._placeCairnAtTerrain(x,z,true);
+      this._cascade(level,this.plan.falls);
+      for (const [x,z,r,y] of this.plan.rocks) level._addRiverBoulder(new V(x,Math.max(y,ground(x,z).y+.42),z),r);
+      for (const [x,z,r,top] of [
+        [19,-11,1.9,2.5],[18,-15,2.1,4.45],[19,-18.7,1.9,6.55],
+        [34,-12,1.8,3.2],[34,-16,2.2,6.1],[34,-20,2,9.1],
+        [23,-9,1.6,.58],[27,-6,1.4,.42],[30,-9,1.7,.76],
+        [-5,-42,2.6,21.5],[6,-47,2.8,23.7],[-6,-53,2.4,25.5],
+        [5,-59,2.6,28.1],[-12,-60,3.4,29.1],
+      ]) {
+        const groundY = ground(x,z).y;
+        level._addRiverBoulder(new V(x,Math.max(top,groundY+.65),z),r,{limestone:true});
+      }
+      level._addLogCrossing(new V(21,1.65,1.2),1.65,11,.18);
+      for (const [x,z] of [[-28,12],[-44,19],[17,12],[-19,-40],[8,-36]]) level._placeCairnAtTerrain(x,z,true);
       for (const [x,z] of [[-30,12],[-43,-8],[-39,-12],[-47,-14],[38,19],[18,-42]]) {
         this._placeBlossomTree(level,{id:'dogwood-'+x,x,z,scale:1.25,embed:.36,height:5,radius:.42});
       }
-      for (const [x,z,tx,tz] of [[-43,17,-24,9],[4,-44,104,-249]]) {
+      for (const [x,z,tx,tz] of [[-43,17,-24,9],[4,-72,104,-249]]) {
         const pos = ground(x,z);
         const yaw = Math.atan2(tx-x,tz-z);
         level._addBench(pos,yaw-Math.PI/2);
@@ -233,7 +278,7 @@
       ] : [], 'flow');
     }
 
-    _cascade(level, spec, pool) {
+    _cascade(level, spec) {
       // Animated cel-shaded water for both ribbons and falls.
       const fogColor = level.scene.fog ? level.scene.fog.color : new THREE.Color(0xc8dce8);
       const fogDensity = level.scene.fog ? level.scene.fog.density : 0.0022;
@@ -407,7 +452,7 @@
         return mesh;
       };
 
-      const [px,pz] = pool.points[1];
+      const [px,pz] = spec.plunge;
       const poolY = level.world.getWaterLevel(px,pz);
       const footY = poolY ?? level.world.getGrottoGroundHeight(px,pz);
       if (footY===null || spec.source.length<2) return;

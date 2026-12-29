@@ -394,6 +394,34 @@
     if (!trial.grounded || Math.abs(p.y-.48)>.01 || Math.hypot(p.x+10,p.z-6)>1.4)
       errors.push('Outlet jump missed at '+fps+' fps '+[p.x,p.y,p.z]);
   }
+  function climb(x,z,end,fps,jumps) {
+    const t=Object.assign(Object.create(game),{
+      playerPos:new Vector3(x,world.getGrottoGroundHeight(x,z),z),playerVel:new Vector3(),
+      grounded:true,playerYaw:0,coyoteTimer:.12,jumpBufferTimer:0,normalJumpUpgradeTimer:0,
+      stepTimer:0,crouchGraceTimer:0,input:{moveX:0,moveZ:-1,jumpHeld:true},
+    });
+    const direction = Math.sign(end-z);
+    t.input.moveZ=direction;
+    let n=0;
+    for (let i=0;i<fps*12 && direction*(end-t.playerPos.z)>0;i++) {
+      t.input.jumpPressed=t.grounded && t.playerPos.z<=jumps[n];
+      if (t.input.jumpPressed) n++;
+      t._updatePlayer(1/fps);
+    }
+    if (t.respawning || direction*(end-t.playerPos.z)>0 || !Number.isFinite(t.playerPos.y)) {
+      errors.push('Scramble from '+[x,z]+' failed at '+fps+' Hz near '+[t.playerPos.x,t.playerPos.z]);
+    }
+  }
+  if (level.waterfallMist.length===0 || level.waterfallRipples.length===0)
+    errors.push('Waterfall is missing its plunge pool');
+  for (const fps of [30,60,120]) {
+    // Running jumps over the seams should work across the full central landing.
+    for (const x of [-2,0,2]) climb(x,-38,-65,fps,[-41,-48,-55]);
+    for (const x of [19,33]) climb(x,-8,-34,fps,[-8,-11,-14,-17,-20,-23,-26,-29]);
+    // Walk back out from behind the falling sheet without jumping.
+    climb(26,-17,-9,fps,[]);
+  }
+
   function hike(points, fps, reverse=false) {
     const trial = Object.assign(Object.create(game), {
       playerPos:level.campsites[reverse ? 1 : 0].spawnPos.clone(), playerVel:new Vector3(),
@@ -415,22 +443,22 @@
   }
   // Lake shore, eastern woods and two cross-country approaches.
   const routes=[
-    [[0,45],[-19,38],[-40,29],[-46,18],[-48,7],[-44,-3],[-31,-17],[-27,-23],[-29,-32],[-22,-39],[0,-40]],
-    [[0,48],[4,40],[15,36],[24,27],[31,25],[37,18],[41,1],[37,-6],[26,-10],[22,-17],[20,-30],[10,-39],[0,-40]],
-    [[0,8],[-8,-8],[-16,-15],[-16,-31],[-10,-40],[0,-40]],
-    [[0,8],[0,-12],[17,-18],[19,-35],[0,-40]],
+    [[0,77],[-11,69],[-25,65],[-32,54],[-32,47],[-47,43],[-53,28],[-46,18],[-44,7],[-44,-3],[-55,-11],[-58,-24],[-49,-36],[-39,-40],[-35,-49],[-41,-60],[-34,-72],[-21,-73],[0,-68]],
+    [[0,77],[6,70],[17,67],[26,58],[31,53],[42,44],[50,31],[52,17],[50,4],[52,-9],[48,-23],[39,-32],[37,-41],[46,-52],[38,-64],[23,-68],[0,-68]],
+    [[0,8],[-8,-8],[-16,-15],[-16,-31],[-19,-40],[-20,-56],[-18,-68],[0,-68]],
+    [[0,8],[-8,-8],[-16,-15],[-16,-31],[-16,-40],[0,-39],[21,-43],[19,-62],[0,-68]],
   ];
 
   for (const fps of [30,60,120]) {
     for (const [i,route] of routes.entries()) {
       const issue = hike(route,fps);
       if (issue) errors.push('Route '+i+' at '+fps+' fps '+issue);
-      const back = hike([...route.slice(0,-1).reverse(),[0,54]],fps,true);
+      const back = hike([...route.slice(0,-1).reverse(),[0,84]],fps,true);
       if (back) errors.push('Return '+i+' at '+fps+' fps '+back);
     }
-    if (!hike([[0,-40]],fps)) errors.push('Holding forward reaches camp at '+fps+' fps');
+    if (!hike([[0,-68]],fps)) errors.push('Holding forward reaches camp at '+fps+' fps');
   }
-  for (const [x,z] of [[-34,8],[0,7],[26,1]]) {
+  for (const [x,z] of [[-34,8],[0,7],[26,-13]]) {
     if (world.getWaterLevel(x,z)!==0 || world.getHazardWaterLevel(x,z)!==null)
       errors.push('Expected wading water at '+[x,z]);
   }
@@ -438,10 +466,10 @@
     const {x,z}=rock.position;
     if (rock.topY<=world.getGrottoGroundHeight(x,z)) errors.push('Buried surface at '+[x,z]);
   }
-  for (const [tx,ty,tz] of [[-2.5,20.7,-37.2],[2,24,-39]]) {
+  for (const [tx,ty,tz] of [[-2.5,30.7,-65.2],[2,34,-67]]) {
     for (let i=1;i<195;i++) {
       const t=i/200;
-      if (world.getGrottoGroundHeight(tx*t,61.38+(tz-61.38)*t)>4.46+(ty-4.46)*t) {
+      if (world.getGrottoGroundHeight(tx*t,91.38+(tz-91.38)*t)>4.46+(ty-4.46)*t) {
         errors.push('Terrain obscures camp at '+[tx,ty,tz]);
         break;
       }
@@ -458,5 +486,5 @@
     throw new Error(`Level validation failed (${errors.length} errors)`);
   }
 
-  log('PASS · Four hikes in both directions and the outlet jump at 30/60/120 Hz. Ground, water and sightline checks passed.');
+  log('PASS · Four two-way hikes, outlet jump, waterfall banks, pool exit and bluff scramble at 30/60/120 Hz. Ground, water and sightline checks passed.');
 })();

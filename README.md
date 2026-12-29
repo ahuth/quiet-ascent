@@ -10,7 +10,7 @@ Try it without a route guide. Where did you first leave the dirt? When the smoke
 
 For a second run, try crossing between the lake and the woods halfway up. Watch for walking stretches with no new decision, camera obstructions, slopes that look climbable but stop you, and shortcuts that make the rest of the basin feel unnecessary.
 
-[Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to check ground contacts, wading, an outlet jump, opening sightlines and four two-way hikes at 30, 60 and 120 Hz.
+[Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to check ground contacts, wading, the outlet jump, both waterfall banks, the pool exit, the granite scramble, opening sightlines and four two-way hikes at 30, 60 and 120 Hz.
 
 ## Authoring
 

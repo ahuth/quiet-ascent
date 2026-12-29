@@ -283,7 +283,7 @@
       const d = b.maxZ - b.minZ;
       const cx = (b.minX + b.maxX) * 0.5;
       const cz = (b.minZ + b.maxZ) * 0.5;
-      const wSegs = Math.max(80, Math.min(260, Math.round(w / 0.65)));
+      const wSegs = Math.max(80, Math.min(370, Math.round(w / 0.65)));
       const dSegs = Math.max(160, Math.min(940, Math.round(d / 0.65)));
 
       const geo = new THREE.PlaneGeometry(w, d, wSegs, dSegs);
@@ -376,6 +376,14 @@
           col.lerpColors(cShadeMoss, cLushGrass, patch);
         }
 
+        // Exposed granite runs across the shelves as well as their steep faces.
+        const granite = THREE.MathUtils.smoothstep(-z,36,44) *
+          (1-THREE.MathUtils.smoothstep(-z,60,66)) *
+          (1-THREE.MathUtils.smoothstep(Math.abs(x),10,19));
+        if (granite>0) {
+          rockCol.lerpColors(cCragRock,cCliffHigh,.5+.28*Math.sin(x*.64-z*.37));
+          col.lerp(rockCol,granite*(.68+.28*patch));
+        }
         const c3 = i * 3;
         colors[c3] = col.r;
         colors[c3 + 1] = col.g;
@@ -796,13 +804,15 @@
     }
 
     _buildWoodlandFoliage() {
-      const sample = rand => [rand()*144-72,rand()*148-72];
-      const clear = (x,z) => Math.hypot(x,z-54)<9 || Math.hypot(x,z+40)<9 ||
-        (z>-41 && z<55 && Math.abs(x)<4.3) || (z<-41 && Math.abs(x-4+.48*(z+44))<5);
+      const sample = rand => [rand()*174-87,rand()*198-96];
+      const clear = (x,z) => Math.hypot(x,z-84)<9 || Math.hypot(x,z+68)<9 ||
+        (z>-69 && z<85 && Math.abs(x)<4.3) || (z<-69 && Math.abs(x-4+.48*(z+72))<5) ||
+        (z<-38 && z>-67 && Math.abs(x)<14) ||
+        (z<0 && z>-38 && Math.abs(x-26)<7);
       for (const type of ['broadleafTree','pineTree']) {
         const pine = type === 'pineTree';
-        const trees = window.QuietAscent.Placement.scatterInHabitat(this,type,sample,pine?420:86,this.rand,{
-          minSpacing:pine?3.7:5.2, maxAttempts:6500,
+        const trees = window.QuietAscent.Placement.scatterInHabitat(this,type,sample,pine?830:168,this.rand,{
+          minSpacing:pine?3.7:5.2, maxAttempts:14000,
           exclude:(x,z) => clear(x,z) || this.distanceToTrail(x,z)<2.5 ||
             this.builder.isBlockedForFoliage(x,z,2.3) ||
             (Math.sin(x*.17+z*.09)+Math.cos(.23*z)>.95 && this.graph.signedDistanceToPlayable(x,z)<-8),
@@ -819,7 +829,7 @@
         }
       }
       // Low salal along forest margins, with gaps where the ground is worn.
-      for (let i=0;i<2000;i++) {
+      for (let i=0;i<3900;i++) {
         const [x,z] = sample(this.rand);
         if (clear(x,z) || this.distanceToTrail(x,z)<1.65 || this.graph.shore(x,z)<1 ||
             this.builder.isBlockedForFoliage(x,z,.65) || this.getTerrainGradient(x,z).slope>.76) continue;
