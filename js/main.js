@@ -158,7 +158,7 @@
         this._hideLoadingScreen(true);
         this._initTexturesAndWorld();
         this._initLevel();
-        this._initEveningAndAda();
+        this._initAda();
         this._runLevelValidation();
         this._finishWorldSetup();
         this.input.setVirtualMode(true);
@@ -630,10 +630,7 @@
       this.level = new QA.Phase1Level(this.scene, this.world, this.textures);
     }
 
-    _initEveningAndAda() {
-      if (new URLSearchParams(location.search).get('style') !== 'classic') {
-        QA.applyEvening(this.world, this.level);
-      }
+    _initAda() {
       this.ada = new QA.AdaCharacter(this.scene, this.textures);
     }
 
@@ -678,7 +675,7 @@
         this._initLevel();
 
         await nextFrame();
-        this._initEveningAndAda();
+        this._initAda();
         this._finishWorldSetup();
 
         await nextFrame();

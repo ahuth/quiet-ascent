@@ -108,10 +108,26 @@
     width(z) { return 5.1+.48*Math.sin(z*.41); }
     shore(x,z) { return Math.max(Math.abs(x-this.bend(z))-this.width(z),z-60,-56-z); }
 
+    lookout(x,z) {
+      const {smoothstep:s} = THREE.MathUtils;
+      const north=-z-68;
+      return s(north,3,11)*(1-s(Math.abs(x-4-.56*north),6+.42*north,13+.48*north));
+    }
+
     getGroundHeight(x,z) {
       const {smoothstep:s,lerp} = THREE.MathUtils;
       const hill=(u,v,w,d)=>Math.exp(-(((x-u)/w)**2+((z-v)/d)**2));
       const noise=.47*Math.sin(.21*x+.13*z)+.35*Math.cos(.36*z-.15*x);
+      // Intersect tilted planes to cut a crown, two flanks and a broken toe.
+      const crag=(cx,cz,w,d,h,lean)=>{
+        const a=(x-cx)/w,b=(z-cz)/d;
+        const u=a+lean*b,v=b-.26*a;
+        const face=Math.max(u*.93,-u,v,-v*.86,.74*u+.69*v,-.8*u-.58*v);
+        // An offset lower block breaks the skyline along a diagonal joint.
+        const upper=Math.min(1-.28*u+.16*v,4.6-6*face,2.4-4*(v+.46*u));
+        const lower=Math.min(.57+.13*u-.25*v,4.25-5*face);
+        return h*Math.max(0,upper,lower);
+      };
       const base=3+noise+26*s(-z,-60,62);
       let y=base;
       if (x<0) {
@@ -127,7 +143,9 @@
         // Stagger the fractures and leave broad, forgiving landing shelves.
         let wall=3+5*s(-z,-65,-36)+noise*.36;
         for (const lip of this.plan.ledges) {
-          const edge=lip+1.8*Math.sin(x*.22+lip)+.7*Math.cos(x*.47);
+          const fault=x-46;
+          const center=lip+1.8*Math.sin(46*.22+lip)+.7*Math.cos(46*.47);
+          const edge=center+Math.max(-2,Math.min(1.7,.41*fault*(lip%2?1:-1),2.1-.23*fault));
           wall+=1.84*s(edge-z,0,1.1);
         }
         wall+=5.4*s(-z,40,62);
@@ -135,23 +153,44 @@
       }
       // Buttresses leave alternating shoulders along the eastern climb.
       for (let i=0;i<this.plan.ledges.length;i++) {
-        y+=5.5*hill(i%2 ? 55 : 37,this.plan.ledges[i]-3,4.3,5);
+        const side=i%2?1:-1, lip=this.plan.ledges[i];
+        y+=crag(46+side*10,lip-3,7,7+i%4,7+4*Math.sin(1.8*i),.32*side)
+          +crag(46+side*7,lip,3,4,3.6,-.34*side);
       }
       const dx=Math.abs(x-this.bend(z));
       const bed=this.stage(z)-.72+noise*.12+1.5*s(dx,this.width(z)-1,this.width(z)+1);
-      const bar=1-s(Math.abs(z-30*Math.round(z/30)),2,4);
-      const gravel=lerp(bed,this.stage(z)+.34+noise*.18,Math.max(bar,s(-z,55,56)));
+      // Recess the bed through the entire run. Only the inlet and outlet dry out.
+      const ends=Math.max(s(z,56,59),s(-z,54,56));
+      const gravel=lerp(bed,this.stage(z)+.34+noise*.18,ends);
       y=lerp(y,gravel,(1-s(dx,6,13))*s(z,-62,-55)*(1-s(z,60,67)));
-      // Exposed folds stop the narrow banks becoming continuous footpaths.
-      const rib=s(Math.abs(z-30*Math.round(z/30)),10,15);
-      y+=6*s(Math.abs(x),4,8)*s(dx,5.8,8.7)*(1-s(dx,10,15))*rib*s(z,-58,-50)*(1-s(z,50,58));
-      y+= (12*hill(-17,39,5,22)+13*hill(-19,-28,5,17)+12*hill(21,5,7,19)
-        +10*hill(22,-35,6,12)+9*hill(27,55,7,8));
+      // Stagger bedrock spurs along the outside of the bends. Their toes
+      // start under water so there is no strip of dry ground below the bluff.
+      // Leave the east trail mouth at z=30 and the west one at z=1 open.
+      const east=x>this.bend(z);
+      const bank=dx-this.width(z);
+      if (bank>-.45 && bank<18) {
+        const spur=(center,halfLength,height,lean)=>{
+          const along=Math.abs(z-center+lean*Math.max(0,bank));
+          const taper=1-s(along,halfLength*.53,halfLength);
+          const rise=s(bank,-.45,1.65+.26*Math.sin(z*.66));
+          return height*taper*rise*(1-s(bank,6,18));
+        };
+        const relief=east
+          ? spur(46,10,6.8,.27)+spur(12,11,8,-.31)+spur(-15,12,6,.32)+spur(-42,10,7.2,-.23)
+          : spur(51,8,5.8,.31)+spur(23,13,7.5,-.25)+spur(-21,12,8.4,.32)+spur(-46,9,5.7,-.33);
+        y=Math.max(y,this.stage(z)+relief-.72);
+      }
+      y+=crag(-18,39,7,23,19,.23)+crag(-18,-28,7,20,18,-.18)
+        +crag(22,5,10,20,17,-.23)+crag(22,-35,9,14,16,.28)
+        +crag(26,55,9,10,13,.45)+crag(-14,52,6,8,8,-.35);
+      // The approach opens through a saddle between two tilted granite fins.
+      y+=crag(-12,68,6,6,5,.34)+crag(12,64,7,8,6,-.38);
       y+=9*hill(-61,-16,9,13)+8*hill(62,11,8,15);
       y=lerp(2.8,y,s(Math.hypot(x,z-84),7,14));
       y=lerp(30,y,s(Math.hypot(x,z+68),6,13));
       y-=1.35*hill(-2,-61,5,2.4);
-      return y+18*s(this.signedDistanceToPlayable(x,z),-3,5);
+      const rim=this.signedDistanceToPlayable(x,z);
+      return y+lerp(18*s(rim,-3,5),5.6*s(rim,-1,1.6),this.lookout(x,z));
     }
 
     getWaterLevel(x,z,groundY,hazardsOnly=false) {
@@ -160,7 +199,7 @@
     }
 
     buildWaterSurface(terrain,columns,wet) {
-      // One continuous sloping mesh. Gravel protrudes above the water.
+      // One continuous sloping mesh. Both banks follow the same bends as the bed.
       const geo=super.buildWaterSurface(terrain,columns,wet);
       const vertices=[],indices=[];
       for(let z=-56;z<=60;z+=.5) {
@@ -200,7 +239,7 @@
           const count=Math.ceil(depth/.46), pitch=depth/count;
           for(let i=0;i<count;i++) {
             const plank=new THREE.Mesh(new THREE.BoxGeometry(width+.14*Math.sin(i*5),.16,pitch-.026),
-              i%4===0?level.matDarkWood:level.matWood);
+              level.world.timber || level.matWood);
             plank.position.set(0,-.08,(i+.5)*pitch-depth/2);
             plank.rotation.y=.022*Math.sin(i*7);
             plank.castShadow=plank.receiveShadow=true;
@@ -236,7 +275,6 @@
         id:0, name:'Alder Fork', pos:ground(0,84), spawnPos:ground(0,84),
         tentOffset:new V(-4,0,2), fireOffset:new V(4,0,1), triggerRadius:5,
       });
-      level._addTrailheadArchway({x:0,y:2.8,z:83});
       level._addCampsiteFurnishings({
         id:1, name:'Lantern Ridge', pos:ground(0,-68), spawnPos:ground(0,-66),
         tentOffset:new V(-2.5,0,2.8), fireOffset:new V(2,0,1), triggerRadius:5.4,
@@ -253,14 +291,10 @@
       // Offset the upright so the centre approach stays open.
       level._addTrailFork(1.1,76,'Birch Ridge','Ricky Spur');
       this._ropeBridge(level);
-      for(const start of this.plan.reaches) {
-        for(let i=1;i<=4;i++) {
-          const z=start-i*6;
-          const x=river.bend(z)+.62*Math.sin(z*.48);
-          const pos=new V(x,river.stage(z)+.55,z);
-          if(i===2) level._addLogCrossing(pos,2.25,5.6,Math.atan2(river.bend(z+2)-river.bend(z-2),4));
-          else level._addOutcrop(pos,1.84+.24*Math.sin(z));
-        }
+      for (const [z,offset,height,size,length,yaw] of [...this.plan.creek,...this.plan.creekSpares]) {
+        const pos=new V(river.bend(z)+offset,river.stage(z)+height,z);
+        if (length) level._addLogCrossing(pos,size,length,yaw);
+        else level._addOutcrop(pos,size);
       }
       for (const [x,z,tx,tz] of [[4,-72,104,-249]]) {
         const pos = ground(x,z);
@@ -269,10 +303,6 @@
         level.interactables.push({id:'seat-'+x,type:'bench',position:pos,seatPos:pos.clone(),
           seatYaw:yaw,lookTarget:new V(tx,z<0?175:1,tz),radius:2.4,promptText:'Sit and rest',
           camPitch:z<0?-.45:.12,camDist:6,camFov:62});
-      }
-      for (const [x,z] of [[-42,-6],[37,16],[-24,30],[14,37],[-20,-29],[4,-36]]) {
-        for (let i=0;i<5;i++) level._placeFlowerAt(x+Math.sin(i*4)*1.8,z+Math.cos(i*4)*1.8,
-          i%2 ? 0xffcb58 : 0xff8292,.85);
       }
     }
 

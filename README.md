@@ -8,7 +8,7 @@ Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, an
 
 Try it without a route guide. Where did you first leave the dirt? When the smoke disappeared, what drew you forward? After reaching the bluff, was there somewhere you still wanted to go?
 
-The western trail climbs switchbacks to a suspension bridge with two missing sections. The eastern path reaches nine rock ledges. The central creek climbs in four reaches with split cedars, granite outcrops and gravel bars. Look for opportunities to cross between approaches. Missed creek jumps return you to a recent landing. Falling through the bridge returns you to the approach.
+The western trail climbs switchbacks to a suspension bridge with two missing sections. The eastern path reaches nine rock ledges. The central creek runs continuously between its banks, with split cedars and partly submerged granite outcrops. Look for opportunities to cross between approaches. Missed creek jumps return you to a recent landing. Falling through the bridge returns you to the approach.
 
 [Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to exercise all three routes, local retries and the first cliff at 30, 60 and 120 Hz.
 

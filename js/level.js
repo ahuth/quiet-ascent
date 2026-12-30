@@ -147,7 +147,7 @@
         gradientMap: rampSoft,
       });
       this.matAmberGlow = new THREE.MeshBasicMaterial({ color: 0xffdc78 });
-      this.matTentWarm = new THREE.MeshToonMaterial({ color: 0xe06232, gradientMap: rampSoft, side: THREE.DoubleSide });
+      this.matTentWarm = new THREE.MeshStandardMaterial({ color: 0xc45627, roughness: 1, side: THREE.DoubleSide });
       this.matTentTeal = new THREE.MeshToonMaterial({ color: 0x26857e, gradientMap: rampSoft, side: THREE.DoubleSide });
       this.matCream = new THREE.MeshToonMaterial({ color: 0xf0e5ce, gradientMap: rampSoft, side: THREE.DoubleSide });
       this.matPaper = new THREE.MeshToonMaterial({
@@ -461,7 +461,7 @@
         const trunk=new THREE.Mesh(bark,this.world.matBark);
         trunk.rotation.x=Math.PI/2;
         trunk.scale.z=1.7;
-        const face=new THREE.Mesh(new THREE.BoxGeometry(width*.94,.07,length),this.matWood);
+        const face=new THREE.Mesh(new THREE.BoxGeometry(width*.94,.07,length),this.world.timber || this.matWood);
         face.position.y=-.035;
         group.add(trunk,face);
         for(const side of [-1,1]) {
@@ -961,6 +961,90 @@
       });
     }
 
+    _canvasTent(fly, camp) {
+      const group = new THREE.Group();
+      const V = THREE.Vector3;
+      const cloth = color => new THREE.MeshStandardMaterial({color, roughness: 1, side: THREE.DoubleSide});
+      const binding = cloth(0x493632), lining = cloth(0x211e24), cord = cloth(0xd3b57d);
+      const panel = (material, cols, rows, sample) => {
+        const xyz = [], indices = [];
+        for (let j=0; j<=rows; j++) for (let i=0; i<=cols; i++) {
+          const p = sample(i/cols,j/rows);
+          xyz.push(p.x,p.y,p.z);
+          if (i && j) {
+            const d = j*(cols+1)+i, a = d-cols-2;
+            indices.push(a,a+1,d, a,d,d-1);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo,material);
+        mesh.castShadow = mesh.receiveShadow = true;
+        group.add(mesh);
+      };
+      const pole = (a,b,r,material) => {
+        const delta = b.clone().sub(a);
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r,r,delta.length(),6),material);
+        mesh.quaternion.setFromUnitVectors(new V(0,1,0),delta.normalize());
+        mesh.position.lerpVectors(a,b,.5);
+        group.add(mesh);
+      };
+
+      // t runs from the low foot of the tent to the taller entrance.
+      // Each side hangs from the same ridgeline and pulls out at the pegs.
+      const roof = (side,u,t) => {
+        const sag = Math.sin(Math.PI*t), bow = Math.sin(Math.PI*u);
+        const crease = .036*bow*Math.sin(17*t+side*6*u+camp)*(.4+.6*u);
+        const shoulder = (.13-.08*sag)*bow+crease;
+        const ridge = 1.23+.43*t-(camp?.17:.12)*sag;
+        return new V(
+          (.14*t-.08)*(1-u)+side*(u*(.87+.17*t-.13*sag)+shoulder),
+          ridge*(1-u)+.12*bow+.08*u*sag+crease,
+          -1.22+2.44*t+.13*u*(2*t-1)+side*.07*u
+        );
+      };
+      for (const side of [-1,1]) {
+        panel(fly,16,24,(u,v)=>roof(side,u,v));
+        panel(binding,2,24,(u,v)=>{
+          const p=roof(side,.91+.09*u,v);
+          p.x+=side*.008;
+          return p;
+        });
+        for (const t of [0,1]) {
+          const end=roof(side,1,t);
+          const peg=end.clone().add(new V(side*.27,.08,t?.17:-.17));
+          pole(roof(side,.86,t),peg,.012,cord);
+          pole(peg.clone().add(new V(0,-.1,0)),peg,.024,binding);
+        }
+        // Recessed inner tent, with a flap gathered to one side of the opening.
+        panel(fly,6,16,(u,v)=>roof(side,v,0).lerp(roof(-side,v,0),u*.5));
+        panel(fly,8,16,(u,v)=>{
+          const edge=roof(side,v,1);
+          const gather = Math.sin(Math.PI*v);
+          const opening = side<0 ? .58*v+.32*gather : .36*v+.04*gather;
+          const fold=new V(.06+side*opening,edge.y,1.22+.13*v-.13*gather);
+          if (!v) return edge;
+          edge.lerp(fold,u);
+          edge.z+=.045*Math.sin(u*11)*Math.sin(Math.PI*v);
+          return edge;
+        });
+      }
+      // A folded groundsheet and a bedroll break up the deep entrance shadow.
+      const mat = new THREE.Mesh(new THREE.BoxGeometry(1.32,.075,.52),cloth(0x56443a));
+      mat.position.set(0,.086,1.04);
+      group.add(mat);
+      pole(new V(-.55,.21,1.08),new V(-.08,.21,1.04),.12,cloth(0x537469));
+      panel(lining,12,16,(u,v)=>roof(-1,v,.89).lerp(roof(1,v,.89),u));
+      panel(binding,24,2,(t,u)=>roof(u>.5?1:-1,.021*Math.abs(u*2-1),t).add(new V(0,.009,0)));
+      for(const t of [0,1]){
+        const top=roof(1,0,t);
+        pole(new V(top.x-.04,0,top.z),top.clone().add(new V(0,.085,0)),.029,binding);
+      }
+      return group;
+    }
+
     _addCampsiteFurnishings(cfg) {
       const { id, name, elevationLabel, pos, tentOffset, tentRot, tentMat, fireOffset, spawnPos, triggerRadius } = cfg;
 
@@ -968,28 +1052,12 @@
       campGroup.position.copy(pos);
 
       if (tentOffset) {
-        const tentGroup = new THREE.Group();
-        const tentGeo = new THREE.CylinderGeometry(0.06, 1.45, 1.75, 4);
-        tentGeo.rotateY(Math.PI / 4);
-        const tentMesh = new THREE.Mesh(tentGeo, tentMat || this.matTentWarm);
-        tentMesh.position.y = 0.87;
-        tentMesh.scale.set(1.0, 0.95, 1.25);
-        tentMesh.castShadow = true;
-        tentMesh.receiveShadow = true;
-        tentGroup.add(tentMesh);
-
-        const door = new THREE.Mesh(
-          new THREE.ConeGeometry(0.45, 1.0, 3),
-          new THREE.MeshToonMaterial({ color: 0x241d1a, gradientMap: this.textures ? this.textures.toonRamp : null })
-        );
-        door.position.set(0, 0.48, 0.92);
-        tentGroup.add(door);
-
+        const tentGroup = this._canvasTent(tentMat || this.matTentWarm,id);
         this.builder.mountGround(tentGroup, {
           id: `camp-${id}-tent`,
           x: pos.x + tentOffset.x,
           z: pos.z + tentOffset.z,
-          rotY: tentRot || 0,
+          rotY: tentRot ?? (id ? 1.88 : 1.31),
           embed: 0.04,
           layer: 'structure',
           solid: true,
@@ -1297,37 +1365,31 @@
       const outerRadius = radius * 1.5;
       const rock = this.builder.mountExtruded(
         (depth) => {
-          const vertices = [], colors = [];
+          const vertices = [], clearance = [];
           const phase = pos.x * 2.31 + pos.z * .81;
-          const count = 9;
+          const count = 7 + Math.floor(4*Math.abs(Math.sin(phase)));
           const ring = [], skirt = [], foot = [];
-          const paint = (x,y,z) => {
-            const wx = pos.x+x, wz = pos.z+z;
-            const bed = this.world.getGrottoGroundHeight(wx,wz);
-            const wet = 1-THREE.MathUtils.smoothstep(pos.y+y,0,1.4);
-            const moss = (1-wet)*(1-THREE.MathUtils.smoothstep(pos.y+y-bed,0,1.1));
-            const tint = new THREE.Color(0x526375).lerp(new THREE.Color(0x89969c),
-              .52+.24*Math.sin(wx*.64-wz*.37));
-            tint.lerp(new THREE.Color(0x587243),moss*.8).multiplyScalar(1-.36*wet);
-            return {x,y,z,tint};
-          };
-          const peak = paint(0,0,0);
+          const point = (x,y,z) => ({x,y,z});
+          const peak = point(0,0,0);
           for (let i=0;i<count;i++) {
             const angle = phase+i*2*Math.PI/count;
             const dx = radius*Math.cos(angle), dz = radius*Math.sin(angle);
             const split = Math.sin(3*angle+phase);
-            const edge = .96+.085*split;
+            // Long and short axes follow each fracture, independent of the current.
+            const axis = Math.cos(2*angle-phase);
+            const edge = .965+.145*axis+.075*split+.04*Math.cos(4*angle);
             const spread = 1.29+.18*Math.cos(5*angle-phase);
-            ring.push(paint(dx*edge,0,dz*edge));
-            skirt.push(paint(dx*1.09,-Math.min(depth*.55,radius*(.26+.17*split)),dz*1.09));
-            foot.push(paint(dx*spread,-depth,dz*spread));
+            ring.push(point(dx*edge,0,dz*edge));
+            const shoulder=Math.max(edge+.035,1.08+.15*Math.sin(2*angle+phase));
+            skirt.push(point(dx*shoulder,-Math.min(depth*.55,radius*(.29+.21*split)),dz*shoulder));
+            foot.push(point(dx*spread,-depth,dz*spread));
           }
-          function face(...points) {
-            for (const {x,y,z,tint} of points) {
+          const face = (...points) => {
+            for (const {x,y,z} of points) {
               vertices.push(x,y,z);
-              colors.push(tint.r,tint.g,tint.b);
+              clearance.push(pos.y+y-this.world.graph.stage(pos.z+z),0);
             }
-          }
+          };
           for (let i=0;i<count;i++) {
             const j=(i+1)%count;
             face(peak,ring[j],ring[i]);
@@ -1338,9 +1400,9 @@
           }
           const geometry = new THREE.BufferGeometry();
           geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-          geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+          geometry.setAttribute('uv',new THREE.Float32BufferAttribute(clearance,2));
           geometry.computeVertexNormals();
-          const mesh = new THREE.Mesh(geometry,this.world.meadow.material);
+          const mesh = new THREE.Mesh(geometry,this.world.riverStoneMaterial || this.world.stoneMaterial);
           mesh.castShadow = mesh.receiveShadow = true;
           this.cameraOccluders.push(mesh);
           const group = new THREE.Group();

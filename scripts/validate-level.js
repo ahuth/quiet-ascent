@@ -413,12 +413,28 @@
   }
   east.push(...path(3).slice(1));
   const creek=[[0,68],[0,60]];
-  for(const start of plan.reaches) {
-    for(const p of level.platforms.filter(p=>p.position.z<start && p.position.z>start-30 && Math.abs(p.position.x)<14))
-      creek.push([p.position.x,p.position.z,5.6]);
-    const z=start-30;
-    creek.push([world.graph.bend(z),z,5.6]);
+  for(const [z,offset] of plan.creek) {
+    const x=world.graph.bend(z)+offset;
+    const landing=level.platforms.find(p=>p.position.z===z && Math.abs(p.position.x-x)<.01);
+    if(!landing || landing.topY<=world.graph.stage(z)) errors.push('Missing dry landing at '+z);
+    creek.push([x,z,5.6]);
   }
+  for(let z=-53;z<=56;z+=.25) {
+    const x=world.graph.bend(z);
+    if(world.getHazardWaterLevel(x,z)===null) errors.push('Dry creek bed at '+z);
+  }
+  // Probe both margins at the feet of the bluffs. Even the narrow strip
+  // immediately above the water must exceed the player's walking grade.
+  for (const [side,sections] of [[1,[46,12,-15,-42]],[-1,[51,23,-21,-46]]]) {
+    for (const z of sections) {
+      for (let offset=0;offset<=1.25;offset+=.25) {
+        const x=world.graph.bend(z)+side*(world.graph.width(z)+offset);
+        if(world.getHazardWaterLevel(x,z)===null && world.getTerrainGradient(x,z).slope<=1.28)
+          errors.push('Walkable shelf below creek bluff at '+[x,z]);
+      }
+    }
+  }
+  creek.push([world.graph.bend(-57),-57,5.6]);
   creek.push([0,-68]);
   function withoutJump(x,z,fps,kind) {
     const bank=new Vector3(x,world.getGrottoGroundHeight(x,z),z);
@@ -440,7 +456,6 @@
     t._advanceRespawn(1);
     if(t.respawning || t.playerPos.z<z-6) errors.push('Unsafe recovery at '+kind);
   }
-  if(creek.length!==23) errors.push('Missing creek landings');
   for(const fps of [30,60,120]) {
     withoutJump(46,40,fps,'wall');
     withoutJump(-42,-14,fps,'bridge');
