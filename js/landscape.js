@@ -8,6 +8,11 @@ window.QuietAscent.landscape = {
     [[-26,-6,1.4],[-18,-2,1.2],[-9,1,.4]],
     [[12,30,.4],[25,37,1.3],[39,43,1.2],[51,44,.6]],
   ],
+  // Each spur runs outwards from a trail bend to a level seat.
+  overlooks:[
+    {name:'Loon Lake', x:-74,z:14,y:19, start:58,grade:15.5, pitch:-.32,boom:.44},
+    {name:'Viaduct Meadow',meadow:true, x:70,z:50,y:13, start:52,grade:5.8, pitch:-.34,boom:.38},
+  ],
   mountain:{x:104,z:-249,radius:112,shoulder:{x:-102,y:-16,z:18,r:34,h:46,snow:false}},
   bridge:{x:-42,z:-29,y:22, decks:[[-15,-23],[-25.6,-33],[-36,-43]]},
   // Downstream to upstream. [z, offset from current, exposed height, radius]

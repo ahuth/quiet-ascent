@@ -1371,10 +1371,7 @@
 
       const wantsStand =
         Math.hypot(this.input.moveX, this.input.moveZ) > 0.12 ||
-        this.input.jumpPressed ||
-        this.input.crouchPressed ||
-        this.input.interactPressed ||
-        this.input.cancelPressed;
+        this.input.jumpPressed;
 
       if (bs.phase === 'sitting') {
         bs.t = Math.min(1, bs.t + dt / 0.75);
@@ -1895,6 +1892,14 @@
       if (this.grounded && !landedOnTerrain && this.world.graph.shore(p.x,p.z)<0) {
         const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
         if (stone) this.safeGround=stone.position.clone();
+      }
+      // A fall from a scenic spur returns to the flat ground behind its seat.
+      for(const v of this.world.landscape.plan.overlooks){
+        const d=(p.x-v.x)*Math.sign(v.x);
+        if(d>1 && Math.abs(p.z-v.z)<10+d*1.42 && p.y<v.y-4){
+          this._triggerRespawn(new THREE.Vector3(v.x-2*Math.sign(v.x),v.y,v.z));
+          return;
+        }
       }
       // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
       const fellOffWorldEdge = p.y < -15 || this.world.graph.vistas.some(v =>

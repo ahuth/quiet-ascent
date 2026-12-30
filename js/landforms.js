@@ -94,6 +94,15 @@
     constructor(plan) {
       super();
       this.plan = plan;
+      for (const v of plan.overlooks) {
+        const side=Math.sign(v.x);
+        this.addEdge({id:v.name,waypoints:[
+          [side*v.start,v.z,v.grade,1.2],
+          [side*(v.start+5),v.z+2,v.grade+1,1.05],
+          [v.x-side*6,v.z-1,v.y-1,.8],
+          [v.x-side*2,v.z,v.y,.35],
+        ]});
+      }
       plan.trails.forEach((points,i) => this.addEdge({
         id:'trace-'+i, waypoints:points.map(([x,z,w])=>[x,z,this.getGroundHeight(x,z),w]),
       }));
@@ -107,6 +116,14 @@
     stage(z) { return 3.3+(60-z)*.198; }
     width(z) { return 5.1+.48*Math.sin(z*.41); }
     shore(x,z) { return Math.max(Math.abs(x-this.bend(z))-this.width(z),z-60,-56-z); }
+
+    // Keep the camera boom, seat and fan of distant scenery clear of trees.
+    inView(x,z,margin=0) {
+      return this.plan.overlooks.some(v=>{
+        const d=(x-v.x)*Math.sign(v.x);
+        return d>=-12 && Math.abs(z-v.z)<3.4+Math.max(0,d)*1.35+margin;
+      });
+    }
 
     lookout(x,z) {
       const {smoothstep:s} = THREE.MathUtils;
@@ -190,7 +207,23 @@
       y=lerp(30,y,s(Math.hypot(x,z+68),6,13));
       y-=1.35*hill(-2,-61,5,2.4);
       const rim=this.signedDistanceToPlayable(x,z);
-      return y+lerp(18*s(rim,-3,5),5.6*s(rim,-1,1.6),this.lookout(x,z));
+      y+=lerp(18*s(rim,-3,5),5.6*s(rim,-1,1.6),this.lookout(x,z));
+      for(const v of this.plan.overlooks){
+        const outward=x*Math.sign(v.x), d=outward-Math.abs(v.x);
+        if(outward<=v.start-2) continue;
+        const span=(v.meadow?9:5)+Math.max(0,d)*1.42;
+        const weight=s(outward,v.start-2,v.start+3)*(1-s(Math.abs(z-v.z),span,span+11));
+        const rise=lerp(v.grade,v.y,s(outward,v.start,Math.abs(v.x)-3));
+        const shoulder=Math.sin(z*.43)+.52*Math.cos(z*.84);
+        const edge=d+shoulder;
+        // The meadow rolls down through grass to a wooded ravine. The lake
+        // promontory breaks into two sloping rock faces meeting the water.
+        const descent=v.meadow
+          ? 2.8*s(edge,1,10)+29*s(edge,9,27)
+          : 4*s(edge,1.5,7)+12*s(edge,6,16);
+        y=lerp(y,rise-descent+noise*s(d,1,8),weight);
+      }
+      return y;
     }
 
     getWaterLevel(x,z,groundY,hazardsOnly=false) {
@@ -296,14 +329,17 @@
         if (length) level._addLogCrossing(pos,size,length,yaw);
         else level._addOutcrop(pos,size);
       }
-      for (const [x,z,tx,tz] of [[4,-72,104,-249]]) {
-        const pos = ground(x,z);
-        const yaw = Math.atan2(tx-x,tz-z);
+      const seat=(name,x,z,lookTarget,camPitch,boomPitch)=>{
+        const pos=ground(x,z);
+        const yaw=Math.atan2(lookTarget.x-x,lookTarget.z-z);
         level._addBench(pos,yaw-Math.PI/2);
-        level.interactables.push({id:'seat-'+x,type:'bench',position:pos,seatPos:pos.clone(),
-          seatYaw:yaw,lookTarget:new V(tx,z<0?175:1,tz),radius:2.4,promptText:'Sit and rest',
-          camPitch:z<0?-.45:.12,camDist:6,camFov:62});
-      }
+        level.interactables.push({id:'seat-'+name,type:'bench',position:pos,seatPos:pos.clone(),
+          seatYaw:yaw,lookTarget,radius:2.4,promptText:'Sit and rest',
+          camPitch,boomPitch,camDist:10.8,camFov:63});
+      };
+      for(const v of this.plan.overlooks)
+        seat(v.name,v.x,v.z,new V(v.x*3,v.y,v.z),v.pitch,v.boom);
+      seat('Lantern Ridge',1.5,-72,new V(104,175,-249),-.52,.18);
     }
 
     // Decorative vegetation has no author-supplied elevation. Platform

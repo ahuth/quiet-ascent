@@ -380,6 +380,32 @@
   game._buildSpatialGrids();
   const log=typeof print==='function'?print:console.log;
   const plan=QA.landscape;
+  const benches=level.interactables.filter(item=>item.type==='bench');
+  if(benches.length!==plan.overlooks.length+1) errors.push('Missing scenic bench');
+  for(const bench of benches) for(const exit of [{moveX:1},{jumpPressed:true}]){
+    const start=bench.seatPos.clone();
+    start.x-=1.6*Math.sin(bench.seatYaw);
+    start.z-=1.6*Math.cos(bench.seatYaw);
+    const t=Object.assign(Object.create(game),{
+      currentCamp:level.campsites[1],playerPos:start.clone(),playerYaw:0,playerVel:new Vector3(),grounded:true,
+      input:{moveX:0,moveZ:0,interactPressed:true},
+    });
+    t._checkCampsitesAndInteractables=QA.QuietAscentGame.prototype._checkCampsitesAndInteractables;
+    t._checkCampsitesAndInteractables();
+    t.input.interactPressed=false;
+    for(let i=0;i<60;i++) t._updateBench(1/60);
+    if(t.benchState?.phase!=='seated' || t.playerPos.distanceTo(bench.seatPos)>.01)
+      errors.push('Cannot sit at '+bench.id);
+    for(const action of ['crouchPressed','interactPressed','cancelPressed']){
+      t.input[action]=true;
+      t._updateBench(1/60);
+      t.input[action]=false;
+      if(t.benchState?.phase!=='seated') errors.push(action+' interrupted '+bench.id);
+    }
+    Object.assign(t.input,exit);
+    for(let i=0;i<60;i++) t._updateBench(1/60);
+    if(t.benchState || t.playerPos.distanceTo(start)>.01) errors.push('Cannot leave '+bench.id);
+  }
   function hike(name,points,fps) {
     const t=Object.assign(Object.create(game),{
       playerPos:level.campsites[0].spawnPos.clone(),playerVel:new Vector3(),
@@ -462,6 +488,12 @@
     withoutJump(0,60,fps,'creek');
   }
   for(const fps of [30,60,120]) {
+    for(const v of plan.overlooks){
+      const side=Math.sign(v.x);
+      const approach=side<0?path(0).slice(0,6):path(2).slice(0,4);
+      const spur=[[side*(v.start+5),v.z+2],[v.x-side*6,v.z-1],[v.x-side*1.6,v.z]];
+      hike(v.name,[...approach,...spur,...spur.slice(0,2).reverse(),approach[approach.length-1]],fps);
+    }
     hike('West',west,fps);
     hike('East',east,fps);
     hike('Creek',creek,fps);

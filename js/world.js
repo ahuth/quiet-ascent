@@ -462,7 +462,7 @@
     finalizeFoliage(){
       const sample = rand => [rand()*174-87,rand()*198-96];
       const clear = (x,z) => Math.hypot(x,z-84)<9 || Math.hypot(x,z+68)<9 ||
-        this.graph.shore(x,z)<2 || this.graph.lookout(x,z)>.1 || Math.abs(x)<4 ||
+        this.graph.shore(x,z)<2 || this.graph.inView(x,z,1.4) || this.graph.lookout(x,z)>.1 || Math.abs(x)<4 ||
         (Math.abs(x+42)<6 && z<-12 && z>-46) ||
         (x>38 && x<54 && z<40 && z>-44);
       for (const type of ['broadleafTree','pineTree']) {
@@ -515,12 +515,15 @@
         }
       }
       this._deadwood(wood,dappling);
+      const meadowView=this.landscape.plan.overlooks.find(v=>v.meadow);
       // Establish colonies along the forest margins rather than a regular lawn.
       for(let i=0;i<58000;i++){
         const [x,z]=sample(r),s=this.graph.sampleSpine(x,z);
         if(s.dist<s.width*.7 || this.graph.shore(x,z)<.3 || this.getTerrainGradient(x,z).slope>.87)continue;
-        if(this._outcrop(x,z)>.42)continue;
-        const meadow=this._glade(x,z);
+        const hillside=meadowView && x>meadowView.x-1 && Math.abs(z-meadowView.z)<12;
+        if(this._outcrop(x,z)>.42 || (!hillside && this.graph.inView(x,z,-1.5)))continue;
+        if(hillside && Math.hypot(x-meadowView.x,z-meadowView.z)<1.8)continue;
+        const meadow=hillside?1:this._glade(x,z);
         if(meadow<.4 && Math.sin(x*.54+z*.36)+Math.sin(z*.9)<-.7 && r()<.85)continue;
         const shrub=r()<.065 && meadow<.32 && s.dist>3 && Math.abs(x)>3;
         if ((z>78 || z< -60) && this.builder.isBlockedForFoliage(x,z,shrub?1.65:.65)) continue;
@@ -565,7 +568,108 @@
       `));
     }
 
+    _valley(){
+      const hills=new Batch(),rand=mulberry32(914);
+      // Close the gap between the last terrain samples and the horizon.
+      hills.quad([-290,-28,-290],[290,-28,-290],[290,-28,290],[-290,-28,290],rgb(0x264d46));
+      // Overlapping forested shoulders fall away on either side of the viaduct.
+      for(let row=0;row<5;row++){
+        const x=99+row*16;
+        let last;
+        for(let i=0;i<=800;i++){
+          const z=i*.35-90;
+          const ridge=6*Math.sin(.061*z+row*1.8)+3*Math.cos(.144*z-row);
+          const y=-15+row*4+ridge+9*THREE.MathUtils.smoothstep(Math.abs(z-50),13,43);
+          const top=[x,y,z], foot=[x,-29,z];
+          const ink=rgb([0x153d36,0x225049,0x315c54,0x365e5c,0x416568][row]);
+          if(last) hills.quad(last.foot,foot,top,last.top,ink);
+          last={foot,top};
+          const h=1.3+rand()*5.6;
+          for(let k=0;k<3;k++){
+            const w=h*(.21-.04*k),base=y+h*(k*.23-.1);
+            const tip=[x-.2,base+h*.64,z];
+            hills.quad([x-.2,base,z-w],[x-.2,base,z+w],tip,tip,ink);
+          }
+        }
+      }
+      // Stagger the nearest conifers in depth, so looking over the edge
+      // reveals individual crowns between the slope and the distant forest.
+      const crowns=new Batch();
+      for(let i=0;i<460;i++){
+        const x=91+rand()*23,z=rand()*112;
+        const y=x<103?this.graph.getGroundHeight(x,z):-21;
+        if(y> -6)continue;
+        const h=6+rand()*11;
+        for(let j=0;j<2;j++){
+          const a=rand()*Math.PI,dx=Math.cos(a)*h*.25,dz=Math.sin(a)*h*.25;
+          crowns.quad([x-dx,y,z-dz],[x+dx,y,z+dz],[x+dx,y+h,z+dz],[x-dx,y+h,z-dz],
+            [.67,.82,.84],j/6+.001,0,1/6-.002,1);
+        }
+      }
+      crowns.draw(this.scene,paint(this.uniforms,`
+        vec4 leaf=texture2D(atlas,st);
+        if(leaf.a<.42)discard;
+        c*=leaf.rgb;
+      `));
+      hills.draw(this.scene,paint(this.uniforms,''));
+      // Stone piers and curved arch openings follow the same receding deck.
+      const spans=new Batch();
+      const point=(z,y)=>[122+.23*(z-50),y,z];
+      const strip=(a,b,lo,hi,color)=>spans.quad(point(a,lo),point(b,lo),point(b,hi),point(a,hi),rgb(color));
+      for(let z=-50;z<151;z+=13){
+        strip(z,z+13,8,9,0x514747);
+        strip(z,z+13,9,9.24,0xb4a48a);
+        // The pier, sunlit edge and cap share one plane. Tile it without overlap.
+        strip(z-1,z+.55,-28,2.5,0x534943);
+        strip(z+.55,z+1,-28,2.5,0x9c896d);
+        strip(z-1.3,z+1.3,2.5,3,0x796956);
+        let prev=point(z+1,3);
+        for(let j=1;j<=16;j++){
+          const angle=Math.PI*j/16;
+          const next=point(z+6.5-5.5*Math.cos(angle),3+4.25*Math.sin(angle));
+          spans.quad(prev,next,point(next[2],8),point(prev[2],8),rgb(0x766959));
+          prev=next;
+        }
+        strip(z+12,z+14,3,8,0x766959);
+      }
+      spans.draw(this.scene,paint(this.uniforms,''));
+    }
+
+    _distantShores(){
+      // Distant scenery starts beyond the playable cliff.
+      const lake=new Batch(),islands=new Batch(),rand=mulberry32(904);
+      lake.quad([-102,8,-120],[-240,8,-120],[-240,8,160],[-102,8,160],rgb(0x358a98));
+      lake.quad([-78,8,-4],[-102,8,-50],[-102,8,78],[-78,8,32],rgb(0x358a98));
+      lake.draw(this.scene,paint(this.uniforms,`
+        float r=noise(p.xz*vec2(1.6,.12)+vec2(time*.22,0.));
+        float shine=smoothstep(.76,.93,r)*.37;
+        c=mix(c,vec3(.74,.89,.88),.22+.26*noise(p.xz*.075)+shine);
+      `));
+      for(const [x,z,w,h] of [[-155,-34,31,6],[-172,50,42,8],[-139,19,12,3],[-126,63,20,5]]){
+        let last;
+        const ink=rgb(x< -150?0x224b57:0x143d46);
+        for(let i=0;i<=100;i++){
+          const u=i/50-1, bank=z+u*w, px=x+Math.sin(5*u)*3;
+          const y=8+(1-u*u)*(h+Math.sin(u*7)*1.3);
+          const top=[px,y,bank],base=[px,8,bank];
+          if(last){
+            islands.quad(last.base,base,top,last.top,ink);
+            const tip=[px,y+rand()*h*.53,bank];
+            islands.quad(last.top,top,tip,tip,ink);
+            // Broken horizontal bands pick up the wooded shoreline in the lake.
+            const reach=(y-8)*(.55+rand()*.6);
+            islands.quad(last.base,base,[px+reach,8.04,bank],[last.base[0]+reach,8.04,last.base[2]],rgb(0x28606a));
+
+          }
+          last={top,base};
+        }
+      }
+      islands.draw(this.scene,paint(this.uniforms,''));
+    }
+
     _horizon(){
+      this._valley();
+      this._distantShores();
       this.sky=new THREE.Mesh(new THREE.SphereGeometry(820,48,24),paint(this.uniforms,`
         vec3 dir=normalize(p-cameraPosition);
         float e=max(dir.y,0.);
@@ -592,14 +696,22 @@
         for(let i=0;i<=360;i++){
           const a=i*Math.PI/180;
           const mass=Math.max(0,1-Math.abs(Math.sin((a-bearing)*.5))*6);
-          const h=70-layer*22+Math.sin(7*a+layer)*12+Math.sin(20*a)*7+Math.cos(47*a)*4+r()*6+mass*(layer===0?125:13);
-          const point=(angle,y,d)=>[d*Math.sin(angle),y,-d*Math.cos(angle)];
+          const east=a-Math.PI/2;
+          const needles=Math.max(0,1-Math.abs(east-.18)*5, .76-Math.abs(east-.42)*7);
+          const vista=THREE.MathUtils.smoothstep(Math.abs(Math.sin(a)),.53,.93);
+          const ridge=70-layer*22+Math.sin(7*a+layer)*12+Math.sin(20*a)*7+Math.cos(47*a)*4+r()*6+mass*(layer===0?125:13);
+          const h=THREE.MathUtils.lerp(ridge,[ridge*.63+needles*69,ridge*.44,ridge*.26-7][layer],vista);
+          const point=(angle,y,d)=>{
+            const depth=d+vista*layer*23;
+            return [depth*Math.sin(angle),y,-depth*Math.cos(angle)];
+          };
           const top=point(a,h,radius);
           const shoulder=point(a+.013,Math.min(h-13,141+r()*21),radius-9);
           const low=point(a+.06,-48,radius*.89);
           if(prev){
             const lit=prev.top[1]<h;
-            const ink=rgb(palette[+lit]);
+            const shade=rgb(palette[0]);
+            const ink=rgb(palette[+lit]).map((c,k)=>c+vista*(layer===0?0:.93)*(shade[k]-c));
             peaks.quad(prev.low,low,shoulder,prev.shoulder,ink);
             peaks.quad(prev.shoulder,shoulder,top,prev.top,
               h>150?rgb(lit?0xfff8df:0xb5cbd9):ink);
@@ -607,7 +719,7 @@
               for(let j=0;j<10;j++){
                 const t=j/10,angle=a-(1-t)*Math.PI/180;
                 const y=prev.top[1]*(1-t)+h*t;
-                const tip=point(angle,y+1+r()*6,radius-.5);
+                const tip=point(angle,y+1+r()*6*(1-.65*vista),radius-.5);
                 peaks.quad(point(angle-.0018,y-1,radius-.5),point(angle+.0018,y-1,radius-.5),tip,tip,ink);
               }
             }
