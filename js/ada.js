@@ -1,4 +1,4 @@
-// Player Character: Ada — child-like climber with flowing dark wavy hair, explorer backpack & bedroll
+// Player Character: Ada — adult climber with flowing dark wavy hair, explorer backpack & bedroll
 // Animations: Idle, Run, Crouch, Jump, Long Jump (with stylized white wind trail), and Ledge Clamber
 (function () {
   window.QuietAscent = window.QuietAscent || {};
@@ -267,7 +267,7 @@
 
       this.torso.add(this.rightArm);
 
-      // Head (soft child-like oval with expressive human features facing +Z local)
+      // Head (soft oval with expressive human features facing +Z local)
       this.headGroup = new THREE.Group();
       this.headGroup.position.y = 0.39;
 

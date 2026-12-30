@@ -320,6 +320,13 @@
     </div>
   </div>
 
+  <dialog id="conversation" aria-labelledby="speaker" aria-describedby="speech">
+    <button class="leave-chat" aria-label="End conversation">×</button>
+    <h2 id="speaker"></h2>
+    <p id="speech" aria-live="polite"></p>
+    <div class="responses"></div>
+  </dialog>
+
   <!-- Three.js (UMD build so index.html works both via file:// and localhost with zero build step) -->
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 
@@ -338,6 +345,7 @@
   <script defer src="js/ui.js"></script>
   <script defer src="js/playtest.js"></script>
   <script defer src="js/playtest-console.js"></script>
+  <script defer src="js/hikers.js"></script>
   <script defer src="js/main.js"></script>
 </body>
 </html>

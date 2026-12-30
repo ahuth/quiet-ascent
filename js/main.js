@@ -644,6 +644,7 @@
     }
 
     _finishWorldSetup() {
+      this.hikers = new QA.Hikers(this);
       this.currentCamp = this.level.campsites[0];
       this.playerPos.copy(this.currentCamp.spawnPos);
       this.camLookTarget.copy(this.playerPos).add(new THREE.Vector3(0, 1.15, 0));
@@ -1187,6 +1188,7 @@
       const idx = Math.max(0, Math.min(camps.length - 1, Math.floor(campIndex || 0)));
       const camp = camps[idx];
 
+      this.hikers?.close();
       // Close any open modals & clear overlays
       if (this.ui.noteOpen) this.ui.closeNote();
       if (this.ui.mapOpen) this.ui.closeMap();
@@ -1298,6 +1300,7 @@
       let nearest = null;
       let nearestDist = Infinity;
       for (const item of this.level.interactables) {
+        if (item.type === 'hiker' && (!this.grounded || this.clamberState)) continue;
         const d = this.playerPos.distanceTo(item.position);
         if (d < item.radius && d < nearestDist) {
           nearestDist = d;
@@ -1325,6 +1328,8 @@
           } else if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
+          } else if (nearest.type === 'hiker') {
+            this.hikers.talk(nearest);
           } else if (nearest.type === 'bench' && this.grounded && !this.clamberState) {
             this._startBenchSit(nearest);
           }
@@ -2272,6 +2277,10 @@
         const muted = this.sound.toggleMute();
         this.ui.setMuted(muted);
       }
+      if (this.hikers.active) {
+        this.hikers.input(this.input);
+        return;
+      }
       if (this.input.helpPressed && !this.ui.noteOpen && !this.ui.mapOpen) {
         if (this.ui.helpOpen) this.ui.closeHelp();
         else this.ui.openHelp();
@@ -2304,10 +2313,12 @@
         this._updatePlayer(dt);
       }
 
-      this._updateContextualHints(dt);
+      if (this.hikers.active) this.ui.hideControlHint();
+      else this._updateContextualHints(dt);
 
       this.level.update(dt, this.elapsedTime, this.playerPos);
       this._updateCamera(dt);
+      this.hikers.update(dt);
       const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
       const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
