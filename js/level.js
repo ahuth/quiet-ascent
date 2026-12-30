@@ -451,37 +451,34 @@
       );
     }
 
-    _addLogCrossing(pos, width, length, angle) {
-      const r = width / 4;
-      return this.builder.mountSpan(
-        () => {
-          const group = new THREE.Group();
-          const bark = new THREE.CylinderGeometry(r, r, length, 10, 1, false, -Math.PI / 2, Math.PI);
-          const heartwood = new THREE.BoxGeometry(2 * r - 0.06, 0.065, length);
-          for (const side of [-1, 1]) {
-            const log = new THREE.Mesh(bark, this.world.matBark);
-            log.rotation.x = Math.PI / 2;
-            log.position.set(side * r, -0.06, 0);
-            const cut = new THREE.Mesh(heartwood, this.matWood);
-            cut.position.set(side * (r - 0.03), -0.0325, 0);
-            log.castShadow = cut.receiveShadow = true;
-            group.add(log, cut);
-            this.cameraOccluders.push(log, cut);
-          }
-          return group;
-        },
-        {
-          x: pos.x,
-          z: pos.z,
-          topY: pos.y,
-          width,
-          depth: length,
-          deckHeight: r + 0.06,
-          rotY: angle,
-          surface: 'wood',
-        },
-        (plat) => this._addTimberSupports(plat, { dropHeight: 'auto' })
-      );
+    // A split cedar lodged in the streambed. Its broad sawn face is the
+    // walking surface and the tapered bark disappears into the water.
+    _addLogCrossing(pos,width,length,angle) {
+      const radius=width/2;
+      return this.builder.mountSpan(()=>{
+        const group=new THREE.Group();
+        const bark=new THREE.CylinderGeometry(radius*.94,radius*1.07,length,13,1,false,-Math.PI/2,Math.PI);
+        const trunk=new THREE.Mesh(bark,this.world.matBark);
+        trunk.rotation.x=Math.PI/2;
+        trunk.scale.z=1.7;
+        const face=new THREE.Mesh(new THREE.BoxGeometry(width*.94,.07,length),this.matWood);
+        face.position.y=-.035;
+        group.add(trunk,face);
+        for(const side of [-1,1]) {
+          const end=new THREE.Mesh(new THREE.CylinderGeometry(radius*.82,radius*.82,.035,12,1,false,
+            -Math.PI/2,Math.PI),this.matWood);
+          end.rotation.x=Math.PI/2;
+          end.position.z=side*length/2;
+          end.scale.z=1.55;
+          const snag=new THREE.Mesh(new THREE.CylinderGeometry(.09,.23,1.1,7),this.world.matBark);
+          snag.position.set(side*radius,-.34,side*.28*length);
+          snag.rotation.z=-side*1.12;
+          group.add(end,snag);
+        }
+        for(const part of group.children) part.castShadow=part.receiveShadow=true;
+        this.cameraOccluders.push(trunk,face);
+        return group;
+      },{x:pos.x,z:pos.z,topY:pos.y,width,depth:length,deckHeight:radius*1.7,rotY:angle,surface:'wood'});
     }
 
     _addGrassPlatform(pos, radius, height = 'auto', options = {}) {
@@ -761,6 +758,88 @@
       g.add(p1, p2);
       g.scale.setScalar(scale);
       return g;
+    }
+
+    _addTrailFork(x,z,left,right) {
+      const group = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.BoxGeometry(.12,2.12,.12),this.matDarkWood);
+      post.position.y = 1.02;
+      post.castShadow = true;
+      group.add(post);
+
+      const iron = new THREE.MeshStandardMaterial({color:0x53443a,roughness:.68,metalness:.42});
+      for (const [direction,name,height] of [[-1,left,1.84],[1,right,1.5]]) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1024;
+        canvas.height = 184;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = direction<0 ? '#865235' : '#77452e';
+        ctx.fillRect(0,0,1024,184);
+        // Follow the grain around a knot near the square end of each plank.
+        const knot = direction<0 ? 885 : 123;
+        for (let row=0;row<184;row+=2) {
+          const phase = row*13.73+direction;
+          ctx.fillStyle = Math.sin(phase)>0 ? '#ffdc9428' : '#31170d40';
+          for (let u=0;u<1024;u+=4) {
+            const bend = Math.exp(-(((u-knot)/68)**2 + ((row-44)/28)**2));
+            const v = row+2*Math.sin(u*.016+row*.09)+.9*Math.sin(phase+u*.07)+(row-44)*bend;
+            ctx.fillRect(u,v,4,1.5);
+          }
+        }
+        ctx.textAlign='center';
+        ctx.textBaseline='middle';
+        ctx.font='bold 105px "Arial Narrow", sans-serif';
+        for (const [offset,color] of [[-3,'#382013'],[1,'#fff0c9']]) {
+          ctx.fillStyle=color;
+          ctx.fillText(name.toUpperCase(),512-direction*74,96+offset,750);
+          // A small chevron follows the cut end.
+          for(let i=0;i<38;i++) {
+            const u=512+direction*(443-i);
+            ctx.fillRect(u,82-i+offset,2,19);
+            ctx.fillRect(u,82+i+offset,2,19);
+          }
+        }
+        const map=new THREE.CanvasTexture(canvas);
+        map.encoding=THREE.sRGBEncoding;
+        map.anisotropy=4;
+        const wood=new THREE.MeshStandardMaterial({map,roughness:.95,emissiveMap:map,
+          emissive:0xffffff,emissiveIntensity:.42,side:THREE.DoubleSide});
+
+        // Cut the arrow through the full thickness, with matching grain on the edges.
+        const outline=[[-.775,-.135],[.60,-.135],[.775,0],[.60,.135],[-.775,.135]];
+        const positions=[],uv=[];
+        function vertex(i,depth) {
+          const [u,v]=outline[i];
+          positions.push(direction*u,v,depth);
+          uv.push(.5+direction*u/1.55,.5+v/.27);
+        }
+        for (const depth of [.035,-.035]) {
+          for(const i of [0,1,2,0,2,3,0,3,4]) vertex(i,depth);
+        }
+        for(let i=0;i<5;i++) {
+          const j=(i+1)%5;
+          vertex(i,.035); vertex(j,.035); vertex(j,-.035);
+          vertex(i,.035); vertex(j,-.035); vertex(i,-.035);
+        }
+        const geometry=new THREE.BufferGeometry();
+        geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+        geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        geometry.computeVertexNormals();
+        const board=new THREE.Mesh(geometry,wood);
+        board.position.set(direction*.23,height,.095);
+        board.castShadow=board.receiveShadow=true;
+        group.add(board);
+        for(const dy of [-.104,.104]) {
+          const bolt=new THREE.Mesh(new THREE.CylinderGeometry(.014,.018,.014,6),iron);
+          bolt.rotation.x=Math.PI/2;
+          bolt.position.set(0,height+dy,.136);
+          group.add(bolt);
+        }
+      }
+      this.builder.mountGround(group,{
+        id:'trail-fork',x,z,embed:.05,layer:'prop',propType:'signpost',
+        trackProp:true,solid:true,height:2.08,footprint:{type:'circle',radius:.09},
+      });
     }
 
     _addSignpost(pos, pointYaw, platform = null) {

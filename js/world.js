@@ -90,6 +90,7 @@
       const {x,z,radius,shoulder} = this.landscape.plan.mountain;
       this.mountain = this._buildRevealMountain(x,z,radius,Array.from({length:5},()=>this.rand()*Math.PI),shoulder);
       this._buildDistantRanges();
+      this._paintHorizon();
     }
 
     // PASS 4: Called after Phase1Level finishes Pass 3 (structures/platforms) so foliage
@@ -302,7 +303,7 @@
       const cLushGrass = new THREE.Color(0x619549);
       const cSunMeadow = new THREE.Color(0x9bb95a);
       const cShadeMoss = new THREE.Color(0x296546);
-      const cWarmPath = new THREE.Color(0xb88b54);
+      const cWarmPath = new THREE.Color(0x95633e);
       const cRockyPath = new THREE.Color(0x8c7d6b);
       const cCreekSand = new THREE.Color(0x736953);
       const cCragRock = new THREE.Color(0x526375);
@@ -356,7 +357,8 @@
         const sDist = vertDist[i];
         const sWidth = vertWidth[i];
         const sKind = vertKind[i];
-        const inWater = vertInWater[i] === 1;
+        const inWater = vertInWater[i] === 1 || this.getWaterLevel(x,z,safeY)!==null;
+        if (inWater) vertInWater[i]=1;
 
         if (inWater) {
           col.lerpColors(cCreekSand, cCragRock, 0.45);
@@ -376,12 +378,10 @@
           col.lerpColors(cShadeMoss, cLushGrass, patch);
         }
 
-        // Exposed granite runs across the shelves as well as their steep faces.
-        const granite = THREE.MathUtils.smoothstep(-z,36,44) *
-          (1-THREE.MathUtils.smoothstep(-z,60,66)) *
-          (1-THREE.MathUtils.smoothstep(Math.abs(x),10,19));
+        const granite=THREE.MathUtils.smoothstep(x,30,43) *
+          (1-THREE.MathUtils.smoothstep(Math.abs(z),36,47));
         if (granite>0) {
-          rockCol.lerpColors(cCragRock,cCliffHigh,.5+.28*Math.sin(x*.64-z*.37));
+          rockCol.lerpColors(cCragRock,cCliffHigh,.5+.36*Math.sin(x*.64-z*.37));
           col.lerp(rockCol,granite*(.68+.28*patch));
         }
         const c3 = i * 3;
@@ -602,30 +602,74 @@
       ];
     }
 
-    _queuePineInstance(x, y, z, scale = 1, rotY = 0, rand = this.rand) {
-      const m = new THREE.Matrix4();
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
-      const pos = new THREE.Vector3();
-      const scl = new THREE.Vector3();
-
-      pos.set(x, y + 0.9 * scale, z);
-      scl.set(0.2 * scale, 1.8 * scale, 0.2 * scale);
-      m.compose(pos, q, scl);
-      this._pineTrunkMatrices.push(m.clone());
-
-      const targetArr = rand() > 0.5 ? this._pineFoliageMatricesA : this._pineFoliageMatricesB;
-      const tiers = [
-        { y: 2.2, r: 1.38, h: 2.0 },
-        { y: 3.45, r: 1.06, h: 1.8 },
-        { y: 4.55, r: 0.72, h: 1.5 },
-        { y: 5.45, r: 0.4, h: 1.15 },
-      ];
-      for (const t of tiers) {
-        pos.set(x, y + t.y * scale, z);
-        scl.set(t.r * scale, t.h * scale, t.r * scale);
-        m.compose(pos, q, scl);
-        targetArr.push(m.clone());
+    // Each fir carries fans of drooping needles around a single leader.
+    // Broadleaf crowns are built from overlapping sprays, with sky holes.
+    _forestGeometry(kind) {
+      const vertices=[],colors=[];
+      const random=mulberry32(572);
+      const tri=(a,b,c,t)=>{
+        vertices.push(...a,...b,...c);
+        for(const light of [t,t*.87,t*1.14]) colors.push(light,light,light);
+      };
+      if(kind==='fir') {
+        for(let i=0;i<68;i++) {
+          const h=i/68, a=i*2.4, r=(1-h)**.72*(.67+random()*.46);
+          const point=(angle,d,y)=>[Math.cos(angle)*d,y,Math.sin(angle)*d];
+          const root=point(a,0,h+.16);
+          const tip=point(a,r,h-.09*random());
+          for(const side of [-1,1]) {
+            const edge=point(a+side*.49,r*.68,h-.055);
+            tri(root,tip,edge,.55+h*.55+random()*.26);
+            tri(edge,tip,point(a+side*.23,r*1.07,h-.1),.7+h*.42);
+          }
+        }
+      } else {
+        for(let i=0;i<110;i++) {
+          const a=i*2.4, y=random()*2-1, r=Math.sqrt(1-y*y)*(.65+random()*.37);
+          const x=Math.cos(a)*r,z=Math.sin(a)*r,d=.18+random()*.29;
+          const tip=[x+d,y+.09,z],base=[x-d,y-.12,z];
+          tri(base,tip,[x,y+.17,z+d],.87+y*.3);
+          tri(tip,base,[x,y-.15,z-d],.8+y*.3);
+          tri(base,[x,y+d,z],[x+.25,y-.18,z+.14],.9+y*.27);
+        }
       }
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+      geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    _queuePineInstance(x,y,z,scale,rotY,rand=this.rand) {
+      const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),rotY);
+      const matrix=(h,w,d)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y+h*scale,z),q,
+        new THREE.Vector3(w*scale,d*scale,w*scale));
+      this._pineTrunkMatrices.push(matrix(3.35,.16,6.7));
+      const batch=rand()>.5?this._pineFoliageMatricesA:this._pineFoliageMatricesB;
+      batch.push(matrix(1.9+rand(),1.55,5.2));
+    }
+
+    // Three receding belts of densely wooded ridgeline, in a single draw.
+    _paintHorizon() {
+      const positions=[],colors=[],rand=mulberry32(3514);
+      for(let layer=0;layer<3;layer++) {
+        const radius=155+layer*61;
+        const point=(i,dy)=>{
+          const a=i*Math.PI/1024;
+          const h=23+layer*19+11*Math.sin(4*a+layer*3)+6*Math.sin(11*a+layer)+3*Math.sin(23*a);
+          return [radius*Math.cos(a),h+dy,radius*Math.sin(a)];
+        };
+        const color=new THREE.Color([0x365b60,0x60618a,0x9686a6][layer]);
+        for(let i=0;i<2048;i++) {
+          const a=point(i,0),b=point(i+1,0),c=point(i,-110),d=point(i+1,-110);
+          positions.push(...a,...b,...c,...b,...d,...c,...point(i-1,0),...point(i,2+rand()*7),...point(i+1,0));
+          for(let j=0;j<9;j++) colors.push(color.r,color.g,color.b);
+        }
+      }
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+      geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+      this.scene.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true})));
     }
 
     _queueBroadleafInstance(x, y, z, scale = 1, rotY = 0) {
@@ -636,8 +680,8 @@
       const pos = new THREE.Vector3();
       const scl = new THREE.Vector3();
 
-      pos.set(x, y + 1.4 * scale, z);
-      scl.set(0.3 * scale, 2.8 * scale, 0.3 * scale);
+      pos.set(x, y + 2.5 * scale, z);
+      scl.set(.23 * scale, 5 * scale, .23 * scale);
       m.compose(pos, q, scl);
       this._broadleafTrunkMatrices.push(m.clone());
 
@@ -658,7 +702,7 @@
         const [px, py, pz, r, sy] = puffs[i];
         const wx = x + (px * cosR + pz * sinR) * scale;
         const wz = z + (-px * sinR + pz * cosR) * scale;
-        pos.set(wx, y + py * scale, wz);
+        pos.set(wx, y + (py+2.05) * scale, wz);
         scl.set(r * 1.08 * scale, r * sy * scale, r * 1.05 * scale);
         m.compose(pos, q, scl);
         if (i === 0) this._broadleafCanopyCastA.push(m.clone());
@@ -681,14 +725,31 @@
         this.scene.add(inst);
       };
 
-      makeInst(this.unitCyl6, this.matBark, this._pineTrunkMatrices, false);
-      makeInst(this.unitCone7, this.matPineA, this._pineFoliageMatricesA, true);
-      makeInst(this.unitCone7, this.matPineB, this._pineFoliageMatricesB, true);
-      makeInst(this.unitCyl6, this.matBark, this._broadleafTrunkMatrices, true);
-      makeInst(this.unitDodeca, this.matFoliageA, this._broadleafCanopyCastA, true);
-      makeInst(this.unitDodeca, this.matFoliageA, this._broadleafCanopyA, false);
-      makeInst(this.unitDodeca, this.matFoliageB, this._broadleafCanopyB, false);
-      makeInst(this.unitDodeca, this.matFoliageC, this._broadleafCanopyC, false);
+      const fir=this._forestGeometry('fir'), leaves=this._forestGeometry('leaves');
+      for(const mat of [this.matPineA,this.matPineB,this.matFoliageA,this.matFoliageB,this.matFoliageC]) {
+        mat.vertexColors=true;
+        mat.side=THREE.DoubleSide;
+      }
+      makeInst(this.unitCyl6, this.matBark, this._pineTrunkMatrices, true);
+      makeInst(fir, this.matPineA, this._pineFoliageMatricesA, true);
+      makeInst(fir, this.matPineB, this._pineFoliageMatricesB, true);
+      const bark=new THREE.MeshToonMaterial({color:0xd5ceb0});
+      bark.onBeforeCompile=shader=>{
+        shader.vertexShader='varying vec3 barkPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\n barkPos=position;');
+        shader.fragmentShader='varying vec3 barkPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float band=barkPos.y*29.0+.12*sin(4.*barkPos.x+2.*barkPos.z);
+          float knot=sin(floor(band)*67.+barkPos.x*2.+barkPos.z*3.);
+          float scar=smoothstep(.67,.95,knot)*(1.-smoothstep(.02,.14,abs(fract(band)-.5)));
+          diffuseColor.rgb*=mix(vec3(.85,.9,.87),vec3(.17,.2,.21),scar);
+        `);
+      };
+      makeInst(this.unitCyl6,bark,this._broadleafTrunkMatrices,true);
+      makeInst(leaves, this.matFoliageA, this._broadleafCanopyCastA, true);
+      makeInst(leaves, this.matFoliageA, this._broadleafCanopyA, false);
+      makeInst(leaves, this.matFoliageB, this._broadleafCanopyB, false);
+      makeInst(leaves, this.matFoliageC, this._broadleafCanopyC, false);
       const ramp = this.textures ? this.textures.toonRamp : null;
       const rampSoft = this.textures ? this.textures.toonRampSoft : null;
       makeInst(
@@ -698,8 +759,8 @@
         true
       );
       makeInst(
-        this.unitDodecaLow,
-        new THREE.MeshToonMaterial({ color: 0x2e8c38, gradientMap: rampSoft }),
+        leaves,
+        new THREE.MeshToonMaterial({color:0x52783c,vertexColors:true,side:THREE.DoubleSide}),
         this._bushMatrices,
         false
       );
@@ -806,12 +867,12 @@
     _buildWoodlandFoliage() {
       const sample = rand => [rand()*174-87,rand()*198-96];
       const clear = (x,z) => Math.hypot(x,z-84)<9 || Math.hypot(x,z+68)<9 ||
-        (z>-69 && z<85 && Math.abs(x)<4.3) || (z<-69 && Math.abs(x-4+.48*(z+72))<5) ||
-        (z<-38 && z>-67 && Math.abs(x)<14) ||
-        (z<0 && z>-38 && Math.abs(x-26)<7);
+        this.graph.shore(x,z)<2 || Math.abs(x)<4 ||
+        (Math.abs(x+42)<6 && z<-12 && z>-46) ||
+        (x>38 && x<54 && z<40 && z>-44);
       for (const type of ['broadleafTree','pineTree']) {
         const pine = type === 'pineTree';
-        const trees = window.QuietAscent.Placement.scatterInHabitat(this,type,sample,pine?830:168,this.rand,{
+        const trees = window.QuietAscent.Placement.scatterInHabitat(this,type,sample,pine?630:235,this.rand,{
           minSpacing:pine?3.7:5.2, maxAttempts:14000,
           exclude:(x,z) => clear(x,z) || this.distanceToTrail(x,z)<2.5 ||
             this.builder.isBlockedForFoliage(x,z,2.3) ||
@@ -819,7 +880,7 @@
         });
         for (const tree of trees) {
           const {x,y,z} = tree;
-          const scale = tree.scale = pine ? 1.1+this.rand()*1.45 : 1.1+this.rand()*.62;
+          const scale = tree.scale = pine ? 1.16+this.rand()*1.6 : 1.1+this.rand()*.62;
           this.placedFoliage.push(tree);
           const queue = pine ? this._queuePineInstance : this._queueBroadleafInstance;
           queue.call(this,x,y-.36,z,scale,this.rand()*6.28);
@@ -842,9 +903,9 @@
     _buildWoodlandSunbeams() {
       if (!this.textures || !this.textures.sunbeamTex) return;
       const beamSpecs = [
-        {x:-42,y:13,z:-8,w:9,h:28,rotZ:-.36,rotY:.2,op:.17},
-        {x:32,y:14,z:12,w:12,h:32,rotZ:-.38,rotY:.2,op:.13},
-        {x:-19,y:16,z:33,w:8,h:34,rotZ:-.4,rotY:.3,op:.14},
+        {x:-42,y:31,z:-8,w:9,h:28,rotZ:-.36,rotY:.2,op:.17},
+        {x:32,y:20,z:12,w:12,h:32,rotZ:-.38,rotY:.2,op:.13},
+        {x:-39,y:15,z:45,w:8,h:34,rotZ:-.4,rotY:.3,op:.14},
       ];
       for (let i = 0; i < beamSpecs.length; i++) {
         const b = beamSpecs[i];

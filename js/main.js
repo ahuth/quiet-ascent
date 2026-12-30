@@ -1,6 +1,6 @@
 (function () {
   const QA = window.QuietAscent;
-  const SAVE_STORAGE_KEY = 'quiet-ascent:stillwater:save';
+  const SAVE_STORAGE_KEY = 'quiet-ascent:alder:save';
 
   const SPLASH_DURATION = 0.85;
   const RETRY_FADE = 0.24;
@@ -262,7 +262,7 @@
           .sort((a, b) => a.id - b.id);
       }
       return [
-        { id: 0, name: 'Stillwater Trailhead' },
+        { id: 0, name: 'Alder Fork' },
         { id: maxId, name: this._savedProgress.campName || `Campsite ${maxId}` },
       ];
     }
@@ -1101,6 +1101,7 @@
     }
 
     _nearWater(x, y, z) {
+      if (this.world.getWaterLevel(x,z)!==null) return true;
       for (const water of this.world.graph.waterways) {
         const b = water.bounds;
         if (b && (x < b.minX - 1 || x > b.maxX + 1 || z < b.minZ - 1 || z > b.maxZ + 1)) continue;
@@ -1288,7 +1289,7 @@
             if (!camp.visited) {
               camp.visited = true;
               this.sound.playCampSave();
-              this.ui.showToast('Heron Bluff · Progress saved.', 3200);
+              this.ui.showToast('Lantern Ridge · Progress saved.', 3200);
             } else {
               this.ui.showToast('Resting at camp.', 1800);
             }
@@ -1888,7 +1889,16 @@
       }
 
       const p = this.playerPos;
+      const bridge=this.world.landscape.plan.bridge;
+      if (Math.abs(p.x-bridge.x)<18 && Math.abs(p.z-bridge.z)<13 && p.y<bridge.y-4) {
+        this._triggerRespawn(this.safeGround);
+        return;
+      }
       if (this.grounded && landedOnTerrain) this._rememberBank();
+      if (this.grounded && !landedOnTerrain && this.world.graph.shore(p.x,p.z)<0) {
+        const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
+        if (stone) this.safeGround=stone.position.clone();
+      }
       // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
       const fellOffWorldEdge = p.y < -15 || this.world.graph.vistas.some(v =>
         p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
@@ -2303,10 +2313,7 @@
 
       const openness = this.world.ridgeExposure(this.playerPos);
       const brookProx = 1 - THREE.MathUtils.smoothstep(this.world.graph.shore(this.playerPos.x,this.playerPos.z),0,17);
-      const [fx,fz] = this.world.landscape.plan.falls.plunge;
-      const fallDistance = Math.hypot(this.playerPos.x-fx,this.playerPos.z-fz);
-      const falls = 1 - THREE.MathUtils.smoothstep(fallDistance,5,34);
-      this.sound.updateAmbience(openness, brookProx * (1 - openness) + 1.4 * falls, this.elapsedTime);
+      this.sound.updateAmbience(openness, brookProx, this.elapsedTime);
 
       if (render) {
         this.renderer.render(this.scene, this.camera);

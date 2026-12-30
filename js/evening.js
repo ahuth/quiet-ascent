@@ -2,9 +2,9 @@
 (function () {
   function lightValley(w) {
     const sky = w.skyUniforms;
-    sky.topColor.value.setHex(0x414676);
-    sky.midColor.value.setHex(0xd78691);
-    sky.horizonColor.value.setHex(0xffcd89);
+    sky.topColor.value.setHex(0x467899);
+    sky.midColor.value.setHex(0xe9a8a0);
+    sky.horizonColor.value.setHex(0xffe4a5);
     sky.bottomColor.value.setHex(0xb68aa6);
     const direction = new THREE.Vector3(-0.22, 0.58, -1).normalize();
     sky.sunDir.value.copy(direction);
@@ -15,22 +15,22 @@
     // Rotate the fixed basin shadow footprint with the sun.
     const sun = w.sunLight;
     sun.position.copy(sun.target.position).addScaledVector(direction, 195);
-    sun.color.setHex(0xffb375);
+    sun.color.setHex(0xffd48b);
     sun.intensity = 2.05;
     sun.shadow.mapSize.set(1024, 2048);
     Object.assign(sun.shadow.camera, { left: -88, right: 88, top: 136, bottom: -136, far: 365 });
     sun.shadow.camera.updateProjectionMatrix();
     w.skyLight.color.setHex(0xc6b9f2);
-    w.skyLight.groundColor.setHex(0x765172);
+    w.skyLight.groundColor.setHex(0x576477);
     w.skyLight.intensity = 0.8;
     w.rimLight.color.setHex(0x988ad5);
     w.rimLight.intensity = 0.36;
-    w.grottoFogColor.setHex(0xb18da6);
-    w.revealFogColor.setHex(0xe5ad9e);
+    w.grottoFogColor.setHex(0xb6adc6);
+    w.revealFogColor.setHex(0xe1bfd0);
     w.currentFogColor.copy(w.grottoFogColor);
     w.scene.fog.color.copy(w.currentFogColor);
-    w.valleyDensity = 0.0046;
-    w.overlookDensity = 0.0026;
+    w.valleyDensity = 0.0056;
+    w.overlookDensity = 0.0038;
     w.scene.fog.density = w.valleyDensity;
 
     for (const mat of [w.waterShaderMat, w.waterfallShaderMat].filter(Boolean)) {
@@ -69,8 +69,8 @@
 
   function paintSurfaces(w, level, tile) {
     const palette = [
-      [w.matFoliageA, 0x53633a], [w.matFoliageB, 0x98923d], [w.matFoliageC, 0x294039],
-      [w.matPineA, 0x213337], [w.matPineB, 0x344948], [w.matBark, 0x432838],
+      [w.matFoliageA, 0x276448], [w.matFoliageB, 0x89a64a], [w.matFoliageC, 0x153e3c],
+      [w.matPineA, 0x163e40], [w.matPineB, 0x225549], [w.matBark, 0x432838],
       [w.matGrassCap, 0x97933e], [w.matVine, 0x65652d], [w.matCliffSolid, 0x646078],
       [w.matBlossom, 0xcd493f], [w.matBlossomSoft, 0xff9671],
       [level.matGrassTop, 0xa6a14b], [level.matGrassLip, 0x626832],
@@ -134,8 +134,8 @@
     for (let i = 0; i < ground.index.count; i += 3) {
       const ia = ground.index.getX(i);
       a.fromBufferAttribute(points, ia);
-      if (a.z < -40 && a.z > -64 && Math.abs(a.x)<13) continue;
-      if (a.y < .12 || vertInWater[ia] || vertSdf[ia] > 0) continue;
+      if (Math.abs(a.z)<41 && a.x>35) continue;
+      if (w.graph.shore(a.x,a.z)<.4 || a.y < .12 || vertInWater[ia] || vertSdf[ia] > 0) continue;
       if (Math.hypot(a.x,a.z-84)<6 || Math.hypot(a.x,a.z+68)<5) continue;
       const trailDist = vertDist ? vertDist[ia] : (w.distanceToTrail ? w.distanceToTrail(a.x, a.z) : Infinity);
       if (trailDist < 2.9) continue;
@@ -150,7 +150,7 @@
         const y = a.y * (1 - u) + b.y * (u - v) + c.y * v;
         const z = a.z * (1 - u) + b.z * (u - v) + c.z * v;
         if (y < -0.55) continue;
-        const height = 0.11 + random() * 0.22 + patch * 0.05;
+        const height = 0.17 + random() * 0.39 + patch * 0.05;
         const dx = 0.05 * Math.cos(j), dz = 0.05 * Math.sin(j);
         const tip = x + 0.38 * height;
         positions.push(x - dx, y - 0.05, z - dz, x + dx, y - 0.05, z + dz, tip, y + height, z);

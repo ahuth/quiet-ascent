@@ -1,6 +1,6 @@
-# Quiet Ascent · Stillwater Basin
+# Quiet Ascent · Alder Fork
 
-Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CDN. The first camp is Stillwater Trailhead. Look for smoke on Heron Bluff. The mountain beyond it is out of reach in this slice.
+Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CDN. The first camp is Alder Fork. Look for smoke on Lantern Ridge. The mountain beyond it is out of reach in this slice.
 
 Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit. R returns to the last camp. Gamepad and touch controls are also available. The slice uses its own save slot.
 
@@ -8,9 +8,9 @@ Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, an
 
 Try it without a route guide. Where did you first leave the dirt? When the smoke disappeared, what drew you forward? After reaching the bluff, was there somewhere you still wanted to go?
 
-For a second run, try crossing between the lake and the woods halfway up. Watch for walking stretches with no new decision, camera obstructions, slopes that look climbable but stop you, and shortcuts that make the rest of the basin feel unnecessary.
+The western trail climbs switchbacks to a suspension bridge with two missing sections. The eastern path reaches nine rock ledges. The central creek climbs in four reaches with split cedars, granite outcrops and gravel bars. Look for opportunities to cross between approaches. Missed creek jumps return you to a recent landing. Falling through the bridge returns you to the approach.
 
-[Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to check ground contacts, marsh wading, the outlet jump, both waterfall banks, water retries, the granite scramble, opening sightlines and four two-way hikes at 30, 60 and 120 Hz.
+[Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to exercise all three routes, local retries and the first cliff at 30, 60 and 120 Hz.
 
 ## Authoring
 
