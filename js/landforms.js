@@ -180,7 +180,7 @@
           : spur(51,8,5.8,.31)+spur(23,13,7.5,-.25)+spur(-21,12,8.4,.32)+spur(-46,9,5.7,-.33);
         y=Math.max(y,this.stage(z)+relief-.72);
       }
-      y+=crag(-18,39,7,23,19,.23)+crag(-18,-28,7,20,18,-.18)
+      y+=crag(-18,39,7,23,19,.23)+crag(-18,-28,7,20,.65,-.18)
         +crag(22,5,10,20,17,-.23)+crag(22,-35,9,14,16,.28)
         +crag(26,55,9,10,13,.45)+crag(-14,52,6,8,8,-.35);
       // The approach opens through a saddle between two tilted granite fins.
