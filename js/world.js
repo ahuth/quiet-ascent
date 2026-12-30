@@ -53,12 +53,17 @@
     if(dot(n,cameraPosition-p)<0.) n=-n;
     ${ground?'n=normalize(floor(normalize(bedNormal)*5.+.5));':''}
     vec2 q=vec2(p.x+.62*p.z,p.y*2.+p.x*.43-p.z*.24);
-    float seam=noise(q*1.6)+.22*noise(q*7.);
+    float seam=noise(q*.34);
+    // Tilted bedding interrupted by widely spaced shear faults.
+    float fault=floor((p.x-.48*p.z+.22*p.y)/5.7);
+    float bed=p.y+.23*p.x-.14*p.z+.64*fault;
+    float joint=fract(bed*.32);
+    float exposed=smoothstep(.46,.78,noise(vec2(q.x*.22,floor(bed*.32))));
     float sun=dot(n,normalize(vec3(-.76,.74,-.35)));
     vec3 granite=mix(vec3(.16,.218,.29),vec3(.47,.48,.46),smoothstep(-.5,.35,sun));
     granite=mix(granite,vec3(.78,.735,.60),smoothstep(.36,.71,sun));
-    granite*=.84+.11*floor(seam*3.)+.05*step(.73,noise(q*16.));
-    granite*=1.-.29*(1.-smoothstep(.0,.032,abs(seam-.43)));
+    granite*=.93+.12*seam+.035*noise(q*5.);
+    granite*=1.-exposed*(.20*(1.-smoothstep(.0,.022,joint))+.075*step(.86,joint));
   `;
   const soil = stone(true)+`
     vec2 a=p.xz;
@@ -66,6 +71,7 @@
     float mottle=noise(a*.32)+.24*noise(a*2.)+.12*fleck;
     float path=smoothstep(-.18,.15,ink.x*8.-4.+mottle*.88-.54);
     vec3 grass=mix(vec3(.27,.385,.18),vec3(.71,.737,.327),smoothstep(.26,1.,mottle));
+    grass=mix(grass,vec3(.76,.76,.39),ink.z*.48);
     vec3 earth=mix(vec3(.48,.29,.18),vec3(.8,.61,.38),mottle*.81);
     earth+=.087*step(.81,fleck)-.14*step(fleck,.14);
     c=mix(earth,grass,path);
@@ -264,7 +270,8 @@
         pos.setY(i,this.getGrottoGroundHeight(x,z));
         const trail=this.graph.sampleSpine(x,z);
         data[i*3]=THREE.MathUtils.clamp(.5+(trail.dist-trail.width*.65)/8,0,1);
-        data[i*3+1]=Math.max(1-THREE.MathUtils.smoothstep(this.graph.shore(x,z),0,1.15),
+        data[i*3+2]=this._glade(x,z);
+        data[i*3+1]=Math.max(this._outcrop(x,z)*THREE.MathUtils.smoothstep(trail.dist,1.4,2.6),1-THREE.MathUtils.smoothstep(this.graph.shore(x,z),0,1.15),
           THREE.MathUtils.smoothstep(x,35,43)*(1-THREE.MathUtils.smoothstep(Math.abs(z),37,44)));
       }
       const water=this.graph.buildWaterSurface(geo,wSegs+1,new Uint8Array(vertCount));
@@ -377,6 +384,81 @@
         buildRim('south', southRim, 0, 1, [-1, 1], [1, 1]),
       ];
     }
+    _deadwood(wood,shade){
+      const random=mulberry32(378);
+      const ground=(x,z)=>this.getGrottoGroundHeight(x,z);
+      // Tapered six-sided limbs share the standing timber's geometry batch.
+      function limb(a,b,r0,r1,bark){
+        const axis=b.clone().sub(a).normalize();
+        const across=new THREE.Vector3(-axis.z,0,axis.x).normalize();
+        const up=axis.clone().cross(across);
+        const point=(p,r,i)=>{
+          const t=i*Math.PI/3;
+          return p.clone().addScaledVector(across,r*Math.cos(t)).addScaledVector(up,r*Math.sin(t)).toArray();
+        };
+        for(let i=0;i<6;i++){
+          const c=bark.map(v=>v*(i<3?1.18:.62));
+          const u=point(b,r1,i),v=point(b,r1,i+1);
+          wood.quad(point(a,r0,i),point(a,r0,i+1),v,u,c);
+          if(r1>.07)wood.quad(u,v,b.toArray(),b.toArray(),rgb(0xac8051));
+        }
+      }
+      const V=THREE.Vector3;
+      for(const {x,y,z,scale} of this.placedFoliage){
+        const bark=rgb(0x624233);
+        const base=new V(x,y+.24*scale,z);
+        for(let i=0;i<4;i++){
+          const angle=i*1.57+random(),length=scale*(.56+random()*.45);
+          const u=x+length*Math.cos(angle),v=z+length*Math.sin(angle);
+          const tip=new V(u,ground(u,v)-.06,v);
+          if(Math.abs(tip.y-y)>.78 || this.distanceToTrail(u,v)<1.3)continue;
+          const joint=base.clone().lerp(tip,.53);
+          joint.x+=.18*Math.sin(angle);
+          joint.y=ground(joint.x,joint.z)+.07;
+          limb(base,joint,.14*scale,.075*scale,bark);
+          limb(joint,tip,.075*scale,.016,bark);
+        }
+        if(random()>.31 || this._glade(x,z)>.4)continue;
+        const angle=random()*6.28, radius=.055+random()*.16;
+        const length=1.2+radius*13;
+        const at=t=>{
+          const u=x+(.56+t*length)*Math.cos(angle),v=z+(.56+t*length)*Math.sin(angle);
+          return new V(u,ground(u,v)+radius*.52,v);
+        };
+        const a=at(0),b=at(1);
+        if(Math.abs(a.y-b.y)>1.2)continue;
+        let clear=true;
+        for(let i=0;i<=8;i++){
+          const p=at(i/8),s=this.graph.sampleSpine(p.x,p.z);
+          if(s.dist<s.width*.75+.55 || this.graph.shore(p.x,p.z)<1 ||
+             Math.abs(p.y-THREE.MathUtils.lerp(a.y,b.y,i/8))>radius*.8){
+            clear=false; break;
+          }
+        }
+        if(!clear)continue;
+        limb(a,b,radius*1.25,radius*.76,bark);
+        for(let j=0;j<3;j++){
+          const p=a.clone().lerp(b,.22+j*.3);
+          shade(p.x,p.z,radius*2.4,radius*2,.48);
+          const side=j%2?1:-1;
+          const tip=p.clone().add(new V(-side*.52*Math.sin(angle),random()*.37,side*.52*Math.cos(angle)));
+          limb(p,tip,radius*.35,.019,bark);
+        }
+      }
+    }
+
+    // Open the switchback meadow, the east approach and the upper saddle.
+    _glade(x,z){
+      const edge=.09*Math.sin(x*.64+z*.22)+.07*Math.cos(z*.71);
+      const d=Math.min(Math.hypot((x+44)/15,(z-45)/9),Math.hypot((x-34)/14,(z-66)/9),
+        Math.hypot((x+31)/10,(z+55)/8),Math.hypot((x-23)/12,(z+54)/10));
+      return 1-THREE.MathUtils.smoothstep(d+edge,.7,1.25);
+    }
+    _outcrop(x,z){
+      const d=Math.min(Math.hypot((x+55)/9,(z-23)/6),Math.hypot((x-41)/8,(z-45)/7),
+        Math.hypot((x+24)/6,(z+11)/10));
+      return 1-THREE.MathUtils.smoothstep(d+.11*Math.sin(x+z*.35),.56,1.1);
+    }
     finalizeFoliage(){
       const sample = rand => [rand()*174-87,rand()*198-96];
       const clear = (x,z) => Math.hypot(x,z-84)<9 || Math.hypot(x,z+68)<9 ||
@@ -389,7 +471,7 @@
           minSpacing:pine?3.7:5.2, maxAttempts:14000,
           exclude:(x,z) => clear(x,z) || this.distanceToTrail(x,z)<2.5 ||
             this.builder.isBlockedForFoliage(x,z,2.3) ||
-            (Math.sin(x*.17+z*.09)+Math.cos(.23*z)>.95 && this.graph.signedDistanceToPlayable(x,z)<-8),
+            this._glade(x,z)>.36 || this._outcrop(x,z)>.35,
         });
         for (const tree of trees) {
           const {x,y,z} = tree;
@@ -432,14 +514,17 @@
           dappling(x+t*h-off*.45,z+t*h*.46+off,h*(.03+r()*.09),h*(.009+r()*.024),.48);
         }
       }
+      this._deadwood(wood,dappling);
       // Establish colonies along the forest margins rather than a regular lawn.
       for(let i=0;i<58000;i++){
         const [x,z]=sample(r),s=this.graph.sampleSpine(x,z);
         if(s.dist<s.width*.7 || this.graph.shore(x,z)<.3 || this.getTerrainGradient(x,z).slope>.87)continue;
-        if(Math.sin(x*.54+z*.36)+Math.sin(z*.9)<-.7 && r()<.85)continue;
-        const shrub=r()<.065 && s.dist>3 && Math.abs(x)>3;
+        if(this._outcrop(x,z)>.42)continue;
+        const meadow=this._glade(x,z);
+        if(meadow<.4 && Math.sin(x*.54+z*.36)+Math.sin(z*.9)<-.7 && r()<.85)continue;
+        const shrub=r()<.065 && meadow<.32 && s.dist>3 && Math.abs(x)>3;
         if ((z>78 || z< -60) && this.builder.isBlockedForFoliage(x,z,shrub?1.65:.65)) continue;
-        const h=shrub?.66+r()*1.3:.22+r()*.57;
+        const h=shrub?.66+r()*1.3:.22+r()*.57+meadow*.27;
         const y=this.getGrottoGroundHeight(x,z)-h*.19;
         for(let j=0;j<2;j++)spray(x,y,z,h*2.04,h,shrub?5:4,r()*3+j*1.57,[.95,1,.91]);
         if(shrub)dappling(x,z,h,h*.58,.64);
@@ -450,7 +535,7 @@
         const z=r()*137-64;
         const x=i%2?this.graph.bend(z)+(r()<.5?-1:1)*(this.graph.width(z)+r()*3):
           46+(r()<.5?-1:1)*(3+r()*6);
-        if(this.graph.shore(x,z)<.16 || this.distanceToTrail(x,z)<1.8 || this.getTerrainGradient(x,z).slope>1.28)continue;
+        if(this.graph.shore(x,z)<.75 || this.distanceToTrail(x,z)<1.8 || this.getTerrainGradient(x,z).slope>1.28)continue;
         const y=this.getGrottoGroundHeight(x,z),radius=.07+.42*r()**4;
         const a=r()*6.28,top=[],foot=[];
         for(let j=0;j<5;j++){

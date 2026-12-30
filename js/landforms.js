@@ -291,7 +291,7 @@
       // Offset the upright so the centre approach stays open.
       level._addTrailFork(1.1,76,'Birch Ridge','Ricky Spur');
       this._ropeBridge(level);
-      for (const [z,offset,height,size,length,yaw] of [...this.plan.creek,...this.plan.creekSpares]) {
+      for (const [z,offset,height,size,length,yaw] of this.plan.creek) {
         const pos=new V(river.bend(z)+offset,river.stage(z)+height,z);
         if (length) level._addLogCrossing(pos,size,length,yaw);
         else level._addOutcrop(pos,size);
