@@ -1,36 +1,36 @@
 (function (QA) {
   const hikers = [
     {
-      name:'June', start:[-73,16.7], yaw:-1.95, style:'birder',
+      name:'June', start:[1.5,104.5], yaw:-2.45, style:'birder',
       skin:0x704337, hair:0x241922, coat:0xe3a532, trim:0x234951,
-      thoughts:['Come on up, little diver…','Forty-six… forty-seven…','There you are!'],
-      greeting:'See that ripple by the little island? I’ve been timing how long that loon stays under.',
+      thoughts:['There it is again…','Three little clicks.','Why is it still on?'],
+      greeting:'See that red and white radio tower off to the left? My handheld picks up three quiet clicks from it every hour, even though the Forest Service closed that ridge years ago.',
       replies:[
-        ['How long so far?', 'A minute and twelve seconds. I tried holding my breath along with her. Once.'],
-        ['Where will she come up?', 'Watch the far side of the island. She’s got a chick tucked in the reeds over there.'],
+        ['Who’s still up there?', 'I spotted someone in a green jacket heading up that way earlier. Take the left trail once you get down to the valley floor.'],
+        ['What’s down in the canyon?', 'Steep red rock and a rushing creek down the middle. If you’re curious about that tower, though, I’d start left.'],
       ],
     },
     {
-      name:'Ken', start:[-55,52.1], end:[-29,35.9], yaw:2.13, style:'walker',
-      skin:0xcc9068, hair:0xc3c1b7, coat:0x366ba0, trim:0x823e27,
-      thoughts:['Keys, lunch, glasses…','Maybe by that bend?','I just had them.'],
-      greeting:'You haven’t seen a pair of round glasses on the trail, have you?',
-      replies:[
-        ['The ones on your nose?', 'Oh. Well, that explains why I could see the ground so clearly.'],
-        ['Want me to help look?', 'That’s kind of you. Wait a second… I can see my own fingerprints. I’m wearing them!'],
-      ],
-    },
-    {
-      name:'Rowan', start:[67,46.8], yaw:1.18, style:'artist',
+      name:'Rowan', start:[-67,-20.5], yaw:2.15, style:'artist',
       skin:0xe8b18c, hair:0x983c23, coat:0x49735a, trim:0x692f48,
-      thoughts:['One arch, two arches…','That line’s a little wonky.','Where’s my green pencil?'],
-      greeting:'I’ve got room for one more drawing in my sketchbook. What would you put here?',
+      thoughts:['Two planks missing…','Right behind the water…','Nearly time for the clicks.'],
+      greeting:'From up here you can see the whole valley—the broken rope bridge ahead, the campfire smoke at Cinder Ridge, and the waterfall across the canyon. There’s a secret cave right behind that waterfall.',
       replies:[
-        ['The viaduct.', 'I’ll start with the gaps under the arches. Follow this little trail up and you’ll see what I mean.'],
-        ['Something tiny.', 'Oh! There’s a whole forest of moss on this twig. I could fill a page with that.'],
+        ['How do you get inside?', 'Wade straight into the shallow pool at the base of the falls and push through the curtain. There’s a dry stone shelf behind it.'],
+        ['Why is this tower still here?', 'Old fire-lookout relay. The rain gauge still pings once an hour—nobody ever came back up to switch it off.'],
       ],
     },
   ];
+
+  function conversation(spec, knowledge) {
+    const replies = spec.replies.slice();
+    if (spec.style === 'artist' && knowledge && knowledge.cave) {
+      replies.unshift(knowledge.map
+        ? ['I already found the map in that cave.', 'You kept it dry! See the dotted trail past Cinder Ridge? Whatever that X marks, it’s over the pass in the next valley.']
+        : ['I’ve already been inside that cave.', 'Then you know how quiet it gets behind the roar. Did you spot the folded hand-drawn map on the rock shelf at the back?']);
+    }
+    return { greeting: spec.greeting, replies };
+  }
 
   // Local +Z is forward. Limbs pivot at the shoulder and hip so a walker
   // can settle into the same standing pose as the stationary hikers.
@@ -168,9 +168,10 @@
       this.game.playerYaw=p.root.rotation.y+Math.PI;
       this.game.ada.group.rotation.y=this.game.playerYaw;
       this.dialog.querySelector('h2').textContent=p.spec.name;
-      this.line.textContent=p.spec.greeting;
+      const chat=conversation(p.spec,this.game.knowledge);
+      this.line.textContent=chat.greeting;
       this.dialog.showModal();
-      this.responses(p.spec.replies);
+      this.responses(chat.replies);
       this.stickHeld=true;
     }
 

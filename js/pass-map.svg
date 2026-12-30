@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 230" fill="none" stroke="#494235" stroke-linecap="round" stroke-linejoin="round">
+  <title>A hand-drawn map leading from Cinder Ridge over the pass to an unnamed place</title>
+  <defs>
+    <g id="pine" stroke="#466253" stroke-width="2">
+      <path d="M0 0l-1-30m-6 16l6-14 6 12-5-3 10 12-11-6-9 8 5-10"/>
+    </g>
+    <g id="stand"><use href="#pine"/><use href="#pine" transform="translate(15 -6) scale(.75)"/><use href="#pine" transform="translate(24 5) scale(1.1)"/></g>
+  </defs>
+  <path fill="#caa96b" fill-opacity=".14" stroke="none" d="M4 5L533 2l-3 218-524 4z"/>
+  <path stroke="#916e42" opacity=".23" stroke-width="3" d="M180 3l2 218m172-216-5 217M8 118l517-8"/>
+  <g stroke-width="2.4">
+    <path d="M12 115l34-21 22 6 34-37 10 8 15-29 23 31 28-52 17 29 20-12 18 26 26 16 34-21 10 4 25-39 13 24 12-6 22 29 33-43 14 23 8-3 28 37 9-9 46 32"/>
+    <path d="M126 44l-1 24-21 27m74-71-6 31-12 25m34-28-10 13-5 19m35-43-6 23 3 14m117-52-11 33-39 35m63-44-11 22m79-41-6 32-29 29"/>
+    <path d="M20 187q44-17 94-2t72-4M44 180l21-32 23 32-41-1 17-29 30 4 23 27-30-2m-33-1 11-19 2 19"/>
+  </g>
+  <g stroke-width="1.1" opacity=".8">
+    <path d="M175 35l-18 34m15-20-15 27m19-16-11 22m157-39-18 24m15-13-25 26m109-32-19 24m18-15-23 28m17-12-15 19"/>
+    <path stroke="#396783" stroke-width="3" d="M397 92q-38 22-12 34t-5 24q-51 12-11 28t-16 37m37-117q-30 19-10 28t-4 19q-55 13-13 35t-24 36"/>
+  </g>
+  <use href="#stand" x="37" y="143"/><use href="#stand" x="118" y="124"/>
+  <use href="#stand" x="199" y="168"/><use href="#stand" x="241" y="177"/>
+  <use href="#stand" x="287" y="147"/><use href="#stand" x="436" y="185"/>
+  <path d="M102 164C177 156 145 115 211 112S208 89 258 82Q280 79 303 91T361 92Q406 82 416 117L456 124" stroke="#a33b28" stroke-width="3" stroke-dasharray="7 7"/>
+  <path stroke="#a33b28" stroke-width="4" d="M461 110l23 25m-22 1 22-29"/>
+  <path stroke="#a33b28" stroke-width="1.6" d="M494 118c3 27-53 39-47 4s56-35 49 5"/>
+  <g stroke="none" fill="#4e4537" font-family="Bradley Hand, cursive" font-size="19">
+    <text x="28" y="210" transform="rotate(-3 28 210)">Cinder Ridge</text>
+    <text x="234" y="48" transform="rotate(-8 234 48)">beyond pass</text>
+    <text x="500" y="120" font-size="26">?</text>
+  </g>
+</svg>

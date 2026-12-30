@@ -430,74 +430,121 @@
       }
     }
   }
-  const path=i=>plan.trails[i].map(([x,z])=>[x,z]);
-  const west=[...path(0),[-42,-29,7.4],[-42,-40,8.8],...path(1)];
-  const east=[...path(2).slice(0,-1),[46,40]];
-  for(const lip of plan.ledges) {
-    const edge=lip+1.8*Math.sin(46*.22+lip)+.7*Math.cos(46*.47);
-    east.push([46,edge-4,6.2]);
+  // Sightline raymarch against the terrain heightfield.
+  function clearLine(a, b, samples = 80) {
+    for (let i = 1; i < samples; i++) {
+      const t = i / samples;
+      const x = MathUtils.lerp(a.x, b.x, t);
+      const y = MathUtils.lerp(a.y, b.y, t);
+      const z = MathUtils.lerp(a.z, b.z, t);
+      const g = world.getGrottoGroundHeight(x, z);
+      if (g !== null && g > y) return false;
+    }
+    return true;
   }
-  east.push(...path(3).slice(1));
-  const creek=[[0,68],[0,60]];
-  for(const [z,offset] of plan.creek) {
-    const x=world.graph.bend(z)+offset;
-    const landing=level.platforms.find(p=>p.position.z===z && Math.abs(p.position.x-x)<.01);
-    if(!landing || landing.topY<=world.graph.stage(z)) errors.push('Missing dry landing at '+z);
-    creek.push([x,z,5.6]);
-  }
-  for(let z=-53;z<=56;z+=.25) {
-    const x=world.graph.bend(z);
-    if(world.getHazardWaterLevel(x,z)===null) errors.push('Dry creek bed at '+z);
-  }
-  // Probe both margins at the feet of the bluffs. Even the narrow strip
-  // immediately above the water must exceed the player's walking grade.
-  for (const [side,sections] of [[1,[46,12,-15,-42]],[-1,[51,23,-21,-46]]]) {
-    for (const z of sections) {
-      for (let offset=0;offset<=1.25;offset+=.25) {
-        const x=world.graph.bend(z)+side*(world.graph.width(z)+offset);
-        if(world.getHazardWaterLevel(x,z)===null && world.getTerrainGradient(x,z).slope<=1.28)
-          errors.push('Walkable shelf below creek bluff at '+[x,z]);
+  const eye = (p, lift = 2.0) => new Vector3(p.x, world.getGrottoGroundHeight(p.x, p.z) + lift, p.z);
+  const ovEye = eye(plan.overlooks[0], 2.0);
+  const towerTop = new Vector3(plan.tower.x, plan.tower.y + 24, plan.tower.z);
+  const towerEye = new Vector3(-67, world.getGrottoGroundHeight(-67, -20.5) + 2.0, -20.5);
+  const bridgeMid = new Vector3(plan.bridge.x, plan.bridge.y + 1.5, plan.bridge.z);
+  const fallsMid = new Vector3(82, 30, -78);
+  const campSmoke = new Vector3(plan.camp.x + 2.2, plan.camp.y + 8, plan.camp.z - 1.6);
+  const forkEye = eye(plan.fork, 2.0);
+
+  if (!clearLine(ovEye, towerTop)) errors.push('Overlook cannot see radio tower');
+  if (clearLine(ovEye, fallsMid)) errors.push('Waterfall is visible from the first overlook (should be hidden)');
+  if (!clearLine(towerEye, bridgeMid)) errors.push('Radio tower cannot see rope bridge');
+  if (!clearLine(towerEye, fallsMid)) errors.push('Radio tower cannot see waterfall');
+  if (!clearLine(towerEye, campSmoke)) errors.push('Radio tower cannot see campsite');
+  if (!clearLine(forkEye, campSmoke)) errors.push('Valley fork cannot see campsite');
+
+  // Verify the secret cave behind the waterfall is reachable and contains the map interactable
+  const mapNote = level.interactables.find(it => it.id === 'pass-map');
+  if (!mapNote || !world.graph.insideCave(mapNote.position)) errors.push('Missing pass-map inside waterfall cave');
+  if (world.getWaterLevel(79, -78) === null) errors.push('Missing shallow plunge pool below waterfall');
+  if (world.getHazardWaterLevel(79, -78) !== null) errors.push('Waterfall plunge pool should be wadeable, not a hazard');
+
+  const trail = name => plan.trails[name].map(([x, z]) => [x, z]);
+  // Jump over the natural fallen trees along the start woods & descent
+  const timber = [];
+  const rawTimber = trail('timber');
+  for (let i = 0; i < rawTimber.length; i++) {
+    const [x, z] = rawTimber[i];
+    timber.push([x, z]);
+    if (i < rawTimber.length - 1) {
+      const [nx, nz] = rawTimber[i + 1];
+      for (const [fx, fz] of plan.fallenTrees) {
+        const vx = nx - x, vz = nz - z, lenSq = vx * vx + vz * vz || 1;
+        const u = MathUtils.clamp(((fx - x) * vx + (fz - z) * vz) / lenSq, 0, 1);
+        if (Math.hypot(fx - (x + vx * u), fz - (z + vz * u)) < 2.2) {
+          timber.push([fx, fz, 4.2]);
+        }
       }
     }
   }
-  creek.push([world.graph.bend(-57),-57,5.6]);
-  creek.push([0,-68]);
-  function withoutJump(x,z,fps,kind) {
-    const bank=new Vector3(x,world.getGrottoGroundHeight(x,z),z);
-    const t=Object.assign(Object.create(game),{
-      playerPos:bank.clone(),safeGround:bank,playerVel:new Vector3(),grounded:true,
-      playerYaw:Math.PI,coyoteTimer:.1,normalJumpUpgradeTimer:0,jumpBufferTimer:0,
-      crouchGraceTimer:0,stepTimer:0,input:{moveX:0,moveZ:-1},
-      ada:{group:{position:new Vector3()},triggerSquash(){}},
+  const leftRoute = [
+    ...timber,
+    ...trail('meadow'),
+    [plan.bridge.x, -74],
+    [plan.bridge.x, -83, 7.6],
+    [plan.bridge.x, -94, 7.8],
+    ...trail('ridgeHome'),
+  ];
+  const rightRoute = [
+    ...timber,
+    ...trail('canyon').map(([x, z]) => {
+      const nearRock = plan.canyonRocks.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 4.5);
+      return nearRock ? [x, z, 4.8] : [x, z];
+    }),
+  ];
+  const caveVisit = [
+    ...timber,
+    ...trail('canyon').slice(0, 12).map(([x, z]) => {
+      const nearRock = plan.canyonRocks.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 4.5);
+      return nearRock ? [x, z, 4.8] : [x, z];
+    }),
+    [79, -78], [86, -78], [90, -78], [86, -78], [74, -78],
+  ];
+  const creek = [...timber, [0, 39]];
+  for (const [z, offset] of plan.creek) {
+    const x = world.graph.bend(z) + offset;
+    const landing = level.platforms.find(p => p.position.z === z && Math.abs(p.position.x - x) < .01);
+    if (!landing || landing.topY <= world.graph.stage(z)) errors.push('Missing dry landing at creek z=' + z);
+    creek.push([x, z, 6.6]);
+  }
+  for (let z = -111; z <= 35; z += .5) {
+    const x = world.graph.bend(z);
+    if (world.getHazardWaterLevel(x, z) === null) errors.push('Dry creek bed at ' + z);
+  }
+  creek.push([world.graph.bend(-116), -116, 5.8]);
+  creek.push([plan.camp.x, plan.camp.z]);
+
+  function withoutJump(x, z, fps, kind) {
+    const bank = new Vector3(x, world.getGrottoGroundHeight(x, z), z);
+    const t = Object.assign(Object.create(game), {
+      playerPos: bank.clone(), safeGround: bank, playerVel: new Vector3(), grounded: true,
+      playerYaw: Math.PI, coyoteTimer: .1, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0,
+      crouchGraceTimer: 0, stepTimer: 0, input: { moveX: 0, moveZ: -1 },
+      ada: { group: { position: new Vector3() }, triggerSquash() {} },
     });
-    for(let i=0;i<fps*4 && !t.respawning;i++) t._updatePlayer(1/fps);
-    if(kind==='wall') {
-      if(t.playerPos.z<27) errors.push('Walked up the first rock face at '+fps);
-      return;
-    }
-    if(!t.respawning || !t.recoveryPos || (kind==='creek')!==(t.splashY!=null)) {
-      errors.push('Missing local retry at '+kind+' '+fps+' '+[t.playerPos.x,t.playerPos.z]);
+    for (let i = 0; i < fps * 4 && !t.respawning; i++) t._updatePlayer(1 / fps);
+    if (!t.respawning || !t.recoveryPos || (kind === 'creek') !== (t.splashY != null)) {
+      errors.push('Missing local retry at ' + kind + ' ' + fps + ' ' + [t.playerPos.x, t.playerPos.z]);
       return;
     }
     t._advanceRespawn(1);
-    if(t.respawning || t.playerPos.z<z-6) errors.push('Unsafe recovery at '+kind);
+    if (t.respawning || t.playerPos.z < z - 8) errors.push('Unsafe recovery at ' + kind);
   }
-  for(const fps of [30,60,120]) {
-    withoutJump(46,40,fps,'wall');
-    withoutJump(-42,-14,fps,'bridge');
-    withoutJump(0,60,fps,'creek');
+  for (const fps of [30, 60, 120]) {
+    withoutJump(plan.bridge.x, -74, fps, 'bridge');
+    withoutJump(0, 39, fps, 'creek');
   }
-  for(const fps of [30,60,120]) {
-    for(const v of plan.overlooks){
-      const side=Math.sign(v.x);
-      const approach=side<0?path(0).slice(0,6):path(2).slice(0,4);
-      const spur=[[side*(v.start+5),v.z+2],[v.x-side*6,v.z-1],[v.x-side*1.6,v.z]];
-      hike(v.name,[...approach,...spur,...spur.slice(0,2).reverse(),approach[approach.length-1]],fps);
-    }
-    hike('West',west,fps);
-    hike('East',east,fps);
-    hike('Creek',creek,fps);
+  for (const fps of [30, 60, 120]) {
+    hike('Left (Radio+Bridge)', leftRoute, fps);
+    hike('Right (Canyon+Falls)', rightRoute, fps);
+    hike('Secret Cave', caveVisit, fps);
+    hike('Center (Creek)', creek, fps);
   }
-  if(errors.length) throw new Error(errors.join('\n'));
-  log('PASS · All three routes at 30/60/120 Hz');
+  if (errors.length) throw new Error(errors.join('\n'));
+  log('PASS · All routes, sightlines, cave and retries at 30/60/120 Hz');
 })();

@@ -1,6 +1,6 @@
 (function () {
   const QA = window.QuietAscent;
-  const SAVE_STORAGE_KEY = 'quiet-ascent:alder:save';
+  const SAVE_STORAGE_KEY = 'quiet-ascent:cinder:save';
 
   const SPLASH_DURATION = 0.85;
   const RETRY_FADE = 0.24;
@@ -59,6 +59,7 @@
       this.continuePopover = document.getElementById('continue-popover');
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
+      this.knowledge = { ...this._savedProgress?.knowledge };
       this._worldReady = false;
       this._gameStarted = false;
       this._pendingStartChoice = null;
@@ -179,13 +180,14 @@
         const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (!parsed || !Number.isInteger(parsed.maxCampId) || parsed.maxCampId <= 0) {
+        if (!parsed || !Number.isInteger(parsed.maxCampId) || parsed.maxCampId < 0) {
           return null;
         }
         const camps = Array.isArray(parsed.camps)
           ? parsed.camps.filter((c) => c && Number.isInteger(c.id) && c.id >= 0 && typeof c.name === 'string')
           : null;
         return {
+          knowledge: { cave: !!parsed.knowledge?.cave, map: !!parsed.knowledge?.map },
           hasHook: !!parsed.hasHook,
           maxCampId: parsed.maxCampId,
           campName: typeof parsed.campName === 'string' ? parsed.campName : '',
@@ -197,7 +199,7 @@
     }
 
     _saveProgress(maxCampId, campName = '') {
-      if (this.playtestMode || !Number.isInteger(maxCampId) || maxCampId <= 0) return;
+      if (this.playtestMode || !Number.isInteger(maxCampId) || maxCampId < 0) return;
       try {
         const existing = this._loadSave();
         const nextMax = existing ? Math.max(existing.maxCampId, maxCampId) : maxCampId;
@@ -211,6 +213,7 @@
             .map((c) => ({ id: c.id, name: c.name }))
           : (existing && existing.camps) || null;
         const payload = {
+          knowledge: { ...this.knowledge },
           hasHook: this.hasHook,
           maxCampId: nextMax, campName: nextName, camps,
         };
@@ -222,6 +225,7 @@
     }
 
     _clearSave() {
+      this.knowledge = {};
       this._savedProgress = null;
       try {
         window.localStorage.removeItem(SAVE_STORAGE_KEY);
@@ -243,7 +247,7 @@
           bestIdx = i;
         }
       }
-      if (!best || best.id <= 0) return null;
+      if (!best) return null;
       return { camp: best, index: bestIdx };
     }
 
@@ -262,7 +266,7 @@
           .sort((a, b) => a.id - b.id);
       }
       return [
-        { id: 0, name: 'Alder Fork' },
+        { id: 0, name: 'Hemlock Trailhead' },
         { id: maxId, name: this._savedProgress.campName || `Campsite ${maxId}` },
       ];
     }
@@ -856,7 +860,7 @@
         if (this.input.hasLookInput) {
           this.lookHintAccum += Math.abs(this.input.lookX) + Math.abs(this.input.lookY);
         }
-        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 73) {
+        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 154) {
           this.moveLookHintDone = true;
         }
       }
@@ -864,7 +868,7 @@
       const nearFirstJumps = this.level.platforms.some(p =>
         Math.hypot(p.position.x-x,p.position.z-z)<5.5 && p.topY>y+.15);
       if (!this.jumpHintDone) {
-        if (this.playerPos.y >= 29) {
+        if (this.playerPos.z < 102) {
           this.jumpHintDone = true;
         } else if (nearFirstJumps) {
           this.jumpHintShown = true;
@@ -1116,7 +1120,7 @@
       // Keep a little room to run up again. Never save a stepping stone or wet bank.
       if (this.safeGround && this.safeGround.distanceTo(this.playerPos) < 0.5) return;
       const gradient = this.world.getTerrainGradient(x, z);
-      if (!gradient || gradient.slope >= 0.65 || this._nearWater(x, y, z)) return;
+      if (y < 0 || !gradient || gradient.slope >= 0.65 || this._nearWater(x, y, z)) return;
       this.safeGround = this.playerPos.clone();
     }
 
@@ -1296,10 +1300,16 @@
         }
       }
 
+      if (!this.knowledge?.cave && this.world.graph.insideCave && this.world.graph.insideCave(this.playerPos)) {
+        this.knowledge.cave = true;
+        this._saveProgress(this.highestCampId, this.currentCamp.name);
+      }
+
       // 2. Nearest interactable
       let nearest = null;
       let nearestDist = Infinity;
       for (const item of this.level.interactables) {
+        if (item.id === 'camp-map' && !this.knowledge?.map) continue;
         if (item.type === 'hiker' && (!this.grounded || this.clamberState)) continue;
         const d = this.playerPos.distanceTo(item.position);
         if (d < item.radius && d < nearestDist) {
@@ -1324,7 +1334,12 @@
               }
             }
             this.sound.playNoteOpen();
-            this.ui.openNote(nearest.note);
+            if (nearest.id === 'pass-map' && !this.knowledge.map) {
+              this.knowledge.map = true;
+              this._saveProgress(this.highestCampId, this.currentCamp.name);
+            }
+            this.ui.openNote(nearest.note, this.input.gamepadConnected, this.input.gamepadType,
+              this.input.lastInputMode === 'touch');
           } else if (nearest.type === 'map') {
             this.sound.playNoteOpen();
             this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
@@ -1898,20 +1913,17 @@
         const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
         if (stone) this.safeGround=stone.position.clone();
       }
-      // A fall from a scenic spur returns to the flat ground behind its seat.
-      for(const v of this.world.landscape.plan.overlooks){
-        const d=(p.x-v.x)*Math.sign(v.x);
-        if(d>1 && Math.abs(p.z-v.z)<10+d*1.42 && p.y<v.y-4){
-          this._triggerRespawn(new THREE.Vector3(v.x-2*Math.sign(v.x),v.y,v.z));
-          return;
-        }
+      // Catch a shortcut over the overlook lip without resetting the switchback trail.
+      if (Math.abs(p.x - 5) < 11 && p.z < 97 && p.z > 87 && p.y < 29) {
+        this._triggerRespawn(new THREE.Vector3(5, 34, 103.5));
+        return;
       }
-      // Gentle respawn only if Ada leaps off a declared vista cliff overlook into the valley below
-      const fellOffWorldEdge = p.y < -15 || this.world.graph.vistas.some(v =>
+      // Gentle respawn if Ada falls off the outer rim
+      const fellOffWorldEdge = p.y < -15 || Math.abs(p.x) > 142 || p.z < -162 || p.z > 172 || this.world.graph.vistas.some(v =>
         p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
       );
       if (fellOffWorldEdge) {
-        this._triggerRespawn();
+        this._triggerRespawn(this.safeGround);
         return;
       }
 
@@ -2325,7 +2337,9 @@
       this._updateDust(dt);
 
       const openness = this.world.ridgeExposure(this.playerPos);
-      const brookProx = 1 - THREE.MathUtils.smoothstep(this.world.graph.shore(this.playerPos.x,this.playerPos.z),0,17);
+      const { x, z } = this.playerPos;
+      const brookProx = 1 - THREE.MathUtils.smoothstep(Math.min(this.world.graph.shore(x, z),
+        Math.hypot(x - 79, z + 78) - 3), 0, 17);
       this.sound.updateAmbience(openness, brookProx, this.elapsedTime);
 
       if (render) {

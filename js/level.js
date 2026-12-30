@@ -1794,7 +1794,12 @@
         lp.beamMat.opacity = lp.baseBeamOpacity * pulse;
       }
 
+      // Thin the waterfall curtain when the follow camera looks through it into the secret cave.
+      const behindFalls = playerPos && this.world.graph.insideCave(playerPos);
       for (const mat of this.waterfallMaterials) {
+        if (mat.uniforms && mat.uniforms.uVeil) {
+          mat.uniforms.uVeil.value += ((behindFalls ? .18 : 1) - mat.uniforms.uVeil.value) * Math.min(1, dt * 8);
+        }
         if (mat.uniforms && mat.uniforms.uTime) mat.uniforms.uTime.value = time;
       }
 

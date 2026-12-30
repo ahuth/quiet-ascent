@@ -142,6 +142,13 @@
           : 'Shift';
       this.noteTitle.textContent = noteData.title;
       this.noteBody.textContent = '';
+      if (noteData.sketch) {
+        const sketch = document.createElement('img');
+        sketch.src = 'js/pass-map.svg';
+        sketch.alt = 'A hand-drawn dotted trail leading from Cinder Ridge over the pass to an unnamed X.';
+        sketch.style.cssText = 'display:block;width:100%;max-height:32vh;margin-bottom:12px';
+        this.noteBody.appendChild(sketch);
+      }
       const parts = noteData.body.split('{SLIDE_BTN}');
       for (let i = 0; i < parts.length; i++) {
         if (parts[i]) this.noteBody.appendChild(document.createTextNode(parts[i]));
