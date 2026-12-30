@@ -4,6 +4,7 @@
 
   const SPLASH_DURATION = 0.85;
   const RETRY_FADE = 0.24;
+  const LONG_FALL = 11;
 
   class QuietAscentGame {
     constructor() {
@@ -60,6 +61,7 @@
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
       this.knowledge = { ...this._savedProgress?.knowledge };
+      this.journal = new QA.Journal(() => this.knowledge);
       this._worldReady = false;
       this._gameStarted = false;
       this._pendingStartChoice = null;
@@ -803,9 +805,18 @@
         this.input.triggerInteract();
       });
 
+      this.ui.btnJournal.addEventListener('click', () => this._toggleJournal());
+
       this.input.onGamepadChange = (connected) => {
         this.ui.setGamepadConnected(connected);
       };
+    }
+
+    _toggleJournal() {
+      if (this.ui.noteOpen) { this.ui.closeNote(); return; }
+      if (this.ui.isModalOpen() || this.hikers?.active || this.respawning || !this._gameStarted && !this.playtestMode) return;
+      this.sound.playNoteOpen();
+      this.ui.openNote(this.journal.current(), this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
     }
 
     _bindAudioUnlock() {
@@ -860,7 +871,7 @@
         if (this.input.hasLookInput) {
           this.lookHintAccum += Math.abs(this.input.lookX) + Math.abs(this.input.lookY);
         }
-        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.z < 154) {
+        if ((this.moveHintAccum >= 0.7 && this.lookHintAccum >= 0.18) || this.playerPos.distanceTo(this.level.campsites[0].spawnPos) > 14) {
           this.moveLookHintDone = true;
         }
       }
@@ -868,7 +879,7 @@
       const nearFirstJumps = this.level.platforms.some(p =>
         Math.hypot(p.position.x-x,p.position.z-z)<5.5 && p.topY>y+.15);
       if (!this.jumpHintDone) {
-        if (this.playerPos.z < 102) {
+        if (this.world.graph.trails.timber.nearest(x, z)?.s > this.world.graph.trails.timber.length * .5) {
           this.jumpHintDone = true;
         } else if (nearFirstJumps) {
           this.jumpHintShown = true;
@@ -1292,7 +1303,7 @@
             if (!camp.visited) {
               camp.visited = true;
               this.sound.playCampSave();
-              this.ui.showToast('Lantern Ridge · Progress saved.', 3200);
+              this.ui.showToast(camp.name + ' · Progress saved.', 3200);
             } else {
               this.ui.showToast('Resting at camp.', 1800);
             }
@@ -1309,7 +1320,6 @@
       let nearest = null;
       let nearestDist = Infinity;
       for (const item of this.level.interactables) {
-        if (item.id === 'camp-map' && !this.knowledge?.map) continue;
         if (item.type === 'hiker' && (!this.grounded || this.clamberState)) continue;
         const d = this.playerPos.distanceTo(item.position);
         if (d < item.radius && d < nearestDist) {
@@ -1337,6 +1347,7 @@
             if (nearest.id === 'pass-map' && !this.knowledge.map) {
               this.knowledge.map = true;
               this._saveProgress(this.highestCampId, this.currentCamp.name);
+              this.ui.showToast('Pressed into your journal.', 3200);
             }
             this.ui.openNote(nearest.note, this.input.gamepadConnected, this.input.gamepadType,
               this.input.lastInputMode === 'touch');
@@ -1903,8 +1914,8 @@
       }
 
       const p = this.playerPos;
-      const bridge=this.world.landscape.plan.bridge;
-      if (Math.abs(p.x-bridge.x)<18 && Math.abs(p.z-bridge.z)<13 && p.y<bridge.y-4) {
+      // A long fall gently returns Ada to the last bank she stood on.
+      if (this.safeGround && p.y < this.safeGround.y - LONG_FALL && !this.grounded) {
         this._triggerRespawn(this.safeGround);
         return;
       }
@@ -1913,13 +1924,10 @@
         const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
         if (stone) this.safeGround=stone.position.clone();
       }
-      // Catch a shortcut over the overlook lip without resetting the switchback trail.
-      if (Math.abs(p.x - 5) < 11 && p.z < 97 && p.z > 87 && p.y < 29) {
-        this._triggerRespawn(new THREE.Vector3(5, 34, 103.5));
-        return;
-      }
       // Gentle respawn if Ada falls off the outer rim
-      const fellOffWorldEdge = p.y < -15 || Math.abs(p.x) > 142 || p.z < -162 || p.z > 172 || this.world.graph.vistas.some(v =>
+      const edge = this.world.landscape.plan.bounds;
+      const fellOffWorldEdge = p.y < -15 || p.x < edge.minX + 3 || p.x > edge.maxX - 3 ||
+        p.z < edge.minZ + 3 || p.z > edge.maxZ - 3 || this.world.graph.vistas.some(v =>
         p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
       );
       if (fellOffWorldEdge) {
@@ -2298,8 +2306,12 @@
         else this.ui.openHelp();
       }
 
+      if (this.input.journalPressed && !this.ui.isModalOpen()) {
+        this._toggleJournal();
+        return;
+      }
       if (this.ui.noteOpen) {
-        if (this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
+        if (this.input.journalPressed || this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeNote();
         }
         this.ui.hideControlHint();
@@ -2338,8 +2350,9 @@
 
       const openness = this.world.ridgeExposure(this.playerPos);
       const { x, z } = this.playerPos;
-      const brookProx = 1 - THREE.MathUtils.smoothstep(Math.min(this.world.graph.shore(x, z),
-        Math.hypot(x - 79, z + 78) - 3), 0, 17);
+      const falls = this.world.landscape.plan.falls;
+      const brookProx = Math.max(1 - THREE.MathUtils.smoothstep(this.world.graph.shore(x, z), 0, 17),
+        1.6 * (1 - THREE.MathUtils.smoothstep(Math.hypot(x - falls.x, z - falls.z), 8, 60)));
       this.sound.updateAmbience(openness, brookProx, this.elapsedTime);
 
       if (render) {

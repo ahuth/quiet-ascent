@@ -12,6 +12,8 @@
       this.gamepadBadge = document.getElementById('gamepad-badge');
       this.btnMute = document.getElementById('btn-mute');
       this.btnHelp = document.getElementById('btn-help');
+      this.btnJournal = document.getElementById('btn-journal');
+      this.noteHeading = document.getElementById('note-heading');
 
       this.interactPrompt = document.getElementById('interact-prompt');
       this.interactKey = document.getElementById('interact-key');
@@ -141,6 +143,8 @@
           ? (gamepadType === 'playstation' ? 'Circle' : 'B')
           : 'Shift';
       this.noteTitle.textContent = noteData.title;
+      this.noteHeading.textContent = noteData.heading || '';
+      this.noteHeading.hidden = !noteData.heading;
       this.noteBody.textContent = '';
       if (noteData.sketch) {
         const sketch = document.createElement('img');

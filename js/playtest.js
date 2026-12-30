@@ -597,6 +597,7 @@
     reset(campIndex = 0) {
       this.game.resetToCamp(campIndex);
       if (!campIndex) {
+        this.game.knowledge = {};
         this.tickCount = 0;
       }
       this._updateHud();

@@ -1,7 +1,7 @@
 // Compile landscape descriptions in dependency order. Authors supply data only.
 // Terrain and water precede clearances, then solids, then vegetation.
 (function (QA) {
-  const V = THREE.Vector3;
+  const V = THREE.Vector3, MU = THREE.MathUtils;
 
   // Convex volumes represented by inward-facing supporting planes. An entire
   // solid must stay outside at least one plane of each volume. The same
@@ -85,164 +85,370 @@
     }
   }
 
-  // A single terrain function is shared by rendering, ground contact and slopes.
+  // One height field for rendering, ground contact, slopes and planting.
+  // `sculpt` composes the plan. `bake` samples it once at the mesh vertices, and
+  // every later query reads those same triangles, so nothing can float or sink.
   class Basin extends QA.LevelGraph {
     constructor(plan) {
       super();
       this.plan = plan;
-      for (const [id, waypoints] of Object.entries(plan.trails)) this.addEdge({ id, waypoints });
-      // Shallow walk-through plunge pool beneath the right-hand (+X) waterfall
-      this.addWaterway({
-        id: 'horsetail',
-        points: [[78, -78], [81, -78]],
-        waterLevel: 21.92,
-        marsh: true,
-        bounds: { minX: 72, maxX: 88, minZ: -86, maxZ: -70 },
+      const T = QA.Terrain;
+      this.trails = {};
+      for (const [id, points] of Object.entries(plan.trails)) {
+        this.trails[id] = new T.Line(points, 30);
+        this.addEdge({ id, waypoints: this.trails[id].points });
+      }
+      this.survey = new T.Survey(plan.spots);
+      this.gorges = Object.values(plan.gorges).map(points => new T.Line(points, 60));
+      this.scarps = plan.scarps.map(s => {
+        const line = new T.Line(s.line, 40);
+        return { ...s, line, up: line.sideOf(s.up) };
       });
-      const v = plan.overlooks[0], t = plan.tower, b = plan.bridge;
-      // Clear sightline corridors (kept free of tall trees):
-      // 1) Overlook -> Radio Tower (-X)
-      // 2) Radio Tower -> Rope Bridge (-X), Waterfall (+X), and Campsite
-      // 3) Valley 3-way fork -> Campsite up the creek corridor
-      this.views = [
-        [v, t],
-        [t, b],
-        [t, plan.camp],
-        [t, { x: 80, z: -78 }],
-        [plan.fork, plan.camp],
+      this.courses = Object.entries(plan.water).map(([id, c]) => {
+        const points = [];
+        // Steep reaches break into pools and falls instead of a tilted sheet.
+        c.points.slice(0, -1).forEach((a, i) => {
+          const b = c.points[i + 1], drop = a[2] - b[2];
+          const run = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          points.push({ steps: drop / run > .13 ? Math.max(1, Math.round(drop / 1.15)) : 0 });
+        });
+        const line = new T.Line(c.points, 26, 1.4);
+        this._stepLevels(line.points, c.points, points);
+        return { id, wade: !!c.wade, line, depth: c.wade ? .42 : 1.35 };
+      });
+      this.creek = this.courses.find(c => c.id === 'creek').line;
+      // Gravel bars, placed like the boulders by distance up the creek.
+      const foot = this.creek.nearest(...plan.creekStart).s;
+      this.bars = plan.bars.map(([up, off, long, half]) => {
+        const p = this.creek.at(foot - up);
+        return { x: p.x - p.tz * off, z: p.z + p.tx * off, y: p.y, tx: p.tx, tz: p.tz, long, half };
+      });
+      const f = plan.falls;
+      this.pools = [
+        { ...plan.tarn, wade: false },
+        { x: f.x, z: f.z, level: f.pool, rx: f.radius, rz: f.radius * .86, yaw: 0, depth: .5, wade: true },
       ];
+      this.shorelines = [];
+      this._gradeFords();
+      this.footbridges = this._findFootbridges();
+      this.bake();
     }
 
-    computeTerrainBounds() { return { minX: -145, maxX: 145, minZ: -165, maxZ: 175 }; }
-    bend(z) { return 4.6 * Math.sin((z - 38) * .058) + 2.1 * Math.sin((z - 38) * .118); }
-    stage(z) { return 5.2 + (38 - z) * .154; }
-    width(z) { return 5.4 + .55 * Math.sin(z * .26) + .35 * Math.cos(z * .49); }
-    shore(x, z) { return Math.max(Math.abs(x - this.bend(z)) - this.width(z), z - 38, -114 - z); }
-
-    // Secret cave behind the right-hand (+X) waterfall curtain
-    insideCave({ x, y, z }) {
-      return x > 82 && x < 96 && Math.abs(z + 78) < 4.5 && y < 26.5;
-    }
-
-    inView(x, z, margin = 0) {
-      return this.views.some(([a, b]) => {
-        const dx = b.x - a.x, dz = b.z - a.z;
-        const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
-        return Math.hypot(x - a.x - t * dx, z - a.z - t * dz) < 5.5 + margin;
+    _stepLevels(points, authored, reaches) {
+      const { smoothstep: s } = MU;
+      let at = 0;
+      reaches.forEach(({ steps }, i) => {
+        const a = authored[i], b = authored[i + 1];
+        let end = at;
+        while (end < points.length - 1 && Math.hypot(points[end][0] - b[0], points[end][1] - b[1]) > 1e-6) end++;
+        for (let j = at; steps && j < end; j++) {
+          const t = (j - at) / (end - at) * steps, k = Math.floor(t);
+          points[j][2] = a[2] + (b[2] - a[2]) * (k + s(t - k, .62, 1)) / steps;
+        }
+        at = end;
       });
     }
 
-    // Biome weights (0..1) shared by terrain shading and foliage scatter
-    isGrassland(x, z) {
-      const { smoothstep: s } = THREE.MathUtils;
-      return s(-x, 18, 52) * (1 - s(z, 34, 62)) * (1 - s(-z, 92, 122));
+    // Where a trail meets water shallow enough to wade, it comes down to the stream
+    // at a walkable grade, whatever heights the plan gave it nearby.
+    _gradeFords() {
+      const { clamp } = MU, grade = .3;
+      for (const trail of Object.values(this.trails)) for (const { line, wade } of this.courses) {
+        if (!wade) continue;
+        const fords = [];
+        let before = null;
+        for (let s = 0; s <= trail.length; s += .5) {
+          const p = trail.at(s), n = line.nearest(p.x, p.z);
+          if (n && before && before.side !== n.side && n.d < 1.5) fords.push({ s, y: n.v(2) + .1 });
+          before = n;
+        }
+        trail.points.forEach((p, i) => {
+          for (const f of fords) {
+            const slack = grade * Math.max(0, Math.abs(trail.arc[i] - f.s) - 3);
+            p[2] = clamp(p[2], f.y - slack, f.y + slack);
+          }
+        });
+      }
     }
 
-    isCanyon(x, z) {
-      const { smoothstep: s } = THREE.MathUtils;
-      return s(x, 22, 54) * (1 - s(z, 36, 66)) * (1 - s(-z, 112, 142));
+    // Wherever a trail meets water too deep to wade there is a footbridge. Its ends
+    // lie past the banks, and `_seatFootbridge` shapes the ground to carry them, so
+    // the plan never states a bridge and none can hang in the air or leave a step.
+    _findFootbridges() {
+      const found = [], bank = 3.1;
+      for (const [id, trail] of Object.entries(this.trails)) for (const { line, wade } of this.courses) {
+        if (wade) continue;
+        let from = null, level = -Infinity;
+        for (let s = 0; s <= trail.length; s += .25) {
+          const p = trail.at(s), n = line.nearest(p.x, p.z), wet = n && n.d < n.v(3) + bank;
+          if (wet) {
+            if (from === null) { from = s; level = -Infinity; }
+            level = Math.max(level, n.v(2));
+          } else if (from !== null) {
+            const a = trail.at(from), b = trail.at(s), length = Math.hypot(b.x - a.x, b.z - a.z);
+            // A trail may brush a bank without crossing.
+            const side = q => line.nearest(q.x, q.z)?.side;
+            if (side(a) !== side(b)) found.push({ trail: id, a, b, length, tx: (b.x - a.x) / length, tz: (b.z - a.z) / length,
+              y: Math.max(level + 1.15, (a.y + b.y) / 2), half: 1.15, bearing: 1.5 });
+            from = null;
+          }
+        }
+        if (from !== null) throw new Error(`Trail ${id} ends in deep water`);
+      }
+      return found;
     }
 
-    getGroundHeight(x, z) {
-      const { smoothstep: s, lerp } = THREE.MathUtils;
+    // Ground is flush with the deck where the deck rests on it, clear beneath the
+    // span, and ramps gently back to the trail beyond.
+    _seatFootbridge({ a, b, tx, tz, y, half, length, bearing }, x, z, h) {
+      const { smoothstep: s, lerp, clamp } = MU;
+      const along = (x - a.x) * tx + (z - a.z) * tz, across = Math.abs((z - a.z) * tx - (x - a.x) * tz);
+      const end = along < length / 2 ? a : b, out = end === a ? -along : along - length;
+      const ramp = clamp(Math.abs(end.y - y) * 3, 4, 14);
+      if (out > ramp + 1 || across > half + 5) return h;
+      if (out < -bearing - 1) return across < half + 1 ? Math.min(h, y - .75) : h;
+      const level = lerp(y - .03, h, s(out, 1.5, 1.5 + ramp));
+      return lerp(level, h, Math.max(s(across, half + 1, half + 4.5), s(-out, bearing, bearing + 1)));
+    }
+
+    computeTerrainBounds() { return this.plan.bounds; }
+
+    // Falls frame: u runs back into the cliff, v across it.
+    fallsFrame(x, z) {
+      const { x: fx, z: fz, out } = this.plan.falls;
+      const dx = x - fx, dz = z - fz;
+      return { u: -(dx * out[0] + dz * out[1]), v: dx * -out[1] + dz * out[0] };
+    }
+    fallsPoint(u, v, y) {
+      const { x, z, out } = this.plan.falls;
+      return new V(x - u * out[0] - v * out[1], y, z - u * out[1] + v * out[0]);
+    }
+    insideCave({ x, y, z }) {
+      const { u, v } = this.fallsFrame(x, z);
+      return u > 6.5 && u < 22 && Math.abs(v) < 4.5 && y < 28;
+    }
+
+    biome(name, x, z) { return QA.Terrain.regionWeight(this.plan.biomes[name], x, z); }
+
+    // Height of the nearest running water, for wetting rocks at the waterline.
+    stage(x, z) {
+      let best = Infinity, y = -Infinity;
+      for (const c of this.courses) {
+        const n = c.line.nearest(x, z);
+        if (n && n.d < best) { best = n.d; y = n.v(2); }
+      }
+      return y;
+    }
+
+    // Distance outside the nearest standing or running water (negative within).
+    shore(x, z) {
+      let d = 30;
+      for (const c of this.courses) {
+        const n = c.line.nearest(x, z);
+        if (n) d = Math.min(d, n.d - n.v(3));
+      }
+      for (const p of this.pools) d = Math.min(d, (this._poolRadius(p, x, z) - 1) * Math.min(p.rx, p.rz));
+      return d;
+    }
+    _poolRadius(p, x, z) {
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), dx = x - p.x, dz = z - p.z;
+      return Math.hypot((dx * c - dz * s) / p.rx, (dx * s + dz * c) / p.rz) + .07 * QA.Terrain.noise(x * .16, z * .16);
+    }
+
+    // Trees and shoulders must stay under this height.
+    sightCeiling(x, z) {
+      let y = Infinity;
+      for (const view of Object.values(this.plan.views)) y = Math.min(y, QA.Terrain.sightCeiling(view, x, z));
+      return y;
+    }
+
+    sampleSpine(x, z) {
+      let best = Infinity, y = 0, width = 1.6, wSum = 0, ySum = 0, sSum = 0;
+      for (const line of Object.values(this.trails)) {
+        const list = line.cells.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16));
+        if (!list) continue;
+        for (const i of list) {
+          const a = line.points[i], b = line.points[i + 1], vx = b[0] - a[0], vz = b[1] - a[1];
+          const t = MU.clamp(((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz), 0, 1);
+          const d = Math.hypot(x - a[0] - vx * t, z - a[1] - vz * t);
+          const w = 1 / (d + 1) ** 6;
+          wSum += w; ySum += w * (a[2] + (b[2] - a[2]) * t); sSum += w * (a[3] + (b[3] - a[3]) * t);
+          if (d < best) best = d;
+        }
+      }
+      if (wSum) { y = ySum / wSum; width = sSum / wSum; }
+      return { dist: Math.min(best, 99), y, width, kind: 'dirt' };
+    }
+
+    sculpt(x, z) {
+      const { smoothstep: s, lerp, clamp } = MU, { noise } = QA.Terrain, plan = this.plan;
+      const canyon = this.biome('canyon', x, z), woods = this.biome('woods', x, z);
+      const relief = (1.7 * noise(x * .036, z * .036) + .9 * noise(x * .085 + 9, z * .085)) * (1 + .55 * woods)
+        + .28 * noise(x * .24, z * .24 + 5);
+      let h = this.survey.at(x, z) + relief;
+
+      let rock = canyon;
+      for (const g of this.scarps) {
+        const n = g.line.nearest(x, z);
+        if (!n) continue;
+        const q = n.d * n.side * g.up + 1.6 * noise(x * .13, z * .13);
+        const ends = s(Math.min(n.s, g.line.length - n.s), 0, 9);
+        h += ends * g.drop * (s(q, -1.6, 1.6) - s(q, -g.reach, g.reach));
+        rock = Math.max(rock, ends * (1 - s(Math.abs(q), 3, 9)));
+      }
+      for (const line of this.gorges) {
+        const n = line.nearest(x, z);
+        if (!n) continue;
+        const floor = n.v(2), w = n.v(3) + 1.5 * noise(x * .07, z * .07);
+        if (h <= floor) continue;
+        const run = 3.5 + (h - floor) * .27;
+        rock = Math.max(rock, 1 - s(n.d, w + run, w + run + 10));
+        h = lerp(floor + .5 * noise(x * .2, z * .2), h, s(n.d, w, w + run));
+      }
+      // Beds of rock weather into benches and risers that dip together.
+      if (rock > .02) {
+        const bed = 4.6, dip = h + .05 * x - .035 * z + 1.1 * noise(x * .05, z * .05);
+        const f = dip / bed - Math.floor(dip / bed);
+        h += .82 * rock * bed * (s(f, .52, .95) - f);
+      }
+      const ceiling = this.sightCeiling(x, z) - 2.4 + 1.2 * noise(x * .09, z * .09);
+      if (h > ceiling) h = ceiling + Math.min(.5, (h - ceiling) * .05);
+
+      // The point breaks off in a cliff below the bench.
+      const lip = plan.overlook.z - 5.5 - z + 1.5 * noise(x * .2, z * .2);
+      h -= 9 * s(lip, 0, 5) * (1 - s(lip, 9, 24)) * (1 - s(Math.abs(x - plan.overlook.x), 8, 17));
+
       const trail = this.sampleSpine(x, z);
-      const fold = 1.6 * Math.sin(.108 * x + .064 * z) + 1.35 * Math.cos(.142 * z - .051 * x)
-        + .62 * Math.sin(.29 * x - .21 * z) + .24 * Math.cos(.57 * z + .44 * x);
-
-      const canyon = s(x, 26, 62);       // Right side (+X): warm canyon & rock faces
-      const meadow = s(-x, 22, 62);      // Left side (-X): rolling golden grassland & radio ridge
-      const northRidge = s(z, 54, 108);  // High start ridge at top of sketch (+Z)
-
-      // Base valley bowl sloping up toward the start ridge (+Z) and campsite plateau (-Z)
-      let h = 6.5 + 27.5 * northRidge + 23.5 * s(-z, 0, 134) + fold;
-
-      // Left-hand (-X) meadow ridge lifting smoothly toward the radio tower
-      h += 13.5 * meadow * (1 - northRidge) * s(44 - z, 0, 56) * (1 - s(-z, 40, 105));
-
-      // Right-hand (+X) fractured canyon walls and rocky strata
-      h += canyon * (1 - northRidge) * (10.5 + 6.5 * Math.sin(x * .21 + z * .14) + fold * 1.45);
-
-      // Tall wooded/rocky canyon shoulder between the first overlook and the waterfall
-      // so the waterfall is hidden from the first overlook while remaining visible from the radio tower.
-      const blocker = Math.exp(-(((x - 48) / 18) ** 2 + ((z - 2) / 22) ** 2));
-      h += 28 * blocker;
-
-      // Blend smoothly into carved trails
-      h = lerp(trail.y + .05 * fold, h, s(trail.dist, 1.9, 15 - 5 * canyon));
-
-      // Level key landmarks (overlook, campsite, radio tower, valley fork)
-      const seat = this.plan.overlooks[0], camp = this.plan.camp, tower = this.plan.tower, fork = this.plan.fork;
-      for (const p of [seat, camp, tower, fork]) {
-        const radius = p === camp ? 8.5 : p === fork ? 6.5 : 6;
-        h = lerp(p.y, h, s(Math.hypot(x - p.x, z - p.z), radius, radius + 7));
+      if (trail.dist < 29) {
+        let hold = 1;
+        for (const [wx, wz, r] of plan.washouts) hold *= s(Math.hypot(x - wx, z - wz), r - 1.4, r);
+        const run = clamp(Math.abs(h - trail.y) * lerp(1.15, .3, rock), 2.4, 13);
+        const w = trail.width + .35 + .35 * noise(x * .3, z * .3);
+        h = lerp(h, lerp(trail.y + .09 * noise(x * .5, z * .5), h, s(trail.dist, w, w + run)), hold);
       }
-
-      // High overlook drop-off just south (-Z) of Timber Point bench for panoramic valley view
-      h -= 14 * (1 - s(Math.abs(x - 5), 6, 13)) * s(98 - z, 0, 6) * (1 - s(92 - z, 0, 22));
-
-      // Deep ravine under the left-hand (-X) broken rope bridge
-      const b = this.plan.bridge;
-      const gap = Math.abs(z - b.z), cross = Math.abs(x - b.x - .12 * (z - b.z));
-      h = lerp(h, b.y, s(21 - gap, 0, 4.5) * (1 - s(cross, 3.2, 9.5)));
-      h = lerp(h, 5 + fold, (1 - s(gap, 11, 15.8)) * (1 - s(cross, 14, 26)));
-
-      // Right-hand (+X) waterfall cliff, plunge pool, and secret cave notch behind the curtain
-      const side = Math.abs(z + 78);
-      const apron = Math.max(side - 7, Math.abs(x - 84.5) - 9.5);
-      h = lerp(22, h, s(apron, 0, 5.5));
-      // Cliff walls rise around the cave notch (open on x in 82..94, |z+78| < 3.8)
-      const cliff = Math.max(x - 94, side - 3.8 + .35 * Math.cos(x * 1.5));
-      h = lerp(h, 39 + fold * 1.3, s(cliff, 0, 2.8) * s(x, 79, 84) * (1 - s(side, 10, 18)));
-      // Upper spring plateau feeding the waterfall lip
-      h = lerp(h, 42 + .16 * (x - 95), s(x, 93, 96) * (1 - s(side, 3.2, 9.5)));
-      // Shallow walk-through plunge pool basin
-      h -= .42 * (1 - s(Math.hypot(x - 79, (z + 78) * .9), 2.5, 4.8));
-
-      // Central creek channel with steep rocky banks
-      const d = this.shore(x, z), end = Math.max(z - 38, -114 - z);
-      const bank = 1 - s(end, -7, 0);
-      const bed = this.stage(z) - 1.35 + 2.0 * s(d, -1.45, .52);
-      h = lerp(bed + bank * 5.2 * s(d, -.35, 2.5), h, s(d, .6, 6.5));
-
-      // Keep sightline open from valley fork up toward the campsite smoke
-      const u = (44 - z) / 178;
-      const sight = 6.5 + 24 * u;
-      h -= Math.max(0, h - sight) * (1 - s(Math.abs(x - 18 * u), 3.5, 10)) * s(u, 0, .1) * (1 - s(u, .9, 1));
-
-      // Keep sightline open from radio tower (-67, -20.5) across valley to waterfall (82, -78)
-      const wT = THREE.MathUtils.clamp(((x + 67) * 149 + (z + 20.5) * (-57.5)) / (149 * 149 + 57.5 * 57.5), 0, 1);
-      const wDist = Math.hypot(x - (-67 + 149 * wT), z - (-20.5 - 57.5 * wT));
-      if (wT > .06 && wT < .95 && wDist < 20) {
-        const wFloor = lerp(27, 21.5, wT);
-        h -= Math.max(0, h - wFloor) * (1 - s(wDist, 7, 20)) * s(wT, .06, .16) * (1 - s(wT, .86, .95));
+      // Rills cut the tread after rain. They taper, so there is always a way to walk out.
+      for (const [ax, az, bx, bz, half, deep] of plan.rills) {
+        const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+        const d = Math.hypot(x - ax - dx * t, z - az - dz * t) + .5 * noise(x * .4, z * .4);
+        h -= deep * (1 - s(d, half * .35, half + 1)) * s(t, 0, .22) * (1 - s(t, .8, 1));
       }
+      const pad = (p, r, y, run = 6) => { h = lerp(y, h, s(Math.hypot(x - p.x, z - p.z) + 1.2 * noise(x * .15, z * .15), r, r + run)); };
+      for (const p of [plan.fork, plan.overlook, plan.tower, plan.camp]) pad(p, p.r, p.y);
+      // Raise every bank before cutting any bed, so a side stream cannot dam the creek.
+      const beds = [];
+      for (const { line, depth } of this.courses) {
+        const n = line.nearest(x, z);
+        if (!n) continue;
+        const w = n.v(3) + .75 * noise(x * .22, z * .22), wall = n.v(2) + n.v(4) * s(n.d, w, w + 2.1);
+        h = Math.max(h, lerp(wall, h, s(n.d, w + 3, w + 15)));
+        let bed = wall - depth * (1 - s(n.d, w - 1.7, w));
+        if (line === this.creek) for (const b of this.bars) {
+          const dx = x - b.x, dz = z - b.z, along = (dx * b.tx + dz * b.tz) / b.long, across = (dz * b.tx - dx * b.tz) / b.half;
+          const e = Math.hypot(along, across) + .16 * noise(x * .5, z * .5);
+          bed = Math.max(bed, lerp(b.y + .5 + .12 * noise(x * .7, z * .7), bed, s(e, .7, 1.2)));
+        }
+        beds.push([bed, s(n.d, w + .2, w + 2.3)]);
+      }
+      const tarn = this.pools[0], e = this._poolRadius(tarn, x, z);
+      if (e < 1.7) {
+        const beach = tarn.level + 1.1 * s(e, 1, 1.35);
+        h = Math.max(h, lerp(beach, h, s(e, 1.25, 1.7)));
+        beds.push([beach - tarn.depth * (1 - s(e, .55, 1)), s(e, 1, 1.3)]);
+      }
+      const banks = h;
+      for (const [bed, t] of beds) h = Math.min(h, lerp(bed, banks, t));
+      h = this._sculptFalls(x, z, h);
 
-      // Forested backdrop behind the start; outer perimeter drops off into golden valley haze
-      const rim = Math.max(Math.abs(x) - 118, -z - 148) + 1.45 * fold;
-      h += 18 * s(z + .5 * fold, 166, 172);
-      return lerp(h, -32 + fold, s(rim, 0, 14));
+      for (const [bx, bz] of [plan.bridge.from, plan.bridge.to]) pad({ x: bx, z: bz }, 2.4, plan.bridge.y, 3.5);
+
+      for (const bridge of this.footbridges) h = this._seatFootbridge(bridge, x, z, h);
+
+      const b = plan.bounds, edge = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
+      return lerp(-34 + relief, h, s(edge + 3 * noise(x * .06, z * .06), 2, 17));
+    }
+
+    // A cliff with a slot running back into it. js/features.js roofs the slot.
+    _sculptFalls(x, z, h) {
+      const { smoothstep: s, lerp } = MU, f = this.plan.falls, { u, v } = this.fallsFrame(x, z);
+      if (Math.abs(u) > 45 || Math.abs(v) > 40) return h;
+      const n = QA.Terrain.noise(x * .17, z * .17), side = Math.abs(v), floor = f.pool + .3;
+      const apron = Math.max(side - (u > 4 ? 3 : 8.5), -u - 9, u - 22);
+      h = lerp(floor, h, s(apron, 0, 5));
+      const face = s(u + 1.3 * n, 4.4, 7.4) * (1 - s(side, 14, 27)) * Math.max(s(side, 2.9, 4.6), s(u, 21, 23.5));
+      h = lerp(h, f.lip + .7 * n * s(side, 2.5, 5), face * (1 - s(u, 26, 44)));
+      h -= .55 * s(u, 21, 23) * (1 - s(side, 1.7, 3.6)) * (1 - s(u, 32, 38));
+      const p = this.pools[1];
+      return h - p.depth * (1 - s(this._poolRadius(p, x, z), .62, 1.04)) * (1 - s(u, 3, 6));
+    }
+
+    bake() {
+      const { minX, maxX, minZ, maxZ, cell } = this.plan.bounds;
+      const cols = Math.round((maxX - minX) / cell) + 1, rows = Math.round((maxZ - minZ) / cell) + 1;
+      const h = new Float32Array(cols * rows);
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) h[j * cols + i] = this.sculpt(minX + i * cell, minZ + j * cell);
+      this.grid = { cols, rows, h };
+    }
+
+    // The exact triangle under a point, using the diagonal of PlaneGeometry.
+    getGroundHeight(x, z) {
+      const { minX, minZ, cell } = this.plan.bounds, { cols, rows, h } = this.grid;
+      const u = (x - minX) / cell, v = (z - minZ) / cell;
+      if (!(u >= 0 && v >= 0 && u <= cols - 1 && v <= rows - 1)) return null;
+      const i = Math.min(cols - 2, Math.floor(u)), j = Math.min(rows - 2, Math.floor(v)), k = j * cols + i;
+      const fx = u - i, fz = v - j, b = h[k + cols], d = h[k + 1];
+      if (fx + fz <= 1) return h[k] + (d - h[k]) * fx + (b - h[k]) * fz;
+      const c = h[k + cols + 1];
+      return c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
     }
 
     getWaterLevel(x, z, groundY, hazardsOnly = false) {
       return super.getWaterLevel(x, z, groundY ?? this.getGroundHeight(x, z), hazardsOnly);
     }
 
-    buildWaterSurface(terrain, columns, wet) {
-      this.pool = super.buildWaterSurface(terrain, columns, wet);
-      const geo = new THREE.BufferGeometry();
-      const vertices = [], indices = [];
-      for (let z = -114; z <= 38; z += .5) {
-        const i = vertices.length / 3;
-        for (const side of [-1, 1]) vertices.push(this.bend(z) + side * this.width(z), this.stage(z), z);
-        if (i) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
-        if (i) for (const k of [i - 2, i - 1]) this.shorelines.push([
-          [vertices[k * 3], z - .5], [vertices[(k + 2) * 3], z]]);
+    // Running water is a ribbon and still water a disc. Both dip a little under
+    // the bank, so the shoreline is wherever they meet the ground.
+    waterSurfaces() {
+      const surfaces = [];
+      const add = (xyz, uv, ink, index, wade) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
+        g.setIndex(index);
+        this.registerWaterSurface(g, wade);
+        surfaces.push(g);
+      };
+      for (const { line, wade } of this.courses) {
+        const xyz = [], uv = [], ink = [], index = [], P = line.points;
+        P.forEach((p, i) => {
+          const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
+          const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / len, nz = (b[0] - a[0]) / len;
+          const steep = MU.clamp((a[2] - b[2]) / len * 1.5, 0, 1);
+          for (const t of [-1, -.5, 0, .5, 1]) {
+            const w = t * (p[3] + .7);
+            xyz.push(p[0] + nx * w, p[2], p[1] + nz * w);
+            uv.push(w, line.arc[i]);
+            ink.push(steep, Math.abs(t), 1);
+          }
+          if (i) for (let k = 0; k < 4; k++) {
+            const q = i * 5 + k, r = q - 5;
+            index.push(r, q, r + 1, r + 1, q, q + 1);
+          }
+        });
+        add(xyz, uv, ink, index, wade);
       }
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-      geo.setAttribute('marsh', new THREE.Float32BufferAttribute(new Float32Array(vertices.length / 3), 1));
-      geo.setIndex(indices);
-      this.registerWaterSurface(geo);
-      return geo;
+      for (const p of this.pools) {
+        const xyz = [p.x, p.level, p.z], uv = [p.x, p.z], ink = [0, 0, 0], index = [], n = 48;
+        for (let i = 0; i < n; i++) {
+          const a = i / n * Math.PI * 2, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+          const u = 1.14 * p.rx * Math.cos(a), v = 1.14 * p.rz * Math.sin(a);
+          const x = p.x + u * c + v * s, z = p.z - u * s + v * c;
+          xyz.push(x, p.level, z); uv.push(x, z); ink.push(0, 1, 0);
+          index.push(0, 1 + (i + 1) % n, 1 + i);
+        }
+        add(xyz, uv, ink, index, p.wade);
+      }
+      return surfaces;
     }
   }
   QA.Basin = Basin;
@@ -253,359 +459,9 @@
       this.clearance = new ClearanceField();
     }
 
-    static crossings(rows, rockBanks = false) {
-      return rows.map(([x, z, r, depth, y, north = false]) => ({
-        x, z, r, depth, y, north, rockBanks, axis: north ? new V(0, 0, -1) : new V(1, 0, 0),
-        anchor: new V(x, y + 8, z),
-      }));
-    }
-
-    // Natural fallen tree across a woodland trail: angled tapered trunk with bark,
-    // broken limb stubs, a jagged splintered stump nearby, and scattered wood/stone debris.
-    _fallenTree(level, ground, x, z, yaw, length, radius, stumpSide) {
-      const base = ground(x, z);
-      const topY = base.y + radius * 1.45;
-      const barkMat = level.world.matBark;
-      const heartMat = level.world.timber || level.matWood;
-
-      // Walkable trunk span
-      level.builder.mountSpan(() => {
-        const group = new THREE.Group();
-        // Tapered natural trunk resting cleanly below topY
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(radius * .84, radius * 1.08, length, 10),
-          barkMat
-        );
-        trunk.rotation.x = Math.PI / 2;
-        trunk.position.y = -radius * .78;
-        trunk.castShadow = trunk.receiveShadow = true;
-        group.add(trunk);
-
-        // Exposed splintered butt & crown ends
-        for (const end of [-1, 1]) {
-          const cap = new THREE.Mesh(
-            new THREE.CylinderGeometry(radius * (end > 0 ? .88 : .70), radius * (end > 0 ? .94 : .74), .14, 9),
-            heartMat
-          );
-          cap.rotation.x = Math.PI / 2;
-          cap.position.set(0, -radius * .78, end * (length * .5 + .02));
-          group.add(cap);
-        }
-
-        // Broken side branches sticking out near the banks (outside trail tread)
-        for (const [zFrac, side, ang, bLen, bRad] of [
-          [-0.36, 1, 0.72, 1.5, 0.14],
-          [-0.28, -1, -0.58, 1.15, 0.11],
-          [0.34, -1, -0.82, 1.35, 0.13],
-        ]) {
-          const limb = new THREE.Mesh(new THREE.CylinderGeometry(bRad * .42, bRad, bLen, 6), barkMat);
-          limb.position.set(side * (radius * .7 + bLen * .32), -radius * .6, zFrac * length);
-          limb.rotation.z = -side * (1.1 + Math.abs(ang) * .3);
-          limb.rotation.y = ang;
-          limb.castShadow = true;
-          group.add(limb);
-        }
-
-        level.cameraOccluders.push(trunk);
-        return group;
-      }, {
-        x, z, topY,
-        width: radius * 2.1,
-        depth: length * .88,
-        deckHeight: radius * 1.55,
-        rotY: yaw,
-        surface: 'wood',
-      });
-
-      // Jagged broken stump positioned off the trail beside the snapped butt end
-      const dirX = Math.sin(yaw), dirZ = Math.cos(yaw);
-      const sx = x + dirX * stumpSide * (length * .52 + .55);
-      const sz = z + dirZ * stumpSide * (length * .52 + .55);
-      const sp = ground(sx, sz);
-      const stumpGroup = new THREE.Group();
-      stumpGroup.position.set(sx, sp.y, sz);
-
-      const stumpH = 1.05 + radius * .6;
-      const stumpBody = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 1.02, radius * 1.36, stumpH, 10),
-        barkMat
-      );
-      stumpBody.position.y = stumpH * .42;
-      stumpBody.castShadow = stumpBody.receiveShadow = true;
-      stumpGroup.add(stumpBody);
-
-      // Jagged splintered teeth around the snapped crown
-      for (let i = 0; i < 7; i++) {
-        const a = i * (Math.PI * 2 / 7) + x * .3;
-        const h = .28 + .42 * Math.abs(Math.sin(i * 2.3 + z));
-        const tooth = new THREE.Mesh(new THREE.ConeGeometry(radius * .34, h, 4), i % 2 ? heartMat : barkMat);
-        tooth.position.set(Math.cos(a) * radius * .52, stumpH * .88 + h * .34, Math.sin(a) * radius * .52);
-        tooth.rotation.z = Math.cos(a) * .16;
-        tooth.rotation.x = Math.sin(a) * .16;
-        stumpGroup.add(tooth);
-      }
-
-      // Flared surface roots gripping the forest floor
-      for (let i = 0; i < 4; i++) {
-        const a = i * 1.57 + yaw;
-        const root = new THREE.Mesh(new THREE.CylinderGeometry(.08, radius * .36, 1.35, 6), barkMat);
-        root.position.set(Math.cos(a) * radius * 1.05, .14, Math.sin(a) * radius * 1.05);
-        root.rotation.z = Math.cos(a) * 1.15;
-        root.rotation.x = -Math.sin(a) * 1.15;
-        stumpGroup.add(root);
-      }
-      level.scene.add(stumpGroup);
-      level.builder.registry.register({
-        layer: 'structure', type: 'circle', cx: sx, cz: sz,
-        radius: radius * 1.15, minY: sp.y - 1, maxY: sp.y + stumpH + .5, solid: true,
-      });
-
-      // Scattered natural windfall debris: snapped twigs, bark chunks & mossy stones
-      for (let i = 0; i < 8; i++) {
-        const t = (i / 7 - .5) * (length + 1.4);
-        const side = (i % 2 ? 1 : -1) * (radius * 1.45 + (i % 3) * .42);
-        const dx = x + dirX * t - dirZ * side;
-        const dz = z + dirZ * t + dirX * side;
-        const dp = ground(dx, dz);
-        if (i % 3 === 0) {
-          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(.22 + (i % 2) * .14, 0), level.world.stoneMaterial);
-          rock.position.set(dx, dp.y + .06, dz);
-          rock.scale.set(1.2, .62, .95);
-          rock.rotation.y = i * 1.3;
-          level.scene.add(rock);
-        } else {
-          const twig = new THREE.Mesh(new THREE.CylinderGeometry(.035, .075, .95 + (i % 3) * .38, 5), barkMat);
-          twig.position.set(dx, dp.y + .06, dz);
-          twig.rotation.z = Math.PI / 2 - .08;
-          twig.rotation.y = yaw + .4 + i * .95;
-          level.scene.add(twig);
-        }
-      }
-    }
-
-    _ropeBridge(level) {
-      const { x, z, y, decks } = this.plan.bridge;
-      for (const [a, b] of decks) {
-        level.builder.mountSpan(({ depth, width }) => {
-          const group = new THREE.Group();
-          const count = Math.ceil(depth / .46), pitch = depth / count;
-          for (let i = 0; i < count; i++) {
-            const plank = new THREE.Mesh(new THREE.BoxGeometry(width + .14 * Math.sin(i * 5), .16, pitch - .026),
-              level.world.timber || level.matWood);
-            plank.position.set(0, -.08, (i + .5) * pitch - depth / 2);
-            plank.rotation.y = .022 * Math.sin(i * 7);
-            plank.castShadow = plank.receiveShadow = true;
-            group.add(plank);
-          }
-          return group;
-        }, { x, z: (a + b) / 2, topY: y, width: 2.8, depth: a - b, deckHeight: .16, surface: 'wood' });
-      }
-      const cable = (a, b, r, mat) => {
-        const delta = b.clone().sub(a);
-        const piece = new THREE.Mesh(new THREE.CylinderGeometry(r, r, delta.length(), 6), mat);
-        piece.quaternion.setFromUnitVectors(new V(0, 1, 0), delta.normalize());
-        piece.position.copy(a).lerp(b, .5);
-        piece.castShadow = true;
-        level.scene.add(piece);
-      };
-      for (const side of [-1, 1]) {
-        const point = (i, h) => new V(x + side * 1.37, y + h, z + i);
-        for (const i of [-16, 16]) cable(point(i, -1.2), point(i, 2.8), .18, level.matDarkWood);
-        const height = i => 1.12 + 1.45 * (i / 16) ** 2;
-        for (let i = -16; i < 16; i += 2) {
-          cable(point(i, height(i)), point(i + 2, height(i + 2)), .066, level.matDarkWood);
-          cable(point(i, -.19), point(i + 2, -.19), .085, level.matDarkWood);
-          cable(point(i, -.2), point(i, height(i)), .033, level.matWood);
-        }
-      }
-    }
-
-    _relay(level) {
-      const { x, y, z } = this.plan.tower;
-      const red = new THREE.MeshToonMaterial({ color: 0xc84326 });
-      const ivory = new THREE.MeshToonMaterial({ color: 0xffebc2 });
-      const steel = new THREE.MeshToonMaterial({ color: 0x383a44 });
-      const legs = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
-      const point = (i, h) => {
-        const [u, v] = legs[i % 4], r = 2.9 - .092 * h;
-        return new V(x + u * r, y + h, z + v * r);
-      };
-      const beams = new Map();
-      function beam(a, b, r, mat) {
-        const delta = b.clone().sub(a);
-        const part = new THREE.Group();
-        part.position.copy(a).lerp(b, .5);
-        part.scale.set(r, delta.length(), r);
-        part.quaternion.setFromUnitVectors(new V(0, 1, 0), delta.normalize());
-        part.updateMatrix();
-        if (!beams.has(mat)) beams.set(mat, []);
-        beams.get(mat).push(part.matrix);
-      }
-      for (let i = 0; i < 4; i++) {
-        const foot = point(i, 0);
-        beam(point(i, -.6), point(i, .55), .52, level.matCliffRock);
-        level.builder.registry.register({
-          layer: 'structure', type: 'circle', cx: foot.x, cz: foot.z,
-          radius: .48, minY: y - 1, maxY: y + 3, solid: true,
-        });
-        for (let h = 0; h < 28; h += 4) {
-          const mat = h % 8 ? red : ivory;
-          beam(point(i, h), point(i, h + 4), .15, mat);
-          beam(point(i, h + 4), point(i + 1, h + 4), .105, mat);
-          beam(point(i, h), point(i + 1, h + 4), .068, steel);
-          beam(point(i + 1, h), point(i, h + 4), .068, steel);
-        }
-      }
-      beam(new V(x, y + 27, z), new V(x, y + 34, z), .15, red);
-      for (const h of [29, 31, 33]) beam(new V(x - 1.4, y + h, z), new V(x + 1.4, y + h, z), .09, ivory);
-      const bulb = new THREE.MeshBasicMaterial({ color: 0xff441f });
-      beam(new V(x, y + 34, z), new V(x, y + 34.8, z), .36, bulb);
-      for (const [mat, parts] of beams) {
-        const batch = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6), mat, parts.length);
-        parts.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
-        batch.frustumCulled = false;
-        level.scene.add(batch);
-      }
-      // Relay dish aimed across the valley toward the eastern cliffs
-      const dish = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), ivory);
-      dish.scale.set(1.75, 1.75, .36);
-      dish.position.set(x + 1.1, y + 21, z - .9);
-      dish.rotation.set(-.3, .75, 0);
-      level.scene.add(dish);
-    }
-
-    _grotto(level, ground) {
-      // Overlapping fractured sandstone/granite lintels span the secret cave behind the +X waterfall.
-      for (let i = 0; i < 6; i++) {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), level.world.stoneMaterial);
-        rock.position.set(84 + i * 1.85, 29.8 + .35 * Math.sin(i * 3), -78);
-        rock.scale.set(3.8, 4.6, 7.6);
-        rock.rotation.y = .14 * Math.cos(i * 2);
-        level.scene.add(rock);
-        level.cameraOccluders.push(rock);
-      }
-      this._cascade(level, this.plan.falls);
-      // Flat stone slab inside the dry back shelf of the cave holding the hand-drawn map
-      const pos = ground(91, -78);
-      const slab = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), level.world.stoneMaterial);
-      slab.scale.set(1.15, .72, 1.35);
-      slab.position.copy(pos);
-      level.scene.add(slab);
-      level.builder.registry.register({
-        layer: 'prop', type: 'circle', cx: pos.x, cz: pos.z,
-        radius: .88, minY: pos.y - 1, maxY: pos.y + .7, solid: true,
-      });
-      const paper = new THREE.Mesh(new THREE.BoxGeometry(.84, .025, .64),
-        new THREE.MeshBasicMaterial({ color: 0xffdfa0 }));
-      paper.position.copy(pos);
-      paper.position.y += .69;
-      paper.rotation.y = -.28;
-      level.scene.add(paper);
-      level._registerVirtualLight(paper.position.clone().add(new V(0, 1.1, 0)), 0xffbc67, 2.2, 8);
-      level.interactables.push({
-        type: 'note', id: 'pass-map', position: paper.position, radius: 2.3,
-        promptText: 'Unfold the map',
-        note: {
-          title: 'Beyond Cinder Ridge',
-          sketch: true,
-          body: 'Someone sketched a route past Cinder Ridge, over the high pass, to an unmarked X in the next valley.',
-          signature: 'The corner with the name has been torn away.',
-        },
-      });
-    }
-
     build(level) {
-      const ground = (x, z) => new V(x, level.world.getGrottoGroundHeight(x, z), z);
       level.crossings = [];
-      const start = ground(this.plan.start.x, this.plan.start.z);
-      level.campsites.push({
-        id: 0, name: 'Hemlock Trailhead', pos: start, spawnPos: start.clone(),
-        triggerRadius: 3, visited: true,
-      });
-
-      const { x, y, z } = this.plan.camp;
-      level._addCampsiteFurnishings({
-        id: 1, name: 'Cinder Ridge', pos: ground(x, z), spawnPos: ground(x, z + 2.4),
-        tentOffset: new V(-2.4, 0, -2.6), fireOffset: new V(2.2, 0, -1.6), triggerRadius: 5.6,
-        lookTarget: new V(this.plan.mountain.x, 195, this.plan.mountain.z),
-      });
-      for (let i = 0; i < 13; i++) {
-        const mesh = new THREE.Mesh(level._sharedSmokeGeo, new THREE.MeshBasicMaterial({
-          color: 0xfff0d4, transparent: true, depthWrite: false,
-        }));
-        level.builder.mountAir(mesh);
-        level.chimneySmoke.push({ mesh, origin: new V(x + 2.2, y + .65, z - 1.6), offset: i / 13 });
-      }
-
-      const river = level.world.graph;
-      // Trail fork sign at the valley opening: LEFT (-X) = Radio Ridge, RIGHT (+X) = Redrock Canyon
-      level._addTrailFork(2.2, 43.5, 'Radio Ridge', 'Redrock Canyon');
-      this._ropeBridge(level);
-      this._relay(level);
-      this._grotto(level, ground);
-
-      level.interactables.push({
-        type: 'note', id: 'camp-map', position: ground(x - 2.4, z - 2.6), radius: 2.8,
-        promptText: 'Study the folded map',
-        note: level.interactables.find(it => it.id === 'pass-map').note,
-      });
-
-      // Natural fallen trees with jagged stumps and debris along the tutorial woods and descent
-      for (const [fx, fz, yaw, len, rad, side] of this.plan.fallenTrees) {
-        this._fallenTree(level, ground, fx, fz, yaw, len, rad, side);
-      }
-
-      // Exposed sandstone/granite rock ledges along the right-hand canyon trail
-      for (const [rx, rz, height, rad] of this.plan.canyonRocks) {
-        level._addOutcrop(ground(rx, rz).add(new V(0, height, 0)), rad);
-      }
-
-      // Challenging creek platforming up the middle
-      for (const [cz, offset, height, size, length, yaw] of this.plan.creek) {
-        const pos = new V(river.bend(cz) + offset, river.stage(cz) + height, cz);
-        if (length) level._addLogCrossing(pos, size, length, yaw);
-        else level._addOutcrop(pos, size);
-      }
-
-      // Overlook benches
-      const seat = (name, sx, sz, lookTarget, camPitch, boomPitch) => {
-        const pos = ground(sx, sz);
-        const yaw = Math.atan2(lookTarget.x - sx, lookTarget.z - sz);
-        level._addBench(pos, yaw - Math.PI / 2);
-        level.interactables.push({
-          id: 'seat-' + name, type: 'bench', position: pos, seatPos: pos.clone(),
-          seatYaw: yaw, lookTarget, radius: 2.5, promptText: 'Sit and rest',
-          camPitch, boomPitch, camDist: 10.8, camFov: 63,
-        });
-      };
-      for (const v of this.plan.overlooks) {
-        seat(v.name, v.x, v.z, new V(this.plan.tower.x, 42, this.plan.tower.z), v.pitch, v.boom);
-      }
-      seat('Cinder Ridge', x + 1, z - 4.4, new V(this.plan.mountain.x, 180, this.plan.mountain.z), -.48, .18);
-    }
-
-    plantSite(world, x, z, radius) {
-      const surface = QA.Placement.surfaceAt(world, world.builder.platforms, x, z);
-      if (!surface || this.clearance.blocksPlant(x, z, radius)) return null;
-      const water = world.getWaterLevel(x, z);
-      return water !== null && water >= surface.y ? null : surface.y;
-    }
-
-    _placeBlossomTree(level, spec) {
-      const mount = (x, z) => {
-        const tree = level.world.createBroadleafTree(spec.scale, true);
-        level.builder.mountGround(tree, {
-          id: spec.id, x, z, embed: spec.embed,
-          layer: 'structure', solid: true, height: spec.height,
-          footprint: { type: 'circle', radius: spec.radius },
-          conflictPolicy: 'warn',
-        });
-      };
-      if (spec.node) {
-        level.builder.placeInNode(spec.node, { angle: spec.angle, rFrac: spec.rFrac }, (p) => mount(p.x, p.z));
-      } else {
-        mount(spec.x, spec.z);
-      }
+      QA.Features.build(level, this.plan);
     }
 
     _reserveFlow(sheets, top, foot) {
@@ -800,7 +656,7 @@
       for (const [x, z, w] of spec.source) {
         const ground = level.world.getGrottoGroundHeight(x, z);
         if (ground === null) return;
-        upperPts.push({ x, y: ground + .18, z, w, crown: .05 });
+        upperPts.push({ x, y: spec.lipY ?? ground + .18, z, w, crown: .05 });
       }
       const spring = buildRibbon(upperPts, creekMat);
       this._reserveFlow([spring], upperPts[0], upperPts[upperPts.length - 1]);
@@ -829,7 +685,6 @@
       ledge.setIndex(faces);
       const shelf = new THREE.Mesh(ledge, creekMat);
       level.scene.add(shelf);
-      level.world.graph.registerWaterSurface(spring.geometry);
       const sheets = [upper, shelf, lower];
 
       this._reserveFlow(sheets, upperLip, plungePos);

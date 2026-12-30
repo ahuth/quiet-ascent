@@ -1357,11 +1357,6 @@
     // One fractured mass. Keep the landing at the physics datum, then break
     // the shoulders into sloping faces that run down into the local bed.
     _addOutcrop(pos, radius) {
-      // Keep the entire flared base on one side of the waterline. Reject
-      // before mounting so there is never a collider for a missing rock.
-      const available = this.world.graph.bankDistance(pos.x,pos.z) - .18;
-      radius = Math.min(radius,available/1.5);
-      if (radius < .75) return null;
       const outerRadius = radius * 1.5;
       const rock = this.builder.mountExtruded(
         (depth) => {
@@ -1387,7 +1382,7 @@
           const face = (...points) => {
             for (const {x,y,z} of points) {
               vertices.push(x,y,z);
-              clearance.push(pos.y+y-this.world.graph.stage(pos.z+z),0);
+              clearance.push(pos.y+y-this.world.graph.stage(pos.x+x,pos.z+z),0);
             }
           };
           for (let i=0;i<count;i++) {
@@ -1757,7 +1752,15 @@
       }
 
       for (const sm of this.chimneySmoke) {
-        const t = (time * 0.22 + sm.offset) % 1;
+        const t = (time * (sm.plume ? .045 : .22) + sm.offset) % 1;
+        if (sm.plume) {
+          // A tall campfire column that leans on the evening wind.
+          sm.mesh.position.set(sm.origin.x + 8 * t * t + 1.8 * Math.sin(time * .5 + sm.offset * 23) * t,
+            sm.origin.y + 34 * t ** 1.4, sm.origin.z + 2.4 * t * t + 1.2 * Math.cos(time * .4 + sm.offset * 31) * t);
+          sm.mesh.scale.setScalar((.8 + t * 9) * (1 + .35 * Math.sin(sm.offset * 57)));
+          sm.mesh.material.opacity = Math.min(1, t * 9) * (1 - t) * .74;
+          continue;
+        }
         sm.mesh.position.set(
           sm.origin.x + Math.sin(time * 1.1 + sm.offset * 6) * 0.35 + t * 1.2,
           sm.origin.y + t * 10.5,

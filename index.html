@@ -149,6 +149,7 @@
           <span class="gp-dot"></span> Gamepad
         </div>
         <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)">🔊</button>
+        <button id="btn-journal" class="icon-btn" title="Journal (J)" aria-label="Journal">📖</button>
         <button id="btn-help" class="icon-btn" title="Controls (H)">?</button>
       </div>
 
@@ -171,6 +172,7 @@
     <!-- Climber's Field Note Modal -->
     <div id="note-modal" class="overlay hidden">
       <div class="note-paper">
+        <p id="note-heading" class="note-heading" hidden></p>
         <h2 id="note-title" class="note-title">A Weathered Note</h2>
         <div id="note-body" class="note-body"></div>
         <div id="note-signature" class="note-signature">- Arlo</div>
@@ -286,6 +288,7 @@
               <li><span>Crouch / Slide</span><strong>C / Ctrl / Shift</strong></li>
               <li><span>Long Jump</span><strong>Slide / Crouch + Space</strong></li>
               <li><span>Read / Inspect</span><strong>E / F</strong></li>
+              <li><span>Journal</span><strong>J</strong></li>
               <li><span>Return to Camp</span><strong>R</strong></li>
             </ul>
           </div>
@@ -299,6 +302,7 @@
               <li><span>Crouch / Slide</span><strong>B / LT / LB</strong></li>
               <li><span>Long Jump</span><strong>Slide / Crouch + A</strong></li>
               <li><span>Read / Inspect</span><strong>X / Square</strong></li>
+              <li><span>Journal</span><strong>D-Pad Up</strong></li>
               <li><span>Return to Camp</span><strong>Select / Back</strong></li>
             </ul>
           </div>
@@ -335,7 +339,10 @@
   <script defer src="js/placement.js"></script>
   <script defer src="js/builder.js"></script>
   <script defer src="js/landscape.js"></script>
+  <script defer src="js/terrain.js"></script>
   <script defer src="js/landforms.js"></script>
+  <script defer src="js/journal.js"></script>
+  <script defer src="js/features.js"></script>
   <script defer src="js/audio.js"></script>
   <script defer src="js/controls.js"></script>
   <script defer src="js/ada.js"></script>

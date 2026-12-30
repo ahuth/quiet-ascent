@@ -70,6 +70,7 @@
       this.cancelPressed = false;
       this.helpPressed = false;
       this.mutePressed = false;
+      this.journalPressed = false;
 
       this.onGamepadChange = null;
 
@@ -84,6 +85,7 @@
         cancel: false,
         help: false,
         mute: false,
+        journal: false,
       };
 
       this._bindEvents();
@@ -104,6 +106,7 @@
         cancel: false,
         help: false,
         mute: false,
+        journal: false,
       };
     }
 
@@ -141,6 +144,7 @@
       s.cancel = !!input.cancel;
       s.help = !!input.help;
       s.mute = !!input.mute;
+      s.journal = !!input.journal;
     }
 
     _bindEvents() {
@@ -650,6 +654,7 @@
         this.cancelPressed = s.cancel && !p.cancel;
         this.helpPressed = s.help && !p.help;
         this.mutePressed = s.mute && !p.mute;
+        this.journalPressed = s.journal && !p.journal;
 
         p.jump = s.jump;
         p.crouch = s.crouch;
@@ -658,6 +663,7 @@
         p.cancel = s.cancel;
         p.help = s.help;
         p.mute = s.mute;
+        p.journal = s.journal;
         return;
       }
 
@@ -712,6 +718,7 @@
       this.mapStep = Number(this._keyJustPressed('BracketRight')) - Number(this._keyJustPressed('BracketLeft'));
       let helpPressed = this._keyJustPressed('KeyH');
       let mutePressed = this._keyJustPressed('KeyM');
+      let journalPressed = this._keyJustPressed('KeyJ');
 
       // 2. Gamepad polling
       let gpMoveX = 0;
@@ -767,6 +774,9 @@
 
         // X / Square (2) or Y / Triangle (3) = Interact
         if (btnJust(2) || btnJust(3)) interactPressed = true;
+
+        // D-pad up (12) = Journal
+        if (btnJust(12)) journalPressed = true;
 
         // Select / Back (8) = Respawn at last camp
         if (btnJust(8)) respawnPressed = true;
@@ -846,6 +856,7 @@
       this.cancelPressed = cancelPressed;
       this.helpPressed = helpPressed;
       this.mutePressed = mutePressed;
+      this.journalPressed = journalPressed;
 
       for (const k in this.prevKeys) {
         this.prevKeys[k] = false;

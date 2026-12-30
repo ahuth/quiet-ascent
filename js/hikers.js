@@ -1,23 +1,24 @@
 (function (QA) {
   const hikers = [
     {
-      name:'June', start:[1.5,104.5], yaw:-2.45, style:'birder',
+      name:'June', start:[1.8,144.2], yaw:-2.55, style:'birder',
       skin:0x704337, hair:0x241922, coat:0xe3a532, trim:0x234951,
       thoughts:['There it is again…','Three little clicks.','Why is it still on?'],
-      greeting:'See that red and white radio tower off to the left? My handheld picks up three quiet clicks from it every hour, even though the Forest Service closed that ridge years ago.',
+      greeting:'See the red and white tower across the valley? My handheld picks up three little clicks from it, every hour, on the hour. They closed that ridge years ago.',
       replies:[
-        ['Who’s still up there?', 'I spotted someone in a green jacket heading up that way earlier. Take the left trail once you get down to the valley floor.'],
-        ['What’s down in the canyon?', 'Steep red rock and a rushing creek down the middle. If you’re curious about that tower, though, I’d start left.'],
+        ['Who’s still up there?', 'I keep wondering. The old trail’s still there. You can pick it out from the bench, winding up through the yellow grass.'],
+        ['What’s the rest of the valley like?', 'There’s a red canyon tucked in behind that big butte. You can’t see into it from here, but some mornings I hear it. The creek runs up the middle, if you don’t mind wet boots.'],
       ],
     },
     {
-      name:'Rowan', start:[-67,-20.5], yaw:2.15, style:'artist',
+      name:'Rowan', start:[-76.5,-4], yaw:2.05, style:'artist',
       skin:0xe8b18c, hair:0x983c23, coat:0x49735a, trim:0x692f48,
-      thoughts:['Two planks missing…','Right behind the water…','Nearly time for the clicks.'],
-      greeting:'From up here you can see the whole valley—the broken rope bridge ahead, the campfire smoke at Cinder Ridge, and the waterfall across the canyon. There’s a secret cave right behind that waterfall.',
+      thoughts:['Two sections missing…','Right behind the water…','Nearly time for the clicks.'],
+      greeting:'You can fit the whole valley on one page from here. That’s the old rope bridge, there’s smoke from Cinder Ridge, and that’s the waterfall, way over in the red rock. I drew it for weeks before I noticed the cave.',
       replies:[
-        ['How do you get inside?', 'Wade straight into the shallow pool at the base of the falls and push through the curtain. There’s a dry stone shelf behind it.'],
-        ['Why is this tower still here?', 'Old fire-lookout relay. The rain gauge still pings once an hour—nobody ever came back up to switch it off.'],
+        ['There’s a cave?', 'Behind the falls. The pool’s only shin deep, so you can walk straight through the water. Somebody left a folded paper on the shelf at the back. I put it back how I found it.'],
+        ['Can you still cross that bridge?', 'Two sections have dropped out. I jumped them, and I had a sketchbook under one arm. It comes down to the same camp as everything else.'],
+        ['Why is this tower still on?', 'It’s an old fire-lookout relay. There’s a rain gauge that reports in once an hour, and nobody ever came back up to switch it off.'],
       ],
     },
   ];
@@ -25,9 +26,9 @@
   function conversation(spec, knowledge) {
     const replies = spec.replies.slice();
     if (spec.style === 'artist' && knowledge && knowledge.cave) {
-      replies.unshift(knowledge.map
-        ? ['I already found the map in that cave.', 'You kept it dry! See the dotted trail past Cinder Ridge? Whatever that X marks, it’s over the pass in the next valley.']
-        : ['I’ve already been inside that cave.', 'Then you know how quiet it gets behind the roar. Did you spot the folded hand-drawn map on the rock shelf at the back?']);
+      replies[0] = knowledge.map
+        ? ['I found the cave. And the map.', 'You kept it dry! Did you see the line running on past Cinder Ridge? Whatever that X is, it’s over the pass, in the next valley.']
+        : ['I’ve been in that cave.', 'Then you know how quiet it gets behind all that noise. Did you see the paper on the shelf at the back? Somebody drew that by hand.'];
     }
     return { greeting: spec.greeting, replies };
   }

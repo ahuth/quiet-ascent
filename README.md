@@ -1,27 +1,43 @@
-# Quiet Ascent · Alder Fork
+# Quiet Ascent · Woodland 1
 
-Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CDN. The first camp is Alder Fork. Look for smoke on Lantern Ridge. The mountain beyond it is out of reach in this slice.
+Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CDN.
 
-Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit. R returns to the last camp. Gamepad and touch controls are also available. The slice uses its own save slot.
+Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. J opens Ada's journal. R returns to the last camp. Gamepad and touch controls are also available.
 
-## First playtest
+## The valley
 
-Try it without a route guide. Where did you first leave the dirt? When the smoke disappeared, what drew you forward? After reaching the bluff, was there somewhere you still wanted to go?
+Ada starts in old hemlock woods at the north end and walks down to a camp at Cinder Ridge in the south. Hemlock Point looks across to a radio tower. From the valley floor there are three ways on:
 
-The western trail climbs switchbacks to a suspension bridge with two missing sections. The eastern path reaches nine rock ledges. The central creek runs continuously between its banks, with split cedars and partly submerged granite outcrops. Look for opportunities to cross between approaches. Missed creek jumps return you to a recent landing. Falling through the bridge returns you to the approach.
+- **Radio Ridge** climbs through open grass to the tower, then a rope bridge with two missing sections.
+- **Redrock Canyon** follows washed-out ledges to a waterfall.
+- **The creek** has no trail. Boulders, drift logs and gravel bars lead upstream to a tarn below the camp.
 
-[Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to exercise all three routes, local retries and the first cliff at 30, 60 and 120 Hz.
+Nothing is required except reaching the camp. What Ada learns (`cave`, `map`) is saved as knowledge. It changes what people say and what is in her journal. The place marked on the map is not built or decided yet.
 
 ## Authoring
 
-[Landscape data](js/landscape.js) holds the dirt traces, watercourse, granite and summit. [Basin](js/landforms.js) defines the terrain independently of the trails. Change the relief to change where Ada can walk. Change trail widths to adjust how much of the ground looks worn. Landforms places camps, props and landmarks before [MountainWorld](js/world.js) scatters vegetation.
+[Landscape data](js/landscape.js) is the whole plan, as plain data in metres. +Z is the start and -Z the camp, so the tower is on Ada's left (-X) and the falls on her right (+X).
 
-The engine fills enclosed basins on the finished terrain mesh. Each water edge meets the terrain at the water level. If a submerged channel reaches the terrain perimeter or runs outside its bounds, the entire connected basin drains. To retain water, shape a continuous bank above the waterline. Bounds alone cannot hold water.
+| Part | What it does |
+| --- | --- |
+| `spots` | Surveyed heights. A smooth surface passes through them |
+| `gorges`, `scarps`, `rills`, `washouts` | Cuts in that surface |
+| `water`, `tarn`, `bars` | Streams, still water and gravel bars |
+| `trails` | Benches cut into the ground, with their own heights |
+| `views` | Lines of sight. Ground and trees are kept below them |
+| `biomes` | Regions that drive colour, light and planting |
+| `windfalls`, `crags`, `creekRoute` | Fallen trees, rock and the creek's debris |
 
-Rendering, wading and water hazards share the generated footprint. Use `world.getWaterLevel(x, z)` to anchor surface effects. Landing in water returns Ada to the last safe bank. Only waterways marked `marsh: true` allow wading. Sloping streams and shelves register their rendered triangles with `registerWaterSurface`. Vertical spray remains decorative.
+[Terrain](js/terrain.js) has the geometry these use. [Basin](js/landforms.js) composes them into one height grid that rendering, physics and planting all read. [Features](js/features.js) builds everything that stands on it, taking heights from the ground, a trail or the water. [MountainWorld](js/world.js) paints and plants.
 
-## Walkable surfaces
+Change the geography first, then check `views`, then adjust trails and obstacles.
 
-The engine builds static platforms with `WorldBuilder.mountExtruded` or `mountSpan`. Place the walkable top at local Y = 0 and supply its world elevation as `topY`. The builder clips upward-facing top triangles against the rendered terrain and earlier caps at the same elevation. Terrain owns the contact area, then the first platform placed. Collision footprints and jump heights stay unchanged.
+Never author a footbridge. Route a trail across deep water and the engine adds one, sized to the banks, with the ground at each end shaped to meet the deck. Across shallow water the trail is graded down to a ford. Checks fail if a trail needs a jump anywhere except at a planned obstacle.
 
-This happens once during construction. Raw scene meshes, decorative overlays, vertical walls and geometry moved after mounting are outside this guarantee.
+Running water is a hazard and returns Ada to her last bank or stone. Streams marked `wade: true` are shallow enough to walk through.
+
+## Checks
+
+`bash scripts/validate-level.sh` runs the real level and movement code without a renderer ([headless.js](scripts/headless.js)). It walks all three routes and the cave at 30, 60 and 120 Hz, and checks sightlines through ground and trees, benches, the map and local retries. Add `verbose` to print how much of each view is clear.
+
+[Playtest mode](PLAYTEST.md) drives the game in a browser. Look at it as well: the checks cannot tell whether a place feels natural.

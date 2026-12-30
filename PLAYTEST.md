@@ -59,6 +59,7 @@ Every stepping method accepts a plain `input` object (all fields optional, defau
 | `cancel` | boolean | Press Cancel (`Esc` — close modal) |
 | `help` | boolean | Toggle controls help modal |
 | `mute` | boolean | Toggle sound mute |
+| `journal` | boolean | Open or close Ada's journal (`J`) |
 | `preserveEdges` | boolean | Optional; if `true`, button held states carry into the next `step()` call instead of releasing between calls |
 
 > **Moveset tips:**
@@ -143,7 +144,7 @@ console.log(scan.ascii);
 Returns detailed internal state for debugging: physics timers (`coyoteTimer`, `jumpBufferTimer`, `crouchGraceTimer`, `slideTimer`, `respawnTimer`), `clamberState`, full lists of all `campsites` and `interactables`, spatial grid counts, and WebGL renderer draw calls/triangles.
 
 ### `playtest.reset(campIndex = 0)`
-Resets immediately to Base Camp (`0`, full reset including visited camps & tick counter) or jumps directly to campsite `campIndex` (`1..N`), renders, and returns `observe()`.
+Resets immediately to Base Camp (`0`, full reset including visited camps, knowledge & tick counter) or jumps directly to campsite `campIndex` (`1..N`), renders, and returns `observe()`.
 
 ### `playtest.setCamera(yaw, pitch)`
 Sets `camYaw` and `camPitch` directly (useful for framing screenshots or inspecting geometry), renders, and returns `observe()`. For normal playtesting, prefer `lookX`/`lookY` or `lookDeltaX`/`lookDeltaY` inside `step()`.

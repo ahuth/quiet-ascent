@@ -12,26 +12,33 @@
     };
   }
 
-  // Direct display-space inks. Warm late-afternoon Firewatch palette with
-  // biome-blended woods, golden grassland and terracotta sandstone canyon.
-  const SHADE_SPAN = 380;
+  // Direct display-space inks under one low sun. A region map carries valley
+  // shadow, canyon warmth, meadow and deep woods to every surface that needs them.
+  const SPAN = 490, CENTER = [2.5, 35];
+  const SUN = new THREE.Vector3(-.78, .62, -.42).normalize();
   const rgb = n => [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255);
-  const vertexShader = `
-    varying vec3 p, ink, bedNormal;
-    varying vec2 st;
-    void main(){
-      p=(modelMatrix*vec4(position,1.)).xyz;
-      bedNormal=normal; ink=color; st=uv;
-      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-    }`;
-  function paint(uniforms, body) {
+  const f1 = v => Number(v).toFixed(3);
+  const falls = window.QuietAscent.landscape.falls;
+  const LAMP = [falls.x - 18.2 * falls.out[0] + 1.5 * falls.out[1], falls.pool + .9, falls.z - 18.2 * falls.out[1] - 1.5 * falls.out[0]].map(f1);
+  const sunDir = `vec3(${f1(SUN.x)},${f1(SUN.y)},${f1(SUN.z)})`;
+  function paint(uniforms, body, sway = '') {
     return new THREE.ShaderMaterial({
-      uniforms, vertexColors: true, side: THREE.DoubleSide, vertexShader,
+      uniforms, vertexColors: true, side: THREE.DoubleSide,
       extensions: { derivatives: true },
+      vertexShader: `
+        varying vec3 p, ink, bedNormal;
+        varying vec2 st;
+        uniform float time;
+        void main(){
+          p=(modelMatrix*vec4(position,1.)).xyz;
+          bedNormal=normal; ink=color; st=uv;
+          ${sway}
+          gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        }`,
       fragmentShader: `
         varying vec3 p,ink,bedNormal;
         varying vec2 st;
-        uniform sampler2D atlas,shade;
+        uniform sampler2D atlas,shade,region;
         uniform float time;
         float hash(vec2 a){return fract(sin(dot(mod(a,300.),vec2(41.31,73.17)))*4375.23);}
         float noise(vec2 a){
@@ -40,92 +47,122 @@
         }
         void main(){
           float dist=distance(cameraPosition,p);
-          float light=texture2D(shade,p.xz/${SHADE_SPAN.toFixed(1)}+.5).r;
+          vec2 at=(p.xz-vec2(${CENTER.map(f1)}))/${f1(SPAN)}+.5;
+          float light=texture2D(shade,at).r;
+          vec4 area=texture2D(region,at);
+          float day=area.r, warm=area.g, meadow=area.b, woods=area.a;
+          vec3 cool=mix(mix(vec3(.56,.64,.84),vec3(.78,.70,.86),warm),vec3(1.),day);
           vec3 c=ink;
           ${body}
-          float fog=1.-exp(-max(dist-14.,0.)*.0056);
-          vec3 haze=mix(vec3(.50,.63,.66),vec3(.92,.74,.55),smoothstep(90.,320.,dist));
-          gl_FragColor=vec4(mix(c,haze,fog),1.);
+          // Lantern light in the cave, which is otherwise dark.
+          vec3 cave=p-vec3(${LAMP});
+          float in_=(1.-smoothstep(9.,13.,length(cave.xz)))*(1.-smoothstep(3.,6.,cave.y))*(1.-day);
+          c*=mix(vec3(1.),vec3(.40,.42,.60)+vec3(1.75,1.25,.75)*exp(-dot(cave,cave)*.045),in_);
+          // Air thickens in the valley. Near air is blue-green and far air is lit.
+          float air=max(dist-22.,0.)*.0031*(1.+.55*exp(-max(p.y-8.,0.)*.045));
+          vec3 haze=mix(vec3(.47,.61,.67),vec3(.96,.77,.58),smoothstep(70.,400.,dist));
+          gl_FragColor=vec4(mix(c,haze,1.-exp(-air)),1.);
         }`
     });
   }
 
-  // Striated bedrock: cool slate granite in the woods/creek, warming into
-  // Firewatch terracotta/ochre sandstone across the +X canyon.
+  // Bedded rock: slate granite in the woods, terracotta sandstone in the canyon.
   const stone = (ground = false) => `
     vec3 n=normalize(cross(dFdx(p),dFdy(p)));
     if(dot(n,cameraPosition-p)<0.) n=-n;
     ${ground ? 'n=normalize(floor(normalize(bedNormal)*5.+.5));' : ''}
     vec2 q=vec2(p.x+.62*p.z,p.y*2.+p.x*.43-p.z*.24);
     float seam=noise(q*.34);
-    float fault=floor((p.x-.48*p.z+.22*p.y)/5.7);
-    float bed=p.y+.23*p.x-.14*p.z+.64*fault;
-    float joint=fract(bed*.32);
-    float exposed=smoothstep(.46,.78,noise(vec2(q.x*.22,floor(bed*.32))));
-    float sun=dot(n,normalize(vec3(-.78,.68,-.42)));
-    float canyonZone=smoothstep(24.,66.,p.x)*(1.-smoothstep(34.,72.,p.z));
-    vec3 coolRock=mix(vec3(.19,.24,.31),vec3(.49,.49,.47),smoothstep(-.5,.35,sun));
-    coolRock=mix(coolRock,vec3(.80,.74,.59),smoothstep(.36,.71,sun));
-    vec3 warmRock=mix(vec3(.29,.22,.26),vec3(.68,.43,.30),smoothstep(-.48,.34,sun));
-    warmRock=mix(warmRock,vec3(.89,.66,.44),smoothstep(.35,.72,sun));
-    vec3 granite=mix(coolRock,warmRock,canyonZone);
+    float bed=p.y+.05*p.x-.035*p.z+.7*noise(p.xz*.06);
+    float joint=fract(bed*.43);
+    float layer=hash(vec2(floor(bed*.43),3.));
+    float exposed=smoothstep(.40,.70,noise(vec2(q.x*.22,floor(bed*.43))));
+    float sun=dot(n,${sunDir});
+    vec3 coolRock=mix(vec3(.32,.34,.40),vec3(.47,.48,.49),smoothstep(-.5,.35,sun));
+    coolRock=mix(coolRock,vec3(.69,.65,.56),smoothstep(.30,.72,sun));
+    vec3 warmRock=mix(vec3(.44,.27,.34),vec3(.68,.38,.28),smoothstep(-.48,.34,sun));
+    warmRock=mix(warmRock,vec3(.95,.66,.40),smoothstep(.28,.72,sun));
+    warmRock*=mix(vec3(.90,.84,.88),vec3(1.06,1.04,.98),layer);
+    vec3 granite=mix(coolRock,warmRock,warm);
     granite*=.93+.12*seam+.035*noise(q*5.);
-    granite*=1.-exposed*(.21*(1.-smoothstep(.0,.022,joint))+.08*step(.86,joint));
+    granite*=1.-exposed*(.20*(1.-smoothstep(.0,.05,joint))+.09*step(.80,joint));
+    granite*=cool;
   `;
   const soil = stone(true) + `
     vec2 a=p.xz;
     float fleck=noise(a*8.);
     float mottle=noise(a*.28)+.24*noise(a*2.)+.12*fleck;
     float path=smoothstep(-.18,.15,ink.x*8.-4.+mottle*.88-.54);
-    float heavyWoods=smoothstep(74.,118.,p.z);
-    vec3 deepForest=mix(vec3(.19,.30,.17),vec3(.42,.49,.23),smoothstep(.24,1.,mottle));
-    vec3 openGrass=mix(vec3(.31,.42,.19),vec3(.78,.72,.32),smoothstep(.26,1.,mottle));
-    vec3 grass=mix(openGrass,deepForest,heavyWoods);
-    grass=mix(grass,vec3(.83,.72,.35),ink.z*.58);
-    vec3 earth=mix(vec3(.46,.28,.17),vec3(.80,.58,.36),mottle*.82);
-    earth+=.087*step(.81,fleck)-.14*step(fleck,.14);
+    vec3 forest=mix(vec3(.17,.29,.18),vec3(.40,.47,.22),smoothstep(.3,1.05,mottle));
+    vec3 needles=mix(vec3(.24,.22,.15),vec3(.44,.33,.20),mottle*.8);
+    forest=mix(forest,needles,woods*smoothstep(.52,.80,noise(a*.13+7.)));
+    vec3 open=mix(vec3(.31,.42,.22),vec3(.60,.58,.29),smoothstep(.26,1.,mottle));
+    vec3 gold=mix(vec3(.54,.49,.24),vec3(.79,.65,.34),smoothstep(.2,1.1,mottle));
+    vec3 grass=mix(mix(open,forest,woods),gold,meadow*.88);
+    grass=mix(grass,vec3(.75,.55,.32)*(.8+.3*mottle),warm*.80);
+    vec3 earth=mix(vec3(.45,.28,.18),vec3(.79,.57,.36),mottle*.82);
+    earth=mix(earth,vec3(.86,.56,.36)*(.7+.4*mottle),warm*.7);
+    earth+=.075*step(.81,fleck)-.12*step(fleck,.14);
+    // Leaf litter and pebbles collect along the edges of the tread.
     c=mix(earth,grass,path);
-    c=mix(c,granite,max(1.-smoothstep(.65,.84,n.y+.16*(mottle-.65)),ink.y));
-    c*=mix(vec3(.34,.44,.56),vec3(1.10,1.02,.92),light);
+    float wash=smoothstep(.25,.85,ink.y+.55*(mottle-.75));
+    vec3 gravel=mix(vec3(.46,.43,.40),vec3(.70,.63,.52),mottle*.8)*(.86+.24*step(.55,noise(a*3.1))+.16*step(.7,fleck));
+    c=mix(c,mix(gravel,granite,max(warm,1.-smoothstep(.5,.8,n.y))),wash);
+    c=mix(c,granite,1.-smoothstep(.62,.84,normalize(bedNormal).y+.26*(mottle-.65)));
+    c*=.80+.34*smoothstep(-.1,.75,dot(normalize(bedNormal),${sunDir}));
+    c*=mix(vec3(.42,.50,.64),vec3(1.08,1.02,.93),light)*cool;
   `;
+  // st carries distance across and along the current. ink: steepness, edge, flow.
   const stream = `
-    vec2 a=vec2(p.x,p.z-time*1.32);
-    float r=noise(a*vec2(1.5,8.)+noise(a*3.+time*.5));
-    float wave=noise(a*vec2(.42,1.1)+r*.23);
-    c=mix(vec3(.04,.25,.27),vec3(.18,.56,.58),wave);
-    c=mix(c,vec3(.72,.86,.82),smoothstep(.43,.8,wave+r*.11)*(.34+.49*light));
-    c+=vec3(.52,.56,.49)*smoothstep(.79,.90,r)*.6;
+    vec2 a=mix(st*.45,vec2(st.x,st.y-time*(1.5+4.5*ink.x)),ink.z);
+    float r=noise(vec2(a.x*4.6,a.y*.62)+noise(a*1.4)*1.3);
+    float wave=noise(a*vec2(.9,.30)+r*.4);
+    c=mix(vec3(.05,.27,.31),vec3(.20,.56,.58),wave);
+    c=mix(c,vec3(.80,.85,.76),smoothstep(.52,.95,wave+r*.24)*(.25+.45*light)*day);
+    float foam=ink.x*(.45+.9*r)+smoothstep(.80,1.,ink.y)*(.25+.5*r)*(.3+ink.z);
+    c=mix(c,vec3(.94,.96,.92),smoothstep(.42,.80,foam));
+    c*=mix(vec3(.74,.80,.92),vec3(1.),day);
   `;
 
+  // Quads grouped by ground cell, so views only draw the country they face.
   class Batch {
-    constructor() { this.xyz = []; this.uv = []; this.colors = []; }
+    constructor() { this.cells = new Map(); }
     quad(a, b, c, d, col, u = 0, v = 0, w = 1, h = 1) {
+      const key = Math.floor(a[0] / 48) * 4096 + Math.floor(a[2] / 48);
+      let cell = this.cells.get(key);
+      if (!cell) this.cells.set(key, cell = { xyz: [], uv: [], colors: [] });
       for (const pt of [a, b, c, a, c, d]) {
-        this.xyz.push(...pt);
-        this.colors.push(...col);
+        cell.xyz.push(pt[0], pt[1], pt[2]);
+        cell.colors.push(col[0], col[1], col[2]);
       }
-      this.uv.push(u, v, u + w, v, u + w, v + h, u, v, u + w, v + h, u, v + h);
+      cell.uv.push(u, v, u + w, v, u + w, v + h, u, v, u + w, v + h, u, v + h);
     }
     draw(scene, material) {
-      const g = new THREE.BufferGeometry();
-      for (const [name, data, size] of [['position', this.xyz, 3], ['uv', this.uv, 2], ['color', this.colors, 3]])
-        g.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
-      scene.add(new THREE.Mesh(g, material));
+      return Array.from(this.cells.values(), ({ xyz, uv, colors }) => {
+        const g = new THREE.BufferGeometry();
+        for (const [name, data, size] of [['position', xyz, 3], ['uv', uv, 2], ['color', colors, 3]])
+          g.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
+        g.computeBoundingSphere?.();
+        const mesh = new THREE.Mesh(g, material);
+        mesh.matrixAutoUpdate = false;
+        scene.add(mesh);
+        return mesh;
+      });
     }
   }
 
   // Painted foliage atlas: dark hemlocks/pines (0-1), warm golden aspens/birches (2-3),
-  // tall golden meadow sedge (4), woody woodland shrubs (5).
+  // tall golden meadow sedge (4), woody shrubs (5), sword fern (6), lupine and paintbrush (7).
   function nursery() {
     const rand = mulberry32(421);
     const canvas = document.createElement('canvas');
-    canvas.width = 3072; canvas.height = 1024;
+    canvas.width = 4096; canvas.height = 1024;
     const ctx = canvas.getContext('2d');
     function stroke(x, y, u, v, w, color) {
       ctx.strokeStyle = color; ctx.lineWidth = w;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(u, v); ctx.stroke();
     }
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 8; k++) {
       ctx.save(); ctx.translate(k * 512, 0);
       ctx.beginPath(); ctx.rect(4, 4, 504, 1016); ctx.clip();
       const birch = k === 2 || k === 3;
@@ -155,6 +192,31 @@
                 stroke(px, py, px + side * (rand() * 19 - 4), py + rand() * 24 - 17, birch ? 9 : 3, color);
               }
             }
+          }
+        }
+      } else if (k === 6) {
+        ctx.scale(1, 2);
+        for (let j = 0; j < 17; j++) {
+          const a = (j / 16 - .5) * 2.7, reach = 190 + rand() * 60, tone = ['#1f4a33', '#2f6a3a', '#4c8a41', '#7ca548'][j % 4];
+          let x0 = 256, y0 = 510;
+          for (let i = 1; i <= 22; i++) {
+            const t = i / 22, x = 256 + Math.sin(a) * reach * t, y = 510 - (Math.cos(a * .62) * 520 * t - 250 * t * t) * .92;
+            stroke(x0, y0, x, y, 4 * (1 - t) + 1.5, '#28422c');
+            const len = 34 * Math.sin(Math.PI * Math.min(1, t * .86 + .1));
+            for (const side of [-1, 1]) stroke(x, y, x + side * len * .8, y + len * .34, 7 - 4 * t, tone);
+            x0 = x; y0 = y;
+          }
+        }
+      } else if (k === 7) {
+        ctx.scale(1, 2);
+        for (let j = 0; j < 90; j++) {
+          const x = 96 + rand() * 320, h = 130 + rand() * 210, dx = (x - 256) * .2 + rand() * 30 - 15;
+          stroke(x, 510, x + dx, 510 - h, 3, j % 2 ? '#6d7d38' : '#93903f');
+          if (j % 2) continue;
+          const paints = j % 3 ? ['#8b5aa0', '#b07ac0', '#5f4a8c'] : ['#e0633a', '#f08c46', '#c94a33'];
+          for (let i = 0; i < 15; i++) {
+            const t = .52 + .48 * i / 15, px = x + dx * t + (rand() - .5) * 22 * (1.35 - t), py = 510 - h * t;
+            stroke(px, py, px + 6, py - 8, 11, paints[i % 3]);
           }
         }
       } else {
@@ -196,16 +258,31 @@
       this.builder = new Q.WorldBuilder(scene, this);
       if (textures) {
         const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 2048;
+        canvas.width = canvas.height = 4096;
         this.shadow = canvas.getContext('2d');
-        this.shadow.scale(2048 / SHADE_SPAN, 2048 / SHADE_SPAN);
-        this.shadow.translate(SHADE_SPAN / 2, SHADE_SPAN / 2);
+        this.shadow.scale(4096 / SPAN, 4096 / SPAN);
+        this.shadow.translate(SPAN / 2 - CENTER[0], SPAN / 2 - CENTER[1]);
         this.shadow.fillStyle = 'white';
-        this.shadow.fillRect(-SHADE_SPAN / 2, -SHADE_SPAN / 2, SHADE_SPAN, SHADE_SPAN);
+        this.shadow.fillRect(CENTER[0] - SPAN / 2, CENTER[1] - SPAN / 2, SPAN, SPAN);
         const shade = new THREE.CanvasTexture(canvas); shade.flipY = false;
-        this.uniforms = { shade: { value: shade }, atlas: { value: nursery() }, time: { value: 0 } };
+        this.uniforms = { shade: { value: shade }, region: { value: this._regions() }, atlas: { value: nursery() }, time: { value: 0 } };
+        this.barkMaterial = paint(this.uniforms, `
+          vec3 n=normalize(cross(dFdx(p),dFdy(p))); if(dot(n,cameraPosition-p)<0.) n=-n;
+          float along=noise(p.xz*1.1+p.y*.8), grain=noise(vec2(dot(p,vec3(1.7,9.,1.3)),dot(p.xz,vec2(1.1,.9)))*1.6);
+          c=mix(vec3(.17,.11,.12),vec3(.49,.32,.22),.25+.6*grain);
+          c=mix(c,vec3(.72,.47,.30),smoothstep(.25,.8,dot(n,${sunDir}))*.45);
+          float moss=smoothstep(.35,.8,n.y+.5*along-.18)*(1.-warm)*(1.-meadow*.6);
+          c=mix(c,mix(vec3(.24,.36,.15),vec3(.48,.56,.22),grain),moss*.85);
+          c*=mix(.62,1.06,light)*cool;
+        `);
+        this.earthMaterial = paint(this.uniforms, `
+          float clod=noise(p.xy*4.+p.z*3.)+.4*noise(p.zy*11.);
+          c=mix(vec3(.19,.12,.10),vec3(.46,.29,.19),clod*.75)*cool;
+        `);
         this.riverStoneMaterial = paint(this.uniforms, stone() + `
           float dry=smoothstep(.03,.39,st.x+.07*(seam-.5));
+          float moss=smoothstep(.55,.95,n.y)*smoothstep(.42,.66,noise(p.xz*1.3)+.18*seam)*dry*(1.-warm);
+          granite=mix(granite,mix(vec3(.27,.38,.18),vec3(.52,.56,.25),noise(p.xz*6.))*cool,moss*.8);
           c=granite*mix(vec3(.42,.56,.61),vec3(1.),dry)*mix(.59,1.06,light);
         `);
         this.timber = paint(this.uniforms, `
@@ -215,13 +292,16 @@
           vec3 normal=normalize(cross(dFdx(p),dFdy(p)));
           c=mix(vec3(.24,.14,.11),vec3(.74,.51,.30),.32+grain*.48+band*.2);
           c*=.57+.45*max(normal.y,0.);
-          c*=.74+.26*light;
+          c*=(.74+.26*light)*cool;
         `);
-        this.stoneMaterial = paint(this.uniforms, stone() + 'c=granite*mix(.59,1.06,light);');
-        scene.fog = new THREE.FogExp2(0xcba88e, .0062);
+        this.stoneMaterial = paint(this.uniforms, stone() + `
+          float moss=smoothstep(.6,.95,n.y)*smoothstep(.40,.62,noise(p.xz*.9)+.16*seam)*(1.-warm);
+          granite=mix(granite,mix(vec3(.30,.39,.18),vec3(.58,.57,.27),noise(p.xz*5.))*cool,moss*.75);
+          c=granite*mix(.68,1.06,light);`);
+        scene.fog = new THREE.FogExp2(0xc9ab98, .0031);
         scene.add(new THREE.HemisphereLight(0xfff1cf, 0x6b7f9a, .92));
         const sun = new THREE.DirectionalLight(0xffe1ac, 1.55);
-        sun.position.set(-78, 66, -42); scene.add(sun);
+        sun.position.copy(SUN).multiplyScalar(100); scene.add(sun);
         this._horizon();
       } else this.stoneMaterial = this.matBark;
       this._terrain();
@@ -244,45 +324,60 @@
       return { gx, gz, slope: Math.hypot(gx, gz) };
     }
 
-    _terrain() {
-      const b = this.graph.computeTerrainBounds(26);
-      const w = b.maxX - b.minX;
-      const d = b.maxZ - b.minZ;
-      const cx = (b.minX + b.maxX) * 0.5;
-      const cz = (b.minZ + b.maxZ) * 0.5;
-      const wSegs = Math.max(80, Math.min(370, Math.round(w / 0.72)));
-      const dSegs = Math.max(160, Math.min(940, Math.round(d / 0.72)));
-
-      const geo = new THREE.PlaneGeometry(w, d, wSegs, dSegs);
-      geo.rotateX(-Math.PI / 2);
-      geo.translate(cx, 0, cz);
-
-      const pos = geo.attributes.position;
-      const vertCount = pos.count;
-      const data = new Float32Array(vertCount * 3);
-      for (let i = 0; i < vertCount; i++) {
-        const x = pos.getX(i), z = pos.getZ(i);
-        pos.setY(i, this.getGrottoGroundHeight(x, z));
-        const trail = this.graph.sampleSpine(x, z);
-        data[i * 3] = THREE.MathUtils.clamp(.5 + (trail.dist - trail.width * .68) / 8, 0, 1);
-        data[i * 3 + 2] = this._glade(x, z);
-        data[i * 3 + 1] = Math.max(
-          this._outcrop(x, z) * THREE.MathUtils.smoothstep(trail.dist, 1.4, 2.8),
-          1 - THREE.MathUtils.smoothstep(this.graph.shore(x, z), 0, 1.2),
-          this.graph.isCanyon(x, z) * .55 * THREE.MathUtils.smoothstep(trail.dist, 2.2, 5.5)
-        );
+    // Valley shadow, canyon, meadow and deep woods, sampled over the whole map.
+    _regions() {
+      const n = 512, data = new Uint8Array(n * n * 4), g = this.graph, { smoothstep: s } = THREE.MathUtils;
+      const flat = Math.hypot(SUN.x, SUN.z), rise = SUN.y / flat, dx = SUN.x / flat, dz = SUN.z / flat;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const x = CENTER[0] + ((i + .5) / n - .5) * SPAN, z = CENTER[1] + ((j + .5) / n - .5) * SPAN;
+        const h = g.getGroundHeight(x, z), k = (j * n + i) * 4;
+        let open = 1;
+        if (h !== null) for (let d = 3; d < 90 && open > 0; d += 3) {
+          const y = g.getGroundHeight(x + dx * d, z + dz * d);
+          if (y !== null) open = Math.min(open, .5 + (h + .8 + d * rise - y) / (1.2 + d * .07));
+        }
+        // The cave has a roof that the height field cannot know about.
+        const { u, v } = g.fallsFrame(x, z);
+        if (Math.abs(v) < 6) open = Math.min(open, u > 24 ? 1 : 1 - s(u, 6, 10));
+        data[k] = 255 * s(open, 0, 1);
+        data[k + 1] = 255 * g.biome('canyon', x, z);
+        data[k + 2] = 255 * g.biome('meadow', x, z);
+        data[k + 3] = 255 * g.biome('woods', x, z);
       }
-      const water = this.graph.buildWaterSurface(geo, wSegs + 1, new Uint8Array(vertCount));
-      this.builder.setTerrain(geo, wSegs + 1);
-      this._buildTerrainPerimeterSkirts(pos, wSegs, dSegs);
-      geo.computeVertexNormals();
-      if (!this.textures) return;
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(data, 3));
-      this.scene.add(new THREE.Mesh(geo, paint(this.uniforms, soil)));
-      const waterMat = paint(this.uniforms, stream);
-      this.scene.add(new THREE.Mesh(water, waterMat));
-      if (this.graph.pool) this.scene.add(new THREE.Mesh(this.graph.pool, waterMat));
+      const texture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+      texture.magFilter = texture.minFilter = THREE.LinearFilter;
+      texture.needsUpdate = true;
+      return texture;
     }
+
+    _terrain() {
+      const graph = this.graph, b = graph.computeTerrainBounds(), { smoothstep: s, clamp } = THREE.MathUtils;
+      const { cols, rows, h } = graph.grid;
+      const geo = new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ, cols - 1, rows - 1);
+      geo.rotateX(-Math.PI / 2);
+      geo.translate((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
+      const pos = geo.attributes.position, ink = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        pos.setY(i, h[i]);
+        if (!this.textures) continue;
+        const x = pos.getX(i), z = pos.getZ(i), trail = graph.sampleSpine(x, z), shore = graph.shore(x, z);
+        ink[i * 3] = clamp(.5 + (trail.dist - trail.width * .72) / 8, 0, 1);
+        ink[i * 3 + 1] = Math.max(1 - s(shore, .3, 1.5 + 1.2 * this._clump(x, z, .3)),
+          .75 * graph.biome('canyon', x, z) * s(this._clump(x, z, .07), .52, .72) * s(trail.dist, 2, 4));
+      }
+      this.builder.setTerrain(geo, cols);
+      this._buildTerrainPerimeterSkirts(pos, cols - 1, rows - 1);
+      const water = graph.waterSurfaces();
+      if (!this.textures) return;
+      geo.computeVertexNormals();
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
+      this.scene.add(new THREE.Mesh(geo, paint(this.uniforms, soil)));
+      const flow = paint(this.uniforms, stream);
+      for (const surface of water) this.scene.add(new THREE.Mesh(surface, flow));
+    }
+
+    // Smooth 0..1 patchiness, so plants gather and leave gaps.
+    _clump(x, z, scale) { return .5 + .5 * window.QuietAscent.Terrain.noise(x * scale + 31, z * scale - 17); }
 
     _buildTerrainPerimeterSkirts(terrainPos, wSegs, dSegs) {
       const colsPerRow = wSegs + 1;
@@ -384,7 +479,7 @@
           limb(base, joint, .14 * scale, .075 * scale, bark);
           limb(joint, tip, .075 * scale, .016, bark);
         }
-        if (random() > .34 || this._glade(x, z) > .45) continue;
+        if (random() > .34 || this.graph.biome('meadow', x, z) > .45) continue;
         const angle = random() * 6.28, radius = .055 + random() * .16;
         const length = 1.2 + radius * 13;
         const at = t => {
@@ -413,157 +508,142 @@
       }
     }
 
-    // Golden grassland meadows on the left (-X) and sunlit ridge clearings.
-    _glade(x, z) {
-      const edge = .09 * Math.sin(x * .52 + z * .22) + .07 * Math.cos(z * .64);
-      const meadow = this.graph.isGrassland(x, z);
-      const d = Math.min(
-        Math.hypot((x + 56) / 26, (z - 12) / 36),
-        Math.hypot((x + 70) / 18, (z + 24) / 24),
-        Math.hypot((x - 4) / 14, (z - 44) / 12)
-      );
-      return Math.max(meadow * .92, 1 - THREE.MathUtils.smoothstep(d + edge, .7, 1.25));
-    }
-
-    _outcrop(x, z) {
-      const d = Math.min(
-        Math.hypot((x - 74) / 16, (z + 16) / 32),
-        Math.hypot((x - 52) / 18, (z - 2) / 20),
-        Math.hypot((x - 84) / 16, (z + 78) / 16)
-      );
-      return 1 - THREE.MathUtils.smoothstep(d + .11 * Math.sin(x + z * .35), .56, 1.1);
-    }
-
     finalizeFoliage() {
-      const sample = rand => [rand() * 236 - 118, rand() * 308 - 144];
-      const plan = this.landscape.plan;
-      const clear = (x, z) =>
-        Math.hypot(x - plan.start.x, z - plan.start.z) < 6.5 ||
-        Math.hypot(x - plan.camp.x, z - plan.camp.z) < 11.5 ||
-        Math.hypot(x - plan.tower.x, z - plan.tower.z) < 11 ||
-        Math.hypot(x - plan.overlooks[0].x, z - plan.overlooks[0].z) < 9 ||
-        Math.hypot(x - plan.fork.x, z - plan.fork.z) < 7.5 ||
-        Math.hypot(x - 80, z + 78) < 14 ||
-        this.graph.shore(x, z) < 2.2 ||
-        this.graph.inView(x, z, 2.2) ||
-        (Math.abs(x - plan.bridge.x) < 10 && z < -62 && z > -106);
-
-      // Biome-aware tree scattering:
-      // - Heavy dark pines/hemlocks in the north tutorial woods (+Z) and valley flanks
-      // - Lighter golden aspens/birches scattered across the left (-X) grassland
-      // - Sparse pines tucked around the right (+X) rocky canyon
+      const graph = this.graph, plan = this.landscape.plan, b = plan.bounds, rand = this.rand;
+      const { smoothstep: s } = THREE.MathUtils, P = window.QuietAscent.Placement;
+      const sample = r => [b.minX + 9 + r() * (b.maxX - b.minX - 18), b.minZ + 9 + r() * (b.maxZ - b.minZ - 18)];
+      const clearings = [[plan.start, 4.5], [plan.camp, 11], [plan.tower, 12], [plan.overlook, 7], [plan.fork, 8], [plan.falls, 14],
+        ...[plan.bridge.from, plan.bridge.to].map(([x, z]) => [{ x, z }, 5]), [{ x: plan.camp.seat[0], z: plan.camp.seat[1] }, 8]];
+      const clear = (x, z) => clearings.some(([p, r]) => Math.hypot(x - p.x, z - p.z) < r);
+      // How willingly each tree grows at a point. Groves come from clumping, edges
+      // from the regions, and riverbanks from the water itself.
+      const willing = {
+        pineTree: (x, z) => {
+          const woods = graph.biome('woods', x, z), meadow = graph.biome('meadow', x, z), canyon = graph.biome('canyon', x, z);
+          const grove = s(this._clump(x, z, .045), .34, .62);
+          return Math.max(woods * (.35 + .65 * grove), .85 * grove * (1 - meadow) * (1 - canyon)) + .10 * canyon * s(this._clump(x, z, .06), .5, .8);
+        },
+        broadleafTree: (x, z) => {
+          const woods = graph.biome('woods', x, z), meadow = graph.biome('meadow', x, z), canyon = graph.biome('canyon', x, z);
+          const shore = graph.shore(x, z), bank = s(shore, 1.5, 3) * (1 - s(shore, 8, 16));
+          return .75 * bank * (1 - .75 * canyon) + .7 * meadow * s(this._clump(x, z, .05), .66, .8) + .05 * woods + .10 * (1 - meadow) * (1 - canyon);
+        },
+      };
       for (const type of ['broadleafTree', 'pineTree']) {
-        const pine = type === 'pineTree';
-        const trees = window.QuietAscent.Placement.scatterInHabitat(this, type, sample, pine ? 1280 : 340, this.rand, {
-          minSpacing: pine ? 3.9 : 5.6, maxAttempts: 24000,
-          exclude: (x, z) => {
-            if (clear(x, z) || this.distanceToTrail(x, z) < 2.8 || this.builder.isBlockedForFoliage(x, z, 2.4)) return true;
-            const grass = this.graph.isGrassland(x, z);
-            const canyon = this.graph.isCanyon(x, z);
-            // Keep grassland lighter & more open with golden aspens
-            if (pine && grass > .45 && this.rand() < .82) return true;
-            if (!pine && z > 108 && this.rand() < .78) return true; // Heavy woods are mostly conifers
-            if (canyon > .5 && this.rand() < .72) return true;       // Canyon exposes raw rock faces
-            return this._outcrop(x, z) > .52;
-          },
+        const pine = type === 'pineTree', tall = pine ? 8.6 : 9.4;
+        const room = (x, z, y) => (graph.sightCeiling(x, z) - y) / tall;
+        const trees = P.scatterInHabitat(this, type, sample, pine ? 1750 : 430, rand, {
+          minSpacing: pine ? 3.6 : 4.6, maxAttempts: pine ? 30000 : 16000,
+          exclude: (x, z, y) => rand() > willing[type](x, z) || clear(x, z) || this.distanceToTrail(x, z) < 2.5 ||
+            graph.shore(x, z) < 1.5 || room(x, z, y) < .5 || this.builder.isBlockedForFoliage(x, z, 1.5),
         });
         for (const tree of trees) {
-          const { x, y, z } = tree;
-          const heavy = z > 106 ? 1.18 : 1.0;
-          const scale = tree.scale = (pine ? 1.18 + this.rand() * 1.55 : 1.08 + this.rand() * .68) * heavy;
+          const { x, y, z } = tree, woods = graph.biome('woods', x, z);
+          // Old trees stand over a scatter of saplings.
+          const young = rand() < (pine ? .2 : .15);
+          const grown = pine ? 1.25 + rand() * 1.1 + woods * (.35 + rand() * .75) : 1 + rand() * .75;
+          tree.scale = Math.min(young ? .5 + rand() * .45 : grown, room(x, z, y));
           this.placedFoliage.push(tree);
-          this.builder.registry.register({
-            layer: 'foliage', type: 'circle', cx: x, cz: z,
-            radius: (pine ? .18 : .22) * scale, minY: y - 1, maxY: y + 3 * scale, solid: true,
-          });
+          this.builder.registry.register({ layer: 'foliage', type: 'circle', cx: x, cz: z,
+            radius: (pine ? .18 : .22) * tree.scale, minY: y - 1, maxY: y + 3 * tree.scale, solid: true });
         }
       }
       if (!this.textures) return;
-      const r = this.rand, wood = new Batch(), leaves = new Batch(), shadow = this.shadow;
-      function spray(x, y, z, w, h, k, angle, tint) {
+      const r = rand, wood = new Batch(), crowns = new Batch(), ground = new Batch(), shadow = this.shadow;
+      const spray = (batch, x, y, z, w, h, k, angle, tint) => {
         const u = Math.cos(angle) * w * .5, v = Math.sin(angle) * w * .5;
-        leaves.quad([x - u, y, z - v], [x + u, y, z + v], [x + u, y + h, z + v], [x - u, y + h, z - v],
-          tint, k / 6 + .001, 0, 1 / 6 - .002, 1);
-      }
-      function dappling(x, z, w, h, opacity) {
+        batch.quad([x - u, y, z - v], [x + u, y, z + v], [x + u, y + h, z + v], [x - u, y + h, z - v],
+          tint, k / 8 + .001, 0, 1 / 8 - .002, 1);
+      };
+      const dappling = (x, z, w, h, opacity) => {
         shadow.fillStyle = 'rgba(0,0,0,' + opacity + ')';
-        shadow.beginPath(); shadow.ellipse(x, z, w, h, .43, 0, Math.PI * 2); shadow.fill();
-      }
+        shadow.beginPath(); shadow.ellipse(x, z, w, h, .49, 0, Math.PI * 2); shadow.fill();
+      };
       for (const { x, y, z, type, scale } of this.placedFoliage) {
         const pine = type === 'pineTree', h = scale * (pine ? 8.2 : 9.2), rad = scale * (pine ? .18 : .22);
-        const angle = r() * 6.28;
+        const angle = r() * 6.28, lean = (r() - .5) * .05 * h;
         const point = (i, t) => {
           const a = i * Math.PI / 4 + angle, d = rad * (1.11 - t);
-          return [x + d * Math.cos(a), y - 1 + t * h, z + d * Math.sin(a)];
+          return [x + d * Math.cos(a) + lean * t, y - 1 + t * h, z + d * Math.sin(a)];
         };
         for (let i = 0; i < 8; i++) {
           const a = angle + (i + .5) * Math.PI / 4;
-          const lit = Math.cos(a - .43) < -.25;
+          const lit = Math.cos(a) * SUN.x + Math.sin(a) * SUN.z > .2;
           const color = rgb(pine ? (lit ? 0x8b5b3c : 0x31262e) : (lit ? 0xe6d9aa : 0x767971));
           wood.quad(point(i, 0), point(i + 1, 0), point(i + 1, 1), point(i, 1), color);
         }
+        const canyon = graph.biome('canyon', x, z), k = .88 + .24 * r();
+        const tint = pine ? [k * (1 + .25 * canyon), k, k * (1.05 - .15 * canyon)] : [k * 1.05, k * (.92 + .1 * r()), k];
         for (let j = 0; j < 3; j++)
-          spray(x, y + h * .1, z, h * (pine ? .54 : .70), h * .92, (pine ? 0 : 2) + j % 2, angle + j * 1.047, [1, 1, 1]);
+          spray(crowns, x + lean * .5, y + h * (scale < 1 ? 0 : .1), z, h * (pine ? .54 : .70), h * .92, (pine ? 0 : 2) + j % 2, angle + j * 1.047, tint);
         dappling(x, z, rad * 3, rad * 2, .66);
-        dappling(x + h * .5, z + h * .23, h * .56, rad * .8, .76);
-        for (let i = 0; i < 72; i++) {
+        // Shadows run away from the sun, down +X and +Z.
+        const dx = -SUN.x * h * 1.1, dz = -SUN.z * h * 1.1;
+        dappling(x + dx * .5, z + dz * .5, h * .56, rad * .8, .7);
+        for (let i = 0; i < 48; i++) {
           const t = .22 + r() * .79, off = (r() - .5) * h * .34 * (1 - t * .57);
-          dappling(x + t * h - off * .45, z + t * h * .46 + off, h * (.03 + r() * .09), h * (.009 + r() * .024), .44);
+          dappling(x + t * dx - off * .45, z + t * dz + off, h * (.03 + r() * .10), h * (.010 + r() * .028), .44);
         }
       }
       this._deadwood(wood, dappling);
 
-      // Undergrowth: tall golden meadow sedge in the -X grassland, woody ferns & shrubs in the +Z heavy woods
-      for (let i = 0; i < 72000; i++) {
-        const [x, z] = sample(r), s = this.graph.sampleSpine(x, z);
-        if (s.dist < s.width * .72 || this.graph.shore(x, z) < .4 || this.getTerrainGradient(x, z).slope > .86) continue;
-        if (this._outcrop(x, z) > .52 || Math.hypot(x - 80, z + 78) < 10) continue;
-        const meadow = this._glade(x, z);
-        if (meadow < .4 && Math.sin(x * .54 + z * .36) + Math.sin(z * .9) < -.7 && r() < .84) continue;
-        const shrub = r() < .068 && meadow < .35 && s.dist > 3.2 && !this.graph.inView(x, z, 0);
-        if (this.builder.isBlockedForFoliage(x, z, shrub ? 1.65 : .65)) continue;
-        const h = shrub ? .68 + r() * 1.3 : .24 + r() * .56 + meadow * .32;
-        const y = this.getGrottoGroundHeight(x, z) - h * .19;
-        const tint = meadow > .5 ? [1.04, .98, .82] : [.94, 1.0, .90];
-        for (let j = 0; j < 2; j++) spray(x, y, z, h * 2.04, h, shrub ? 5 : 4, r() * 3 + j * 1.57, tint);
-        if (shrub) dappling(x, z, h, h * .58, .62);
+      // Undergrowth belongs to its place: fern and shrub in the woods, sedge and
+      // flowers in the meadow, sparse bunchgrass on canyon ledges.
+      for (let i = 0; i < 150000; i++) {
+        const [x, z] = sample(r), meadow = graph.biome('meadow', x, z), canyon = graph.biome('canyon', x, z);
+        const woods = graph.biome('woods', x, z), patch = this._clump(x, z, .19), broad = this._clump(x, z, .05);
+        const cover = .30 + .7 * meadow + .1 * woods - .24 * canyon;
+        if (r() > cover * s(patch + .35 * broad, .38, .82)) continue;
+        const t = graph.sampleSpine(x, z), shore = graph.shore(x, z);
+        if (t.dist < t.width * .85 || shore < .5 || this.getTerrainGradient(x, z)?.slope > .95) continue;
+        const roll = r(), open = t.dist > t.width + 1.3;
+        const shrub = roll < (.10 + .12 * woods) * (1 - meadow) && open && !clear(x, z);
+        const fern = !shrub && roll < .55 * woods + .18 * (1 - meadow) * (1 - canyon);
+        const flower = !shrub && !fern && meadow > .3 && this._clump(x + 90, z, .1) > .66 && roll < .5;
+        if (this.builder.isBlockedForFoliage(x, z, shrub ? 1.2 : .35)) continue;
+        const y = this.getGrottoGroundHeight(x, z);
+        let h = shrub ? .7 + r() * 1.2 : fern ? .55 + r() * .5 : flower ? .55 + r() * .4 : .26 + r() * .42 + meadow * .38;
+        if (y + h > graph.sightCeiling(x, z) + .5) h = Math.min(h, .45);
+        const k = .9 + r() * .2, tint = shrub || fern ? [k * (1 - .1 * woods), k, k] : [k * (1.02 + .1 * canyon), k * (.96 + .04 * (1 - meadow)), k * .84];
+        const type = shrub ? 5 : fern ? 6 : flower ? 7 : 4, turn = r() * 3;
+        for (let j = 0; j < 2; j++) spray(ground, x, y - h * (fern ? .06 : .17), z, h * (fern ? 2.3 : 2.04), h, type, turn + j * 1.57, tint);
+        if (shrub) dappling(x, z, h, h * .58, .55);
       }
 
-      // Natural talus & scree shards along creek margins and the +X canyon walls
-      const rubble = new Batch();
-      for (let i = 0; i < 5200; i++) {
-        const z = r() * 210 - 125;
-        const x = i % 2
-          ? this.graph.bend(z) + (r() < .5 ? -1 : 1) * (this.graph.width(z) + r() * 3.2)
-          : 72 + (r() < .5 ? -1 : 1) * (4 + r() * 10);
-        if (this.graph.shore(x, z) < .75 || this.distanceToTrail(x, z) < 1.9 || this.getTerrainGradient(x, z).slope > 1.28) continue;
-        const y = this.getGrottoGroundHeight(x, z), radius = .08 + .44 * r() ** 4;
-        const a = r() * 6.28, top = [], foot = [];
+      // Scree gathers where rock sheds it: stream margins, gorge floors, scarp feet.
+      const rubble = new Batch(), sources = [...graph.courses.map(c => [c.line, 9, 3]), ...graph.gorges.map(l => [l, 14, 3]), ...graph.scarps.map(c => [c.line, 9, 5])];
+      for (const [line, reach, density] of sources) for (let i = 0; i < line.length * density; i++) {
+        const q = line.at(r() * line.length), off = (r() - .5) * 2 * reach, x = q.x - q.tz * off, z = q.z + q.tx * off;
+        if (graph.shore(x, z) < -.6 || this.distanceToTrail(x, z) < 1.7 || !(this.getTerrainGradient(x, z)?.slope < 1.2)) continue;
+        if (this.builder.isBlockedForFoliage(x, z, .3)) continue;
+        const y = this.getGrottoGroundHeight(x, z), radius = .09 + .62 * r() ** 4;
+        const a = r() * 6.28, top = [], foot = [], white = [1, 1, 1];
         for (let j = 0; j < 5; j++) {
           const t = a + j * 1.257, dx = radius * Math.cos(t), dz = radius * .77 * Math.sin(t);
           top.push([x + dx * .71, y + radius * .44 + .34 * dx, z + dz * .71]);
           foot.push([x + dx, y - radius, z + dz]);
         }
-        const white = [1, 1, 1];
-        for (let j = 0; j < 5; j++) {
-          const next = (j + 1) % 5;
-          rubble.quad(foot[j], foot[next], top[next], top[j], white);
-        }
+        for (let j = 0; j < 5; j++) rubble.quad(foot[j], foot[(j + 1) % 5], top[(j + 1) % 5], top[j], white);
         rubble.quad(top[0], top[1], top[2], top[3], white);
         rubble.quad(top[0], top[3], top[4], top[4], white);
-        dappling(x, z, radius * 1.5, radius, .62);
+        dappling(x, z, radius * 1.5, radius, .5);
       }
       rubble.draw(this.scene, this.stoneMaterial);
       wood.draw(this.scene, paint(this.uniforms, `
         c*=.69+.34*noise(p.xz*23.+p.y*.46);
         if(ink.g>.4 && noise(vec2(p.x+p.z,p.y*11.))>.77)c*=.31;
+        c*=cool;
       `));
-      leaves.draw(this.scene, paint(this.uniforms, `
+      const foliage = paint(this.uniforms, `
         vec4 leaf=texture2D(atlas,st);
-        if(leaf.a<.39 || (st.x<.666 && dist<2.8))discard;
+        if(leaf.a<.39 || (st.x<.5 && dist<2.8))discard;
         c*=leaf.rgb;
-        if(st.x>.666)c*=mix(vec3(.34,.45,.56),vec3(1.14,1.02,.92),light)*(.6+.62*st.y);
-      `));
+        if(st.x>.5)c*=mix(vec3(.38,.48,.60),vec3(1.14,1.02,.92),light)*(.62+.6*st.y);
+        c*=cool;
+      `, `float bend=uv.y*uv.y*(.05+.05*step(uv.x,.5));
+        p.x+=bend*sin(time*1.4+p.x*.35+p.z*.22); p.z+=bend*.6*cos(time*1.1+p.z*.3);`);
+      crowns.draw(this.scene, foliage);
+      this.undergrowth = ground.draw(this.scene, foliage);
     }
 
     _horizon() {
@@ -587,7 +667,7 @@
       const mountain = this.landscape.plan.mountain;
       const bearing = Math.atan2(mountain.x, -mountain.z);
       for (let layer = 0; layer < 3; layer++) {
-        const radius = Math.hypot(mountain.x, mountain.z) - layer * 56;
+        const radius = Math.hypot(mountain.x, mountain.z) + 20 - layer * 68;
         const palette = [[0x86687e, 0xd89f7e], [0x595874, 0x99797b], [0x274c52, 0x576a66]][layer];
         let prev;
         for (let i = 0; i <= 360; i++) {
@@ -600,7 +680,7 @@
           const h = THREE.MathUtils.lerp(ridge, [ridge * .63 + needles * 69, ridge * .44, ridge * .26 - 7][layer], vista);
           const point = (angle, y, d) => {
             const depth = d + vista * layer * 23;
-            return [depth * Math.sin(angle), y, -depth * Math.cos(angle)];
+            return [depth * Math.sin(angle), y * 1.45 - 6, 35 - depth * Math.cos(angle)];
           };
           const top = point(a, h, radius);
           const shoulder = point(a + .013, Math.min(h - 13, 144 + r() * 21), radius - 9);
@@ -631,13 +711,20 @@
     }
 
     ridgeExposure(pos) {
-      const s = THREE.MathUtils.smoothstep;
-      return s(pos.y, 8, 28) * (1 - s(pos.z, 106, 124)) * (1 - s(pos.x, 76, 90));
+      // Wind and a wider lens where Ada stands above the country to the south.
+      const s = THREE.MathUtils.smoothstep, g = this.graph, { x, y, z } = pos;
+      const drop = y - (g.getGroundHeight(x, z - 26) ?? y);
+      return s(drop, 3, 14) * (1 - .7 * g.biome('woods', x, z)) + .5 * g.biome('meadow', x, z) * s(y, 28, 42) * (1 - s(drop, 3, 14));
     }
 
     update(dt, time, pos, sound, underwater, camera) {
       this.sky.position.copy(camera.position);
       this.uniforms.time.value = time;
+      // Knee-high plants are below a pixel at this range.
+      for (const mesh of this.undergrowth || []) {
+        const c = mesh.geometry.boundingSphere;
+        mesh.visible = Math.hypot(c.center.x - camera.position.x, c.center.z - camera.position.z) < 135 + c.radius;
+      }
     }
   }
   window.QuietAscent.MountainWorld = MountainWorld;
