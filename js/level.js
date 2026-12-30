@@ -129,7 +129,6 @@
       this.matCliffRock = new THREE.MeshToonMaterial({ color: 0x5c6b7c, gradientMap: ramp });
       this.matDarkRock = new THREE.MeshToonMaterial({ color: 0x445160, gradientMap: ramp });
       this.matCarvedStone = new THREE.MeshToonMaterial({ color: 0x8694a3, gradientMap: ramp });
-      this.matSlate = new THREE.MeshToonMaterial({ color: 0x939d98, gradientMap: ramp });
       this.matWarmStone = new THREE.MeshToonMaterial({ color: 0xc9b597, gradientMap: ramp });
       this.matWood = new THREE.MeshToonMaterial({ color: 0x945c32, gradientMap: ramp });
       this.matDarkWood = new THREE.MeshToonMaterial({ color: 0x59341b, gradientMap: ramp });
@@ -1208,56 +1207,65 @@
       return interactable;
     }
 
-    // Natural flat-topped river stepping-stone boulder (always extruded to riverbed via mountExtruded!)
-    _addRiverBoulder(pos, radius, options = {}) {
-      const baseRadius = radius * 1.18;
-      const ripple = 0.1, fracture = 0.06;
-      const outerRadius = baseRadius * (1 + ripple + fracture) * (options.limestone ? 1.13 : 1);
+    // One fractured mass. Keep the landing at the physics datum, then break
+    // the shoulders into sloping faces that run down into the local bed.
+    _addOutcrop(pos, radius) {
+      // Keep the entire flared base on one side of the waterline. Reject
+      // before mounting so there is never a collider for a missing rock.
+      const available = this.world.graph.bankDistance(pos.x,pos.z) - .18;
+      radius = Math.min(radius,available/1.5);
+      if (radius < .75) return null;
+      const outerRadius = radius * 1.5;
       const rock = this.builder.mountExtruded(
-        (resolvedHeight) => {
+        (depth) => {
+          const vertices = [], colors = [];
+          const phase = pos.x * 2.31 + pos.z * .81;
+          const count = 9;
+          const ring = [], skirt = [], foot = [];
+          const paint = (x,y,z) => {
+            const wx = pos.x+x, wz = pos.z+z;
+            const bed = this.world.getGrottoGroundHeight(wx,wz);
+            const wet = 1-THREE.MathUtils.smoothstep(pos.y+y,0,1.4);
+            const moss = (1-wet)*(1-THREE.MathUtils.smoothstep(pos.y+y-bed,0,1.1));
+            const tint = new THREE.Color(0x526375).lerp(new THREE.Color(0x89969c),
+              .52+.24*Math.sin(wx*.64-wz*.37));
+            tint.lerp(new THREE.Color(0x587243),moss*.8).multiplyScalar(1-.36*wet);
+            return {x,y,z,tint};
+          };
+          const peak = paint(0,0,0);
+          for (let i=0;i<count;i++) {
+            const angle = phase+i*2*Math.PI/count;
+            const dx = radius*Math.cos(angle), dz = radius*Math.sin(angle);
+            const split = Math.sin(3*angle+phase);
+            const edge = .96+.085*split;
+            const spread = 1.29+.18*Math.cos(5*angle-phase);
+            ring.push(paint(dx*edge,0,dz*edge));
+            skirt.push(paint(dx*1.09,-Math.min(depth*.55,radius*(.26+.17*split)),dz*1.09));
+            foot.push(paint(dx*spread,-depth,dz*spread));
+          }
+          function face(...points) {
+            for (const {x,y,z,tint} of points) {
+              vertices.push(x,y,z);
+              colors.push(tint.r,tint.g,tint.b);
+            }
+          }
+          for (let i=0;i<count;i++) {
+            const j=(i+1)%count;
+            face(peak,ring[j],ring[i]);
+            for (const [high,low] of [[ring,skirt],[skirt,foot]]) {
+              face(high[i],high[j],low[i]);
+              face(low[i],high[j],low[j]);
+            }
+          }
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+          geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+          geometry.computeVertexNormals();
+          const mesh = new THREE.Mesh(geometry,this.world.meadow.material);
+          mesh.castShadow = mesh.receiveShadow = true;
+          this.cameraOccluders.push(mesh);
           const group = new THREE.Group();
-          const lip = options.limestone ? 0 : options.slate ? 0.32 : 0.14;
-          const bodyH = Math.max(0.2, resolvedHeight - lip);
-          const rockGeo = new THREE.CylinderGeometry(radius * 0.96, baseRadius, bodyH, 9, 2);
-          const rPos = rockGeo.attributes.position;
-          for (let i = 0; i < rPos.count; i++) {
-            const vx = rPos.getX(i);
-            const vy = rPos.getY(i);
-            const vz = rPos.getZ(i);
-            const ang = Math.atan2(vz, vx);
-            const wobble = 1 + Math.sin(ang * 3 + pos.x) * ripple + Math.cos(ang * 5 + pos.z) * fracture;
-            const bedding = options.limestone
-              ? 1 + 0.13 * Math.cos(ang * 2 + pos.z) * (0.5 - vy / bodyH)
-              : 1;
-            rPos.setXYZ(i, vx * wobble * bedding, vy, vz * wobble * bedding);
-          }
-          rockGeo.computeVertexNormals();
-          const body = new THREE.Mesh(rockGeo, options.limestone ? this.matSlate : this.matCarvedStone);
-          body.position.y = -bodyH / 2 - lip;
-          body.castShadow = true;
-          body.receiveShadow = true;
-          group.add(body);
-          this.cameraOccluders.push(body);
-
-          // Cave outcrops expose the raw fractured surface without a trim course.
-          if (options.limestone) return group;
-          const top = options.slate
-            ? new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.06, lip, 7), this.matSlate)
-            : new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.96, lip, 9), this.matWarmStone);
-          if (options.slate) top.rotation.y = pos.x * 0.31;
-          top.position.y = -lip / 2;
-          top.castShadow = true;
-          top.receiveShadow = true;
-          group.add(top);
-          this.cameraOccluders.push(top);
-
-          if (options.blossomAngle !== undefined) {
-            const bx = Math.cos(options.blossomAngle) * (radius * 0.72);
-            const bz = Math.sin(options.blossomAngle) * (radius * 0.72);
-            const bush = this._createBlossomAccent(0.7);
-            bush.position.set(bx, 0, bz);
-            group.add(bush);
-          }
+          group.add(mesh);
           return group;
         },
         {

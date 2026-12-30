@@ -10,7 +10,7 @@ Try it without a route guide. Where did you first leave the dirt? When the smoke
 
 For a second run, try crossing between the lake and the woods halfway up. Watch for walking stretches with no new decision, camera obstructions, slopes that look climbable but stop you, and shortcuts that make the rest of the basin feel unnecessary.
 
-[Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to check ground contacts, wading, the outlet jump, both waterfall banks, the pool exit, the granite scramble, opening sightlines and four two-way hikes at 30, 60 and 120 Hz.
+[Playtest mode](PLAYTEST.md) supports deterministic input and position logging. Run `bash scripts/validate-level.sh` to check ground contacts, marsh wading, the outlet jump, both waterfall banks, water retries, the granite scramble, opening sightlines and four two-way hikes at 30, 60 and 120 Hz.
 
 ## Authoring
 
@@ -18,7 +18,7 @@ For a second run, try crossing between the lake and the woods halfway up. Watch 
 
 The engine fills enclosed basins on the finished terrain mesh. Each water edge meets the terrain at the water level. If a submerged channel reaches the terrain perimeter or runs outside its bounds, the entire connected basin drains. To retain water, shape a continuous bank above the waterline. Bounds alone cannot hold water.
 
-Rendering, wading and water hazards share the generated footprint. Use `world.getWaterLevel(x, z)` to anchor surface effects. Waterfall curtains and sloping ribbons are separate effects. Their receiving pools use the same basin system.
+Rendering, wading and water hazards share the generated footprint. Use `world.getWaterLevel(x, z)` to anchor surface effects. Landing in water returns Ada to the last safe bank. Only waterways marked `marsh: true` allow wading. Sloping streams and shelves register their rendered triangles with `registerWaterSurface`. Vertical spray remains decorative.
 
 ## Walkable surfaces
 

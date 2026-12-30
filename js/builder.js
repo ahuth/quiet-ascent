@@ -300,7 +300,7 @@
         points: spec.points,
         waterLevel: spec.waterLevel,
         marsh: !!spec.marsh,
-        wadeDepth: spec.wadeDepth ?? 0,
+        wadeDepth: spec.marsh ? (spec.wadeDepth ?? .55) : 0,
         bedY: spec.bedY,
         bedHeight: spec.bedHeight,
         innerWidth: spec.innerWidth || 3.6,
@@ -784,7 +784,8 @@
       }
     }
 
-    _clipWaterFace(p, indices, f, level) {
+    _clipWaterFace(p, indices, f, level, shores) {
+      let crossing;
       // Clip at the exact bed/water intersection on each terrain edge.
       // Interpolate from the wet end on both faces to avoid cracks.
       const polygon=[];
@@ -797,6 +798,9 @@
         const t=(level-p.getY(lo))/(p.getY(hi)-p.getY(lo));
         polygon.push([THREE.MathUtils.lerp(p.getX(lo),p.getX(hi),t),
           THREE.MathUtils.lerp(p.getZ(lo),p.getZ(hi),t)]);
+        const hit = polygon[polygon.length-1];
+        if (crossing) shores.push([crossing,hit]);
+        crossing = hit;
       }
       return polygon;
     }
@@ -809,13 +813,14 @@
       const vertices = [], marsh = [];
       const cells = new Map();
       this.waterCells = cells;
+      this.shorelines = [];
 
       for (const water of this.waterways) {
         const level = water.waterLevel;
         for (const {basin, faces} of this._closedBasins(p, indices, columns, water)) {
           for (const i of basin) wetVertices[i]=1;
           for (const f of faces) {
-            const polygon = this._clipWaterFace(p, indices, f, level);
+            const polygon = this._clipWaterFace(p, indices, f, level, this.shorelines);
             // Both the shader and the gameplay lookup use this same footprint.
             for (let j=1;j<polygon.length-1;j++) {
               for (const [x,z] of [polygon[0],polygon[j],polygon[j+1]]) {
@@ -841,12 +846,53 @@
       return surface;
     }
 
+    // The exact shoreline polylines include small islands and bank corners
+    // that sampling only the centre or rim of a rock would miss.
+    bankDistance(x,z) {
+      let distance = Infinity;
+      for (const segment of this.shorelines) {
+        distance = Math.min(distance, this._distanceToPolyline(segment,x,z));
+      }
+      return distance;
+    }
+
+    // Sloping streams and shelves use the same triangles as their visible mesh.
+    registerWaterSurface(geometry) {
+      const p = geometry.attributes.position, ids = geometry.index.array;
+      this.flowCells ??= new Map();
+      for (let i=0;i<ids.length;i+=3) {
+        const [a,b,c] = [ids[i],ids[i+1],ids[i+2]];
+        const x=p.getX(a), z=p.getZ(a);
+        const bx=p.getX(b)-x, bz=p.getZ(b)-z, cx=p.getX(c)-x, cz=p.getZ(c)-z;
+        const det=bx*cz-bz*cx;
+        if (Math.abs(det)<1e-8) continue;
+        const sample = (px,pz) => {
+          const u=((px-x)*cz-(pz-z)*cx)/det;
+          const v=((pz-z)*bx-(px-x)*bz)/det;
+          if (u<0 || v<0 || u+v>1) return null;
+          return p.getY(a)*(1-u-v)+p.getY(b)*u+p.getY(c)*v;
+        };
+        for (let ix=Math.floor(x+Math.min(0,bx,cx));ix<=x+Math.max(0,bx,cx);ix++) {
+          for (let iz=Math.floor(z+Math.min(0,bz,cz));iz<=z+Math.max(0,bz,cz);iz++) {
+            const key=waterCellKey(ix,iz);
+            if (!this.flowCells.has(key)) this.flowCells.set(key,[]);
+            this.flowCells.get(key).push(sample);
+          }
+        }
+      }
+    }
+
     getWaterLevel(x, z, groundY, hazardsOnly = false) {
+      const flows=this.flowCells?.get(waterCellKey(x,z));
+      if (flows) for (const sample of flows) {
+        const height=sample(x,z);
+        if (height!==null && (groundY==null || height>groundY)) return height;
+      }
       const patches=this.waterCells?.get(waterCellKey(x,z));
       if (!patches) return null;
       for (const {polygon,water} of patches) {
-        if (hazardsOnly && water.wadeDepth) continue;
-        if (groundY !== undefined && (groundY===null || groundY>=water.waterLevel-.06)) continue;
+        if (hazardsOnly && water.marsh) continue;
+        if (groundY !== undefined && (groundY===null || groundY>=water.waterLevel-(water.marsh ? .06 : 0))) continue;
         // Upward-facing terrain triangles wind clockwise in the XZ plane.
         if (polygon.every(([ax,az],i)=>{
           const [bx,bz]=polygon[(i+1)%polygon.length];

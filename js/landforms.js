@@ -94,7 +94,7 @@
     constructor(plan) {
       super();
       this.brook = this.addWaterway({
-        id: 'stillwater', points: plan.creek, waterLevel: 0, wadeDepth: .55,
+        id: 'stillwater', points: plan.creek, waterLevel: 0,
         outerWidth: 16, bounds: {minX:-55,maxX:48,minZ:-20,maxZ:38},
       });
       plan.trails.forEach((points,i) => this.addEdge({
@@ -112,7 +112,8 @@
       const lake = Math.hypot((x+29)*1.04,(z-12)*.91) - 12 + Math.sin(z*.42+x*.19);
       const plunge = Math.hypot((x-26)*.88,z+13)-5.2 + 3*Math.max(0,-z-17);
       const channel = Math.abs(x-26-1.3*Math.sin(z*.45)) - 2.1 + Math.max(0,-13-z,z)*1.5;
-      return Math.min(lake,plunge,channel, this._distanceToPolyline(this.brook.points,x,z)-2.6-.65*Math.sin(x*.48));
+      const stream = Math.min(channel,this._distanceToPolyline(this.brook.points,x,z)-2.6-.65*Math.sin(x*.48));
+      return Math.min(lake,plunge,stream);
     }
 
     getGroundHeight(x,z) {
@@ -127,7 +128,7 @@
       const upper = smooth(Math.abs(x-4),6,24);
       y += 6*smooth(-z,2,30) + 5*smooth(north,19-12*lower,21.6+6*lower)
         + 7.6*smooth(north,30-10*upper,33.4+11*upper);
-      y += 3*hill(-16,-15,6,7) + 2*hill(19,-32,6,9);
+      y += 1.3*hill(-16,-15,6,7) + 2*hill(19,-32,6,9);
       // Wooded spurs screen the adjoining hollows. Their low saddles allow
       // lateral crossings between the lake, ravine and outer forest.
       y += 12*hill(-15,48,6,18) + 10*hill(15,53,6,13)
@@ -137,7 +138,7 @@
         + 9*hill(-29,-48,8,9) + 10*hill(32,-52,7,12);
 
       // The spring runs over two benches of bedrock. The lip drops away
-      // ahead of each sheet, leaving room to wade behind the lower fall.
+      // ahead of each sheet, leaving space for spray behind the lower fall.
       const bank = Math.abs(x-26);
       const ledge = 1 + 7*smooth(-z,17.5,20) + 8*smooth(-z,22.5,27)
         + .32*Math.max(0,-z-27) + 2*smooth(bank,2.3,6);
@@ -167,6 +168,13 @@
       y = THREE.MathUtils.lerp(2.8,y,smooth(Math.hypot(x,z-84),7,16));
       y = THREE.MathUtils.lerp(y,30,smooth(-z,58,64)*(1-smooth(Math.abs(x),7,18)));
       y -= 1.8*hill(-2,-33,6,2.8);
+      // The bluff faces the trailhead. Its broken lip ends in walkable
+      // shoulders, leaving a low traverse between the cliff and creek.
+      const lip = 19 + 1.6*Math.sin(x*.33) + .55*Math.sin(x*.87);
+      const face = 1.6 + 6*smooth(-z,4,37) + 12.5*smooth(-z,lip,lip+3.4) + roll*.55;
+      const blend = smooth(-z,4,10)*(1-smooth(-z,35,42))
+        * (1-smooth(Math.abs(x),9,17));
+      y = THREE.MathUtils.lerp(y,face,blend);
       const rim = this.signedDistanceToPlayable(x,z);
       return y + (16+3*Math.sin(x*.14+z*.11))*smooth(rim,-2,6);
     }
@@ -207,17 +215,18 @@
         level.chimneySmoke.push({mesh,origin:new V(2,30.65,-67),offset:i/11});
       }
       this._cascade(level,this.plan.falls);
-      for (const [x,z,r,y] of this.plan.rocks) level._addRiverBoulder(new V(x,Math.max(y,ground(x,z).y+.42),z),r);
+      for (const [x,z,r,y] of this.plan.rocks) level._addOutcrop(new V(x,Math.max(y,ground(x,z).y+.42),z),r);
       for (const [x,z,r,top] of [
         [19,-11,1.9,2.5],[18,-15,2.1,4.45],[19,-18.7,1.9,6.55],
         [34,-12,1.8,3.2],[34,-16,2.2,6.1],[34,-20,2,9.1],
-        [23,-9,1.6,.58],[27,-6,1.4,.42],[30,-9,1.7,.76],
+        [23,-11,.8,.58],[27,-9.5,1.1,.42],
         [-5,-42,2.6,21.5],[6,-47,2.8,23.7],[-6,-53,2.4,25.5],
         [5,-59,2.6,28.1],[-12,-60,3.4,29.1],
       ]) {
         const groundY = ground(x,z).y;
-        level._addRiverBoulder(new V(x,Math.max(top,groundY+.65),z),r,{limestone:true});
+        level._addOutcrop(new V(x,Math.max(top,groundY+.65),z),r);
       }
+      level._addLogCrossing(new V(0,1.1,7),2.4,14,0);
       level._addLogCrossing(new V(21,1.65,1.2),1.65,11,.18);
       for (const [x,z] of [[-28,12],[-44,19],[17,12],[-19,-40],[8,-36]]) level._placeCairnAtTerrain(x,z,true);
       for (const [x,z] of [[-30,12],[-43,-8],[-39,-12],[-47,-14],[38,19],[18,-42]]) {
@@ -490,6 +499,8 @@
       ledge.setIndex(faces);
       const shelf = new THREE.Mesh(ledge,creekMat);
       level.scene.add(shelf);
+      level.world.graph.registerWaterSurface(spring.geometry);
+      level.world.graph.registerWaterSurface(shelf.geometry);
       const sheets = [upper,shelf,lower];
 
       this._reserveFlow(sheets,upperLip,plungePos);

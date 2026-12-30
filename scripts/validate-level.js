@@ -377,17 +377,25 @@
     _checkCampsitesAndInteractables() {}, _spawnDust() {}, _syncAdaVisuals() {},
   });
   game._buildSpatialGrids();
-  // Jump across the outlet from a standing start. Falling short should allow wading.
+  // The former bank-straddling stone must leave no mesh or collision entry.
+  const counts = () => [scene.children.length,level.platforms.length,
+    level.cameraOccluders.length,level.builder.registry.entries.length].join(',');
+  const before = counts();
+  if (level._addOutcrop(new Vector3(8,.85,4),1.12) || counts()!==before)
+    errors.push('Rejected bank outcrop left scene or collision state behind');
+
+  // Jump across the outlet from a standing start.
   for (const fps of [30,60,120]) {
     const trial=Object.assign(Object.create(game),{
-      playerPos:new Vector3(-13,1.1,10),playerVel:new Vector3(),
+      playerPos:new Vector3(-14,1.1,7),playerVel:new Vector3(),
       grounded:true,playerYaw:0,coyoteTimer:.12,jumpBufferTimer:0,
       normalJumpUpgradeTimer:0,stepTimer:0,crouchGraceTimer:0,
-      input:{moveX:.6,moveZ:-.8,jumpPressed:true,jumpHeld:true},
+      input:{moveX:.97,moveZ:-.24,jumpPressed:true,jumpHeld:true},
     });
     for (let i=0;i<fps*2;i++) {
       trial._updatePlayer(1/fps);
       trial.input.jumpPressed=false;
+      if (trial.playerPos.x >= -11) trial.input.moveX=trial.input.moveZ=0;
       if (trial.grounded) break;
     }
     const p=trial.playerPos;
@@ -418,8 +426,39 @@
     // Running jumps over the seams should work across the full central landing.
     for (const x of [-2,0,2]) climb(x,-38,-65,fps,[-41,-48,-55]);
     for (const x of [19,33]) climb(x,-8,-34,fps,[-8,-11,-14,-17,-20,-23,-26,-29]);
-    // Walk back out from behind the falling sheet without jumping.
-    climb(26,-17,-9,fps,[]);
+    for (const [x,z] of [[-34,8],[26,-13],[-4,6]]) {
+      const bank = level.campsites[0].spawnPos.clone();
+      const trial = Object.assign(Object.create(game), {
+        playerPos:new Vector3(x,.01,z),playerVel:new Vector3(0,-3,0),
+        safeGround:bank,grounded:false,playerYaw:0,coyoteTimer:0,jumpBufferTimer:0,
+        normalJumpUpgradeTimer:0,stepTimer:0,crouchGraceTimer:0,input:{moveX:0,moveZ:0},
+      });
+      trial._updatePlayer(1/fps);
+      if (!trial.respawning || trial.splashY!==0 || trial.recoveryPos!==bank)
+        errors.push('Missing water retry at '+[x,z]+' at '+fps+' Hz');
+    }
+  }
+
+  // A short jump into the creek should splash and restore the nearby bank.
+  for (const fps of [30,60,120]) {
+    const trial = Object.assign(Object.create(game), {
+      playerPos:new Vector3(-4,world.getGrottoGroundHeight(-4,16),16),playerVel:new Vector3(),
+      grounded:true,playerYaw:0,coyoteTimer:.12,jumpBufferTimer:0,normalJumpUpgradeTimer:0,
+      stepTimer:0,crouchGraceTimer:0,input:{moveX:0,moveZ:-1},
+      ada:{group:{position:new Vector3()},triggerSquash(){}},
+    });
+    for (let i=0;i<fps*2 && !trial.respawning;i++) {
+      trial.input.jumpPressed=trial.grounded && trial.playerPos.z<12;
+      trial._updatePlayer(1/fps);
+    }
+    if (!trial.respawning || trial.splashY!==0 || !trial.recoveryPos) {
+      errors.push('Missed stream jump did not trigger a local retry at '+fps+' Hz');
+      continue;
+    }
+    trial._advanceRespawn(1);
+    const p=trial.playerPos;
+    if (trial.respawning || p.z<8 || p.z>16 || world.getWaterLevel(p.x,p.z)!==null)
+      errors.push('Stream retry missed the dry bank at '+fps+' Hz');
   }
 
   function hike(points, fps, reverse=false) {
@@ -441,12 +480,13 @@
     }
     return null;
   }
-  // Lake shore, eastern woods and two cross-country approaches.
+  // All routes are walked without jump input. The inner routes turn west
+  // below the cliff and split again above it.
   const routes=[
     [[0,77],[-11,69],[-25,65],[-32,54],[-32,47],[-47,43],[-53,28],[-46,18],[-44,7],[-44,-3],[-55,-11],[-58,-24],[-49,-36],[-39,-40],[-35,-49],[-41,-60],[-34,-72],[-21,-73],[0,-68]],
     [[0,77],[6,70],[17,67],[26,58],[31,53],[42,44],[50,31],[52,17],[50,4],[52,-9],[48,-23],[39,-32],[37,-41],[46,-52],[38,-64],[23,-68],[0,-68]],
-    [[0,8],[-8,-8],[-16,-15],[-16,-31],[-19,-40],[-20,-56],[-18,-68],[0,-68]],
-    [[0,8],[-8,-8],[-16,-15],[-16,-31],[-16,-40],[0,-39],[21,-43],[19,-62],[0,-68]],
+    [[0,14],[0,0],[0,-15],[-9,-14],[-19,-15],[-19,-31],[-19,-40],[-20,-56],[-18,-68],[0,-68]],
+    [[0,14],[0,0],[-8,-8],[-19,-15],[-19,-31],[-16,-40],[0,-39],[21,-43],[19,-62],[0,-68]],
   ];
 
   for (const fps of [30,60,120]) {
@@ -456,14 +496,43 @@
       const back = hike([...route.slice(0,-1).reverse(),[0,84]],fps,true);
       if (back) errors.push('Return '+i+' at '+fps+' fps '+back);
     }
+    // Even repeated full-height jumps must not scale the front face.
+    for (const x of [-6,0,6]) {
+      const t=Object.assign(Object.create(game), {
+        playerPos:new Vector3(x,world.getGrottoGroundHeight(x,-12),-12),
+        playerVel:new Vector3(),grounded:true,playerYaw:0,coyoteTimer:.12,
+        jumpBufferTimer:0,normalJumpUpgradeTimer:0,stepTimer:0,crouchGraceTimer:0,
+        input:{moveX:0,moveZ:-1,jumpHeld:true},
+      });
+      for (let i=0;i<fps*5;i++) {
+        t.input.jumpPressed=t.grounded;
+        t._updatePlayer(1/fps);
+        if (t.playerPos.z < -25 && Math.abs(t.playerPos.x)<9) {
+          errors.push('Jumped up the front cliff at '+x+' at '+fps+' Hz');
+          break;
+        }
+      }
+    }
+    if (!hike([[0,-32]],fps)) errors.push("Direct climb bypassed the lower cliff at "+fps+" Hz");
     if (!hike([[0,-68]],fps)) errors.push('Holding forward reaches camp at '+fps+' fps');
   }
-  for (const [x,z] of [[-34,8],[0,7],[26,-13]]) {
-    if (world.getWaterLevel(x,z)!==0 || world.getHazardWaterLevel(x,z)!==null)
-      errors.push('Expected wading water at '+[x,z]);
+  for (const [x,z] of [[-34,8],[26,-13]]) {
+    if (world.getWaterLevel(x,z)!==0 || world.getHazardWaterLevel(x,z)!==0)
+      errors.push('Expected hazardous water at '+[x,z]);
   }
+  for (const [x,z] of [[26,-32],[26,-21]]) {
+    const bed=world.getGrottoGroundHeight(x,z);
+    if (!(world.getHazardWaterLevel(x,z,bed)>bed)) errors.push('Missing flowing water at '+[x,z]);
+  }
+  const brook=world.graph.brook;
+  brook.marsh=true;
+  if (world.getHazardWaterLevel(-4,6)!==null || world.getWaterLevel(-4,6)!==0)
+    errors.push('Marsh should remain wadeable');
+  brook.marsh=false;
   for (const rock of level.platforms) {
     const {x,z}=rock.position;
+    if (rock.surface==='stone' && world.graph.bankDistance(x,z)<rock.clearanceRadius+.179)
+      errors.push('Outcrop crosses shoreline at '+[x,z]);
     if (rock.topY<=world.getGrottoGroundHeight(x,z)) errors.push('Buried surface at '+[x,z]);
   }
   for (const [tx,ty,tz] of [[-2.5,30.7,-65.2],[2,34,-67]]) {
@@ -486,5 +555,5 @@
     throw new Error(`Level validation failed (${errors.length} errors)`);
   }
 
-  log('PASS · Four two-way hikes, outlet jump, waterfall banks, pool exit and bluff scramble at 30/60/120 Hz. Ground, water and sightline checks passed.');
+  log('PASS · Four two-way hikes, outlet jump, waterfall banks, water retries and bluff scramble at 30/60/120 Hz. Ground, water and sightline checks passed.');
 })();
