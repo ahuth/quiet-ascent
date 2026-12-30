@@ -44,20 +44,23 @@
     }
 
     nearest(x, z) {
-      const list = this.cells.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16));
+      const list = this.cells.get(Math.floor(x * 0.0625) * 4096 + Math.floor(z * 0.0625));
       if (!list) return null;
+      const pts = this.points;
       let best = this.reach * this.reach, at = -1, bt = 0;
-      for (const i of list) {
-        const a = this.points[i], b = this.points[i + 1];
+      for (let idx = 0; idx < list.length; idx++) {
+        const i = list[idx];
+        const a = pts[i], b = pts[i + 1];
         const vx = b[0] - a[0], vz = b[1] - a[1];
-        const t = clamp(((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz || 1), 0, 1);
+        let t = ((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz || 1);
+        if (t < 0) t = 0; else if (t > 1) t = 1;
         const dx = x - a[0] - vx * t, dz = z - a[1] - vz * t, d = dx * dx + dz * dz;
         if (d < best) { best = d; at = i; bt = t; }
       }
       if (at < 0) return null;
-      const a = this.points[at], b = this.points[at + 1];
+      const a = pts[at], b = pts[at + 1];
       const side = Math.sign((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) || 1;
-      return { d: Math.sqrt(best), side, s: lerp(this.arc[at], this.arc[at + 1], bt), v: k => lerp(a[k], b[k], bt) };
+      return { d: Math.sqrt(best), side, s: this.arc[at] + (this.arc[at + 1] - this.arc[at]) * bt, v: k => a[k] + (b[k] - a[k]) * bt };
     }
 
     // Which side of the line a point is on, however far away.
@@ -106,9 +109,15 @@
         for (let k = r + 1; k < m; k++) v -= A[r][k] * w[k];
         w[r] = v / A[r][r];
       }
+      const sx = new Float64Array(n), sz = new Float64Array(n);
+      for (let i = 0; i < n; i++) { sx[i] = spots[i][0]; sz[i] = spots[i][1]; }
+      const wn = w[n], wn1 = w[n + 1], wn2 = w[n + 2];
       this.at = (x, z) => {
-        let h = w[n] + w[n + 1] * x + w[n + 2] * z;
-        for (let i = 0; i < n; i++) h += w[i] * U((x - spots[i][0]) ** 2 + (z - spots[i][1]) ** 2);
+        let h = wn + wn1 * x + wn2 * z;
+        for (let i = 0; i < n; i++) {
+          const dx = x - sx[i], dz = z - sz[i], r2 = dx * dx + dz * dz;
+          if (r2 > 0) h += w[i] * r2 * Math.log(r2);
+        }
         return h;
       };
     }
@@ -140,9 +149,16 @@
 
   // Region weight with a ragged, noise-shifted edge.
   function regionWeight(blobs, x, z) {
-    let d = Infinity;
-    for (const [cx, cz, r] of blobs) d = Math.min(d, Math.hypot(x - cx, z - cz) / r);
-    return 1 - smoothstep(d + .16 * noise(x * .06, z * .06) + .06 * noise(x * .21, z * .21), .72, 1.12);
+    let d2 = Infinity;
+    for (let i = 0; i < blobs.length; i++) {
+      const b = blobs[i], dx = x - b[0], dz = z - b[1], r = b[2];
+      const q = (dx * dx + dz * dz) / (r * r);
+      if (q < d2) d2 = q;
+    }
+    // Max noise shift is ±0.22, so outside [0.50, 1.34] the smoothstep(0.72, 1.12) is constant.
+    if (d2 >= 1.8) return 0;
+    if (d2 <= 0.25) return 1;
+    return 1 - smoothstep(Math.sqrt(d2) + .16 * noise(x * .06, z * .06) + .06 * noise(x * .21, z * .21), .72, 1.12);
   }
 
   QA.Terrain = { spline, Line, Survey, noise, sightCeiling, regionWeight };

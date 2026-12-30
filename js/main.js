@@ -38,10 +38,8 @@
       // Cap DPR at 1.25 for crisp visuals with much lower Retina pixel fill-rate & heat
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
-      this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFShadowMap;
-      this.renderer.shadowMap.autoUpdate = false;
-      this.renderer.shadowMap.needsUpdate = true;
+      // Shadows are baked into the world shade/region maps; no Three.js light casts shadow maps.
+      this.renderer.shadowMap.enabled = false;
       this.renderer.outputEncoding = THREE.sRGBEncoding;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.08;
@@ -308,7 +306,7 @@
     }
 
     _openContinuePopover(focusFirst = false) {
-      if (!this._savedProgress || this._gameStarted || this._pendingStartChoice) return;
+      if (!this._worldReady || !this._savedProgress || this._gameStarted || this._pendingStartChoice) return;
       if (!this.continuePopover) {
         this._chooseStartMode('continue', this._savedProgress.maxCampId, this._savedProgress.campName);
         return;
@@ -352,13 +350,9 @@
     }
 
     _initLoadingScreenChoices() {
-      const hasSave = !!this._savedProgress;
-      if (this.btnContinue) {
-        this.btnContinue.disabled = !hasSave;
-      }
-
-      const defaultBtn = hasSave && this.btnContinue ? this.btnContinue : this.btnNewClimb;
-      if (defaultBtn) defaultBtn.focus();
+      // Keep both start actions disabled until the world finishes loading.
+      if (this.btnContinue) this.btnContinue.disabled = true;
+      if (this.btnNewClimb) this.btnNewClimb.disabled = true;
 
       const onContinueClick = (e) => {
         if (e) e.stopPropagation();
@@ -393,7 +387,7 @@
         : []);
 
       const onKeyDown = (e) => {
-        if (this._gameStarted || this._pendingStartChoice) return;
+        if (!this._worldReady || this._gameStarted || this._pendingStartChoice) return;
 
         if (this._continuePopoverOpen) {
           const items = getPopoverItems();
@@ -463,6 +457,10 @@
 
       const pollGamepad = () => {
         if (this._gameStarted || this._pendingStartChoice) return;
+        if (!this._worldReady) {
+          gpPollId = requestAnimationFrame(pollGamepad);
+          return;
+        }
         for (const gp of readGamepads()) {
           if (!gp) continue;
           const axisX = gp.axes && gp.axes.length > 0 ? gp.axes[0] : 0;
@@ -541,7 +539,7 @@
     }
 
     _chooseStartMode(mode, campId = null, campName = '') {
-      if (this._gameStarted || this._pendingStartChoice) return;
+      if (!this._worldReady || this._gameStarted || this._pendingStartChoice) return;
       if (mode === 'continue' && !this._savedProgress) return;
 
       this._closeContinuePopover(false);
@@ -695,24 +693,27 @@
         this._worldReady = true;
 
         // Reconcile saved checkpoint against actual level campsites
+        let canContinue = false;
         if (this._savedProgress) {
           const resolved = this._resolveSavedCamp(this._savedProgress);
           if (!resolved) {
             this._clearSave();
             this._closeContinuePopover(false);
-            if (this.btnContinue && !this._pendingStartChoice) {
-              this.btnContinue.disabled = true;
-              if (this.btnNewClimb) this.btnNewClimb.focus();
-            }
-          } else if (this._continuePopoverOpen) {
-            this._renderContinuePopover();
+          } else {
+            canContinue = true;
+            if (this._continuePopoverOpen) this._renderContinuePopover();
           }
         }
+
+        if (this.btnNewClimb) this.btnNewClimb.disabled = false;
+        if (this.btnContinue) this.btnContinue.disabled = !canContinue;
 
         if (this._pendingStartChoice) {
           this._beginSelectedClimb(this._pendingStartChoice);
         } else {
           this._setLoadingStatus('', true);
+          const defaultBtn = canContinue && this.btnContinue ? this.btnContinue : this.btnNewClimb;
+          if (defaultBtn) defaultBtn.focus();
         }
       })();
     }

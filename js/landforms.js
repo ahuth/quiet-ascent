@@ -98,6 +98,12 @@
         this.trails[id] = new T.Line(points, 30);
         this.addEdge({ id, waypoints: this.trails[id].points });
       }
+      this._trailsList = Object.values(this.trails);
+      this._viewsList = Object.values(plan.views).map(v => {
+        const [ax, az, ay] = v.from, [bx, bz, by] = v.to;
+        const dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
+        return { ax, az, ay, bx, bz, by, dx, dz, invLen2: 1 / len2, invLen: 1 / Math.sqrt(len2), near: v.near, far: v.far };
+      });
       this.survey = new T.Survey(plan.spots);
       this.gorges = Object.values(plan.gorges).map(points => new T.Line(points, 60));
       this.scarps = plan.scarps.map(s => {
@@ -258,34 +264,51 @@
     // Trees and shoulders must stay under this height.
     sightCeiling(x, z) {
       let y = Infinity;
-      for (const view of Object.values(this.plan.views)) y = Math.min(y, QA.Terrain.sightCeiling(view, x, z));
+      const views = this._viewsList;
+      for (let i = 0; i < views.length; i++) {
+        const v = views[i];
+        const rx = x - v.ax, rz = z - v.az;
+        const t = (rx * v.dx + rz * v.dz) * v.invLen2;
+        if (t < -.01 || t > .95) continue;
+        const off = Math.abs(rx * v.dz - rz * v.dx) * v.invLen;
+        const span = v.near + (v.far - v.near) * t;
+        const cy = v.ay + (v.by - v.ay) * t + (off > span ? 1.15 * (off - span) : 0);
+        if (cy < y) y = cy;
+      }
       return y;
     }
 
     sampleSpine(x, z) {
       let best = Infinity, y = 0, width = 1.6, wSum = 0, ySum = 0, sSum = 0;
-      for (const line of Object.values(this.trails)) {
-        const list = line.cells.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16));
+      const cellKey = Math.floor(x * 0.0625) * 4096 + Math.floor(z * 0.0625);
+      const trails = this._trailsList;
+      for (let ti = 0; ti < trails.length; ti++) {
+        const line = trails[ti];
+        const list = line.cells.get(cellKey);
         if (!list) continue;
-        for (const i of list) {
-          const a = line.points[i], b = line.points[i + 1], vx = b[0] - a[0], vz = b[1] - a[1];
-          const t = MU.clamp(((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz), 0, 1);
-          const d = Math.hypot(x - a[0] - vx * t, z - a[1] - vz * t);
-          const w = 1 / (d + 1) ** 6;
+        const pts = line.points;
+        for (let idx = 0; idx < list.length; idx++) {
+          const i = list[idx];
+          const a = pts[i], b = pts[i + 1], vx = b[0] - a[0], vz = b[1] - a[1];
+          let t = ((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz);
+          if (t < 0) t = 0; else if (t > 1) t = 1;
+          const dx = x - a[0] - vx * t, dz = z - a[1] - vz * t;
+          const d = Math.sqrt(dx * dx + dz * dz);
+          const dp1 = d + 1, dp2 = dp1 * dp1, w = 1 / (dp2 * dp2 * dp2);
           wSum += w; ySum += w * (a[2] + (b[2] - a[2]) * t); sSum += w * (a[3] + (b[3] - a[3]) * t);
           if (d < best) best = d;
         }
       }
       if (wSum) { y = ySum / wSum; width = sSum / wSum; }
-      return { dist: Math.min(best, 99), y, width, kind: 'dirt' };
+      return { dist: best < 99 ? best : 99, y, width, kind: 'dirt' };
     }
 
-    sculpt(x, z) {
+    sculpt(x, z, surveyH = undefined, cacheOut = null, cacheIdx = 0) {
       const { smoothstep: s, lerp, clamp } = MU, { noise } = QA.Terrain, plan = this.plan;
       const canyon = this.biome('canyon', x, z), woods = this.biome('woods', x, z);
       const relief = (1.7 * noise(x * .036, z * .036) + .9 * noise(x * .085 + 9, z * .085)) * (1 + .55 * woods)
         + .28 * noise(x * .24, z * .24 + 5);
-      let h = this.survey.at(x, z) + relief;
+      let h = (surveyH !== undefined ? surveyH : this.survey.at(x, z)) + relief;
 
       let rock = canyon;
       for (const g of this.scarps) {
@@ -319,6 +342,11 @@
       h -= 9 * s(lip, 0, 5) * (1 - s(lip, 9, 24)) * (1 - s(Math.abs(x - plan.overlook.x), 8, 17));
 
       const trail = this.sampleSpine(x, z);
+      if (cacheOut) {
+        cacheOut.trailDist[cacheIdx] = trail.dist;
+        cacheOut.trailWidth[cacheIdx] = trail.width;
+        cacheOut.canyon[cacheIdx] = canyon;
+      }
       if (trail.dist < 29) {
         let hold = 1;
         for (const [wx, wz, r] of plan.washouts) hold *= s(Math.hypot(x - wx, z - wz), r - 1.4, r);
@@ -384,9 +412,31 @@
     bake() {
       const { minX, maxX, minZ, maxZ, cell } = this.plan.bounds;
       const cols = Math.round((maxX - minX) / cell) + 1, rows = Math.round((maxZ - minZ) / cell) + 1;
-      const h = new Float32Array(cols * rows);
-      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) h[j * cols + i] = this.sculpt(minX + i * cell, minZ + j * cell);
-      this.grid = { cols, rows, h };
+      const count = cols * rows;
+      // Thin-plate survey is smooth across 20-50m spot spacing; sample on a 4m grid and bilinearly interpolate.
+      const step = 4;
+      const sCols = Math.ceil((cols - 1) / step) + 1, sRows = Math.ceil((rows - 1) / step) + 1;
+      const sGrid = new Float32Array(sCols * sRows);
+      for (let sj = 0; sj < sRows; sj++) {
+        const z = minZ + sj * step * cell;
+        for (let si = 0; si < sCols; si++) sGrid[sj * sCols + si] = this.survey.at(minX + si * step * cell, z);
+      }
+      const h = new Float32Array(count);
+      const trailDist = new Float32Array(count), trailWidth = new Float32Array(count), canyon = new Float32Array(count);
+      const cache = { trailDist, trailWidth, canyon };
+      for (let j = 0; j < rows; j++) {
+        const z = minZ + j * cell;
+        const sj = Math.min(sRows - 2, (j / step) | 0), fz = (j - sj * step) / step;
+        const sRow0 = sj * sCols, sRow1 = sRow0 + sCols, rowOff = j * cols;
+        for (let i = 0; i < cols; i++) {
+          const si = Math.min(sCols - 2, (i / step) | 0), fx = (i - si * step) / step;
+          const a = sGrid[sRow0 + si], b = sGrid[sRow0 + si + 1], c = sGrid[sRow1 + si], d = sGrid[sRow1 + si + 1];
+          const surveyH = (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz;
+          const k = rowOff + i;
+          h[k] = this.sculpt(minX + i * cell, z, surveyH, cache, k);
+        }
+      }
+      this.grid = { cols, rows, h, trailDist, trailWidth, canyon };
     }
 
     // The exact triangle under a point, using the diagonal of PlaneGeometry.

@@ -188,14 +188,31 @@
 
     // Fast spacing rejection first (pure arithmetic, 0 terrain queries)
     const minSpacing = opts.minSpacing !== undefined ? opts.minSpacing : rule.minSpacing;
-    if (!opts.strict && minSpacing && opts.placed) {
+    if (!opts.strict && minSpacing) {
       const minSq = minSpacing * minSpacing;
-      for (let i = 0; i < opts.placed.length; i++) {
-        const p = opts.placed[i];
-        const dx = p.x - x;
-        const dz = p.z - z;
-        if (dx * dx + dz * dz < minSq) {
-          return { ok: false, reason: `too close to another ${assetType}`, y: null };
+      if (opts._grid) {
+        const inv = 1 / minSpacing;
+        const gx = Math.floor(x * inv), gz = Math.floor(z * inv);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const bucket = opts._grid.get((gx + dx) * 4096 + (gz + dz));
+            if (!bucket) continue;
+            for (let i = 0; i < bucket.length; i++) {
+              const p = bucket[i], ex = p.x - x, ez = p.z - z;
+              if (ex * ex + ez * ez < minSq) {
+                return { ok: false, reason: `too close to another ${assetType}`, y: null };
+              }
+            }
+          }
+        }
+      } else if (opts.placed) {
+        for (let i = 0; i < opts.placed.length; i++) {
+          const p = opts.placed[i];
+          const dx = p.x - x;
+          const dz = p.z - z;
+          if (dx * dx + dz * dz < minSq) {
+            return { ok: false, reason: `too close to another ${assetType}`, y: null };
+          }
         }
       }
     }
@@ -273,19 +290,27 @@
   // Deterministically scatters up to `count` valid placements for `assetType` inside a region.
   function scatterInHabitat(world, assetType, sampleFn, count, rand, opts = {}) {
     const results = [];
-    const existing = opts.placed ? opts.placed.slice() : [];
+    const rule = ASSET_RULES[assetType];
+    const minSpacing = opts.minSpacing !== undefined ? opts.minSpacing : (rule && rule.minSpacing);
+    const grid = minSpacing ? new Map() : null;
+    const inv = minSpacing ? 1 / minSpacing : 0;
+    const addToGrid = (entry) => {
+      if (!grid) return;
+      const key = Math.floor(entry.x * inv) * 4096 + Math.floor(entry.z * inv);
+      let b = grid.get(key);
+      if (!b) grid.set(key, b = []);
+      b.push(entry);
+    };
+    if (opts.placed) for (let i = 0; i < opts.placed.length; i++) addToGrid(opts.placed[i]);
+    const checkOpts = { exclude: opts.exclude, minSpacing: opts.minSpacing, _grid: grid };
     const maxAttempts = opts.maxAttempts || Math.max(count * 12, 24);
     for (let attempt = 0; attempt < maxAttempts && results.length < count; attempt++) {
       const [x, z] = sampleFn(rand);
-      const res = checkHabitat(world, assetType, x, z, {
-        exclude: opts.exclude,
-        placed: existing,
-        minSpacing: opts.minSpacing,
-      });
+      const res = checkHabitat(world, assetType, x, z, checkOpts);
       if (!res.ok) continue;
       const entry = { type: assetType, x, y: res.y, z };
       results.push(entry);
-      existing.push(entry);
+      addToGrid(entry);
     }
     return results;
   }

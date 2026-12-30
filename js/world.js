@@ -40,7 +40,11 @@
         varying vec2 st;
         uniform sampler2D atlas,shade,region;
         uniform float time;
-        float hash(vec2 a){return fract(sin(dot(mod(a,300.),vec2(41.31,73.17)))*4375.23);}
+        float hash(vec2 a){
+          vec3 p3=fract(vec3(a.xyx)*.1031);
+          p3+=dot(p3,p3.yzx+33.33);
+          return fract((p3.x+p3.y)*p3.z);
+        }
         float noise(vec2 a){
           vec2 i=floor(a),f=fract(a); f=f*f*(3.-2.*f);
           return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
@@ -125,23 +129,27 @@
   `;
 
   // Quads grouped by ground cell, so views only draw the country they face.
+  // Indexed quads (4 verts + 6 indices) save 33% vertex memory & shader work.
   class Batch {
-    constructor() { this.cells = new Map(); }
+    constructor(cellSize = 48) { this.cells = new Map(); this.cellSize = cellSize; }
     quad(a, b, c, d, col, u = 0, v = 0, w = 1, h = 1) {
-      const key = Math.floor(a[0] / 48) * 4096 + Math.floor(a[2] / 48);
+      const key = this.cellSize === Infinity ? 0 : Math.floor(a[0] / this.cellSize) * 4096 + Math.floor(a[2] / this.cellSize);
       let cell = this.cells.get(key);
-      if (!cell) this.cells.set(key, cell = { xyz: [], uv: [], colors: [] });
-      for (const pt of [a, b, c, a, c, d]) {
-        cell.xyz.push(pt[0], pt[1], pt[2]);
-        cell.colors.push(col[0], col[1], col[2]);
-      }
-      cell.uv.push(u, v, u + w, v, u + w, v + h, u, v, u + w, v + h, u, v + h);
+      if (!cell) this.cells.set(key, cell = { xyz: [], uv: [], colors: [], idx: [], count: 0 });
+      const base = cell.count;
+      cell.xyz.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+      cell.colors.push(col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2]);
+      cell.uv.push(u, v, u + w, v, u + w, v + h, u, v + h);
+      cell.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      cell.count = base + 4;
     }
     draw(scene, material) {
-      return Array.from(this.cells.values(), ({ xyz, uv, colors }) => {
+      return Array.from(this.cells.values(), ({ xyz, uv, colors, idx, count }) => {
         const g = new THREE.BufferGeometry();
-        for (const [name, data, size] of [['position', xyz, 3], ['uv', uv, 2], ['color', colors, 3]])
-          g.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
+        g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        g.setIndex(count < 65536 ? new THREE.BufferAttribute(new Uint16Array(idx), 1) : new THREE.BufferAttribute(new Uint32Array(idx), 1));
         g.computeBoundingSphere?.();
         const mesh = new THREE.Mesh(g, material);
         mesh.matrixAutoUpdate = false;
@@ -153,14 +161,32 @@
 
   // Painted foliage atlas: dark hemlocks/pines (0-1), warm golden aspens/birches (2-3),
   // tall golden meadow sedge (4), woody shrubs (5), sword fern (6), lupine and paintbrush (7).
+  // Batches Canvas2D strokes by (color, width) so ~108k segments flush in ~80 draw calls.
   function nursery() {
     const rand = mulberry32(421);
     const canvas = document.createElement('canvas');
-    canvas.width = 4096; canvas.height = 1024;
+    canvas.width = 2048; canvas.height = 512;
     const ctx = canvas.getContext('2d');
+    ctx.scale(0.5, 0.5);
+    let buckets = new Map();
     function stroke(x, y, u, v, w, color) {
-      ctx.strokeStyle = color; ctx.lineWidth = w;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(u, v); ctx.stroke();
+      const rw = Math.max(1, Math.round(w));
+      const key = color + '|' + rw;
+      let segs = buckets.get(key);
+      if (!segs) buckets.set(key, segs = { color, w: rw, pts: [] });
+      segs.pts.push(x, y, u, v);
+    }
+    function flushStrokes() {
+      for (const { color, w, pts } of buckets.values()) {
+        ctx.strokeStyle = color; ctx.lineWidth = w;
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i += 4) {
+          ctx.moveTo(pts[i], pts[i + 1]);
+          ctx.lineTo(pts[i + 2], pts[i + 3]);
+        }
+        ctx.stroke();
+      }
+      buckets.clear();
     }
     for (let k = 0; k < 8; k++) {
       ctx.save(); ctx.translate(k * 512, 0);
@@ -194,6 +220,7 @@
             }
           }
         }
+        flushStrokes();
       } else if (k === 6) {
         ctx.scale(1, 2);
         for (let j = 0; j < 17; j++) {
@@ -207,6 +234,7 @@
             x0 = x; y0 = y;
           }
         }
+        flushStrokes();
       } else if (k === 7) {
         ctx.scale(1, 2);
         for (let j = 0; j < 90; j++) {
@@ -219,6 +247,7 @@
             stroke(px, py, px + 6, py - 8, 11, paints[i % 3]);
           }
         }
+        flushStrokes();
       } else {
         ctx.scale(1, 2);
         for (let j = 0; j < 170; j++) {
@@ -236,12 +265,49 @@
             }
           }
         }
+        flushStrokes();
       }
       ctx.restore();
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 4;
     return tex;
+  }
+
+  // Pre-rendered dappled tree canopy shadow stamps (replaces ~116k Canvas2D ellipse calls with ~2.2k drawImage calls).
+  function makeShadowStamps() {
+    const rand = mulberry32(919);
+    const treeStamps = [];
+    const sz = 128;
+    for (let s = 0; s < 4; s++) {
+      const c = document.createElement('canvas');
+      c.width = c.height = sz;
+      const ctx = c.getContext('2d');
+      // Normalized tree height h = 1, mapped into [0..sz] with origin at (24, 32).
+      const ox = 24, oy = 32, scale = 58;
+      const dx = -SUN.x * 1.1, dz = -SUN.z * 1.1;
+      const ell = (x, z, rx, rz, op) => {
+        ctx.fillStyle = 'rgba(0,0,0,' + op + ')';
+        ctx.beginPath();
+        ctx.ellipse(ox + x * scale, oy + z * scale, Math.max(0.6, rx * scale), Math.max(0.6, rz * scale), .49, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      ell(0, 0, 0.08, 0.055, .66);
+      ell(dx * .5, dz * .5, .56, .022, .7);
+      for (let i = 0; i < 48; i++) {
+        const t = .22 + rand() * .79, off = (rand() - .5) * .34 * (1 - t * .57);
+        ell(t * dx - off * .45, t * dz + off, .03 + rand() * .10, .010 + rand() * .028, .44);
+      }
+      treeStamps.push({ canvas: c, ox, oy, scale, sz });
+    }
+    const dot = document.createElement('canvas');
+    dot.width = dot.height = 32;
+    const dctx = dot.getContext('2d');
+    dctx.fillStyle = 'rgba(0,0,0,0.52)';
+    dctx.beginPath();
+    dctx.ellipse(16, 16, 14, 10, .49, 0, Math.PI * 2);
+    dctx.fill();
+    return { treeStamps, dot };
   }
 
   class MountainWorld {
@@ -258,9 +324,9 @@
       this.builder = new Q.WorldBuilder(scene, this);
       if (textures) {
         const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 4096;
+        canvas.width = canvas.height = 2048;
         this.shadow = canvas.getContext('2d');
-        this.shadow.scale(4096 / SPAN, 4096 / SPAN);
+        this.shadow.scale(2048 / SPAN, 2048 / SPAN);
         this.shadow.translate(SPAN / 2 - CENTER[0], SPAN / 2 - CENTER[1]);
         this.shadow.fillStyle = 'white';
         this.shadow.fillRect(CENTER[0] - SPAN / 2, CENTER[1] - SPAN / 2, SPAN, SPAN);
@@ -326,23 +392,40 @@
 
     // Valley shadow, canyon, meadow and deep woods, sampled over the whole map.
     _regions() {
-      const n = 512, data = new Uint8Array(n * n * 4), g = this.graph, { smoothstep: s } = THREE.MathUtils;
+      const n = 256, data = new Uint8Array(n * n * 4), g = this.graph, { smoothstep: s } = THREE.MathUtils;
+      const { minX, minZ, cell } = g.plan.bounds, { cols, rows, h: gridH } = g.grid;
+      const invCell = 1 / cell, maxC = cols - 1, maxR = rows - 1;
+      const heightAt = (x, z) => {
+        const u = (x - minX) * invCell, v = (z - minZ) * invCell;
+        if (!(u >= 0 && v >= 0 && u <= maxC && v <= maxR)) return null;
+        const i = u < maxC ? u | 0 : maxC - 1, j = v < maxR ? v | 0 : maxR - 1, k = j * cols + i;
+        const fx = u - i, fz = v - j, h0 = gridH[k], b = gridH[k + cols], d = gridH[k + 1];
+        if (fx + fz <= 1) return h0 + (d - h0) * fx + (b - h0) * fz;
+        const c = gridH[k + cols + 1];
+        return c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+      };
       const flat = Math.hypot(SUN.x, SUN.z), rise = SUN.y / flat, dx = SUN.x / flat, dz = SUN.z / flat;
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        const x = CENTER[0] + ((i + .5) / n - .5) * SPAN, z = CENTER[1] + ((j + .5) / n - .5) * SPAN;
-        const h = g.getGroundHeight(x, z), k = (j * n + i) * 4;
-        let open = 1;
-        if (h !== null) for (let d = 3; d < 90 && open > 0; d += 3) {
-          const y = g.getGroundHeight(x + dx * d, z + dz * d);
-          if (y !== null) open = Math.min(open, .5 + (h + .8 + d * rise - y) / (1.2 + d * .07));
+      for (let j = 0; j < n; j++) {
+        const z = CENTER[1] + ((j + .5) / n - .5) * SPAN;
+        for (let i = 0; i < n; i++) {
+          const x = CENTER[0] + ((i + .5) / n - .5) * SPAN;
+          const h = heightAt(x, z), k = (j * n + i) * 4;
+          let open = 1;
+          if (h !== null) for (let d = 3; d < 90 && open > 0; d += 3) {
+            const y = heightAt(x + dx * d, z + dz * d);
+            if (y !== null) {
+              const cand = .5 + (h + .8 + d * rise - y) / (1.2 + d * .07);
+              if (cand < open) open = cand;
+            }
+          }
+          // The cave has a roof that the height field cannot know about.
+          const { u, v } = g.fallsFrame(x, z);
+          if (Math.abs(v) < 6) open = Math.min(open, u > 24 ? 1 : 1 - s(u, 6, 10));
+          data[k] = 255 * s(open, 0, 1);
+          data[k + 1] = 255 * g.biome('canyon', x, z);
+          data[k + 2] = 255 * g.biome('meadow', x, z);
+          data[k + 3] = 255 * g.biome('woods', x, z);
         }
-        // The cave has a roof that the height field cannot know about.
-        const { u, v } = g.fallsFrame(x, z);
-        if (Math.abs(v) < 6) open = Math.min(open, u > 24 ? 1 : 1 - s(u, 6, 10));
-        data[k] = 255 * s(open, 0, 1);
-        data[k + 1] = 255 * g.biome('canyon', x, z);
-        data[k + 2] = 255 * g.biome('meadow', x, z);
-        data[k + 3] = 255 * g.biome('woods', x, z);
       }
       const texture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
       texture.magFilter = texture.minFilter = THREE.LinearFilter;
@@ -352,7 +435,7 @@
 
     _terrain() {
       const graph = this.graph, b = graph.computeTerrainBounds(), { smoothstep: s, clamp } = THREE.MathUtils;
-      const { cols, rows, h } = graph.grid;
+      const { cols, rows, h, trailDist, trailWidth, canyon } = graph.grid;
       const geo = new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ, cols - 1, rows - 1);
       geo.rotateX(-Math.PI / 2);
       geo.translate((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
@@ -360,10 +443,14 @@
       for (let i = 0; i < pos.count; i++) {
         pos.setY(i, h[i]);
         if (!this.textures) continue;
-        const x = pos.getX(i), z = pos.getZ(i), trail = graph.sampleSpine(x, z), shore = graph.shore(x, z);
-        ink[i * 3] = clamp(.5 + (trail.dist - trail.width * .72) / 8, 0, 1);
-        ink[i * 3 + 1] = Math.max(1 - s(shore, .3, 1.5 + 1.2 * this._clump(x, z, .3)),
-          .75 * graph.biome('canyon', x, z) * s(this._clump(x, z, .07), .52, .72) * s(trail.dist, 2, 4));
+        const x = pos.getX(i), z = pos.getZ(i);
+        const tDist = trailDist[i], tWidth = trailWidth[i], shore = graph.shore(x, z);
+        ink[i * 3] = clamp(.5 + (tDist - tWidth * .72) / 8, 0, 1);
+        const cWeight = canyon[i];
+        ink[i * 3 + 1] = Math.max(
+          shore < 2.8 ? 1 - s(shore, .3, 1.5 + 1.2 * this._clump(x, z, .3)) : 0,
+          cWeight > 0.001 && tDist > 2 ? .75 * cWeight * s(this._clump(x, z, .07), .52, .72) * s(tDist, 2, 4) : 0
+        );
       }
       this.builder.setTerrain(geo, cols);
       this._buildTerrainPerimeterSkirts(pos, cols - 1, rows - 1);
@@ -371,7 +458,49 @@
       if (!this.textures) return;
       geo.computeVertexNormals();
       geo.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
-      this.scene.add(new THREE.Mesh(geo, paint(this.uniforms, soil)));
+      const soilMat = paint(this.uniforms, soil);
+      // Tile terrain index buffers into 6x8 spatial chunks sharing the same GPU vertex attributes
+      // so Three.js frustum culling skips ~65-75% of terrain triangles every frame.
+      const tilesX = 6, tilesZ = 8;
+      const wSegs = cols - 1, dSegs = rows - 1;
+      for (let tz = 0; tz < tilesZ; tz++) {
+        const r0 = Math.floor(tz * dSegs / tilesZ), r1 = Math.floor((tz + 1) * dSegs / tilesZ);
+        for (let tx = 0; tx < tilesX; tx++) {
+          const c0 = Math.floor(tx * wSegs / tilesX), c1 = Math.floor((tx + 1) * wSegs / tilesX);
+          const idx = new Uint32Array((r1 - r0) * (c1 - c0) * 6);
+          let o = 0;
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+          for (let r = r0; r < r1; r++) {
+            const row = r * cols, next = row + cols;
+            for (let c = c0; c < c1; c++) {
+              const a = row + c, b1 = next + c, d = row + c + 1, e = next + c + 1;
+              idx[o++] = a; idx[o++] = b1; idx[o++] = d;
+              idx[o++] = b1; idx[o++] = e; idx[o++] = d;
+            }
+          }
+          for (let r = r0; r <= r1; r++) {
+            const row = r * cols;
+            for (let c = c0; c <= c1; c++) {
+              const vi = row + c;
+              const vx = pos.getX(vi), vy = pos.getY(vi), vz = pos.getZ(vi);
+              if (vx < minX) minX = vx; if (vx > maxX) maxX = vx;
+              if (vy < minY) minY = vy; if (vy > maxY) maxY = vy;
+              if (vz < minZ) minZ = vz; if (vz > maxZ) maxZ = vz;
+            }
+          }
+          const tileGeo = new THREE.BufferGeometry();
+          tileGeo.setAttribute('position', pos);
+          tileGeo.setAttribute('normal', geo.attributes.normal);
+          tileGeo.setAttribute('color', geo.attributes.color);
+          tileGeo.setIndex(new THREE.BufferAttribute(idx, 1));
+          const cx = (minX + maxX) * .5, cy = (minY + maxY) * .5, cz = (minZ + maxZ) * .5;
+          const rad = Math.hypot(maxX - cx, maxY - cy, maxZ - cz);
+          tileGeo.boundingSphere = THREE.Sphere ? new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad) : { center: new THREE.Vector3(cx, cy, cz), radius: rad };
+          const tileMesh = new THREE.Mesh(tileGeo, soilMat);
+          tileMesh.matrixAutoUpdate = false;
+          this.scene.add(tileMesh);
+        }
+      }
       const flow = paint(this.uniforms, stream);
       for (const surface of water) this.scene.add(new THREE.Mesh(surface, flow));
     }
@@ -449,19 +578,21 @@
     _deadwood(wood, shade) {
       const random = mulberry32(378);
       const ground = (x, z) => this.getGrottoGroundHeight(x, z);
-      function limb(a, b, r0, r1, bark) {
+      function limb(a, b, r0, r1, bark, sides = 6, cap = true) {
         const axis = b.clone().sub(a).normalize();
         const across = new THREE.Vector3(-axis.z, 0, axis.x).normalize();
         const up = axis.clone().cross(across);
+        const step = (Math.PI * 2) / sides;
         const point = (p, r, i) => {
-          const t = i * Math.PI / 3;
+          const t = i * step;
           return p.clone().addScaledVector(across, r * Math.cos(t)).addScaledVector(up, r * Math.sin(t)).toArray();
         };
-        for (let i = 0; i < 6; i++) {
-          const c = bark.map(v => v * (i < 3 ? 1.18 : .62));
+        const half = sides >> 1;
+        for (let i = 0; i < sides; i++) {
+          const c = bark.map(v => v * (i < half ? 1.18 : .62));
           const u = point(b, r1, i), v = point(b, r1, i + 1);
           wood.quad(point(a, r0, i), point(a, r0, i + 1), v, u, c);
-          if (r1 > .07) wood.quad(u, v, b.toArray(), b.toArray(), rgb(0xac8051));
+          if (cap && r1 > .07) wood.quad(u, v, b.toArray(), b.toArray(), rgb(0xac8051));
         }
       }
       const V = THREE.Vector3;
@@ -476,8 +607,8 @@
           const joint = base.clone().lerp(tip, .53);
           joint.x += .18 * Math.sin(angle);
           joint.y = ground(joint.x, joint.z) + .07;
-          limb(base, joint, .14 * scale, .075 * scale, bark);
-          limb(joint, tip, .075 * scale, .016, bark);
+          limb(base, joint, .14 * scale, .075 * scale, bark, 4, false);
+          limb(joint, tip, .075 * scale, .016, bark, 4, false);
         }
         if (random() > .34 || this.graph.biome('meadow', x, z) > .45) continue;
         const angle = random() * 6.28, radius = .055 + random() * .16;
@@ -549,17 +680,18 @@
         }
       }
       if (!this.textures) return;
-      const r = rand, wood = new Batch(), crowns = new Batch(), ground = new Batch(), shadow = this.shadow;
+      const r = rand, wood = new Batch(96), crowns = new Batch(96), ground = new Batch(48), shadow = this.shadow;
+      const stamps = makeShadowStamps();
       const spray = (batch, x, y, z, w, h, k, angle, tint) => {
         const u = Math.cos(angle) * w * .5, v = Math.sin(angle) * w * .5;
         batch.quad([x - u, y, z - v], [x + u, y, z + v], [x + u, y + h, z + v], [x - u, y + h, z - v],
           tint, k / 8 + .001, 0, 1 / 8 - .002, 1);
       };
-      const dappling = (x, z, w, h, opacity) => {
-        shadow.fillStyle = 'rgba(0,0,0,' + opacity + ')';
-        shadow.beginPath(); shadow.ellipse(x, z, w, h, .49, 0, Math.PI * 2); shadow.fill();
+      const dappling = (x, z, w, h) => {
+        shadow.drawImage(stamps.dot, x - w, z - h, w * 2, h * 2);
       };
-      for (const { x, y, z, type, scale } of this.placedFoliage) {
+      for (let ti = 0; ti < this.placedFoliage.length; ti++) {
+        const { x, y, z, type, scale } = this.placedFoliage[ti];
         const pine = type === 'pineTree', h = scale * (pine ? 8.2 : 9.2), rad = scale * (pine ? .18 : .22);
         const angle = r() * 6.28, lean = (r() - .5) * .05 * h;
         const point = (i, t) => {
@@ -576,14 +708,10 @@
         const tint = pine ? [k * (1 + .25 * canyon), k, k * (1.05 - .15 * canyon)] : [k * 1.05, k * (.92 + .1 * r()), k];
         for (let j = 0; j < 3; j++)
           spray(crowns, x + lean * .5, y + h * (scale < 1 ? 0 : .1), z, h * (pine ? .54 : .70), h * .92, (pine ? 0 : 2) + j % 2, angle + j * 1.047, tint);
-        dappling(x, z, rad * 3, rad * 2, .66);
-        // Shadows run away from the sun, down +X and +Z.
-        const dx = -SUN.x * h * 1.1, dz = -SUN.z * h * 1.1;
-        dappling(x + dx * .5, z + dz * .5, h * .56, rad * .8, .7);
-        for (let i = 0; i < 48; i++) {
-          const t = .22 + r() * .79, off = (r() - .5) * h * .34 * (1 - t * .57);
-          dappling(x + t * dx - off * .45, z + t * dz + off, h * (.03 + r() * .10), h * (.010 + r() * .028), .44);
-        }
+        // Single pre-baked dappled canopy shadow stamp per tree (~50x faster than 50 ellipse() calls).
+        const st = stamps.treeStamps[ti & 3];
+        const drawSize = (st.sz / st.scale) * h;
+        shadow.drawImage(st.canvas, x - (st.ox / st.scale) * h, z - (st.oy / st.scale) * h, drawSize, drawSize);
       }
       this._deadwood(wood, dappling);
 
@@ -611,7 +739,7 @@
       }
 
       // Scree gathers where rock sheds it: stream margins, gorge floors, scarp feet.
-      const rubble = new Batch(), sources = [...graph.courses.map(c => [c.line, 9, 3]), ...graph.gorges.map(l => [l, 14, 3]), ...graph.scarps.map(c => [c.line, 9, 5])];
+      const rubble = new Batch(96), sources = [...graph.courses.map(c => [c.line, 9, 3]), ...graph.gorges.map(l => [l, 14, 3]), ...graph.scarps.map(c => [c.line, 9, 5])];
       for (const [line, reach, density] of sources) for (let i = 0; i < line.length * density; i++) {
         const q = line.at(r() * line.length), off = (r() - .5) * 2 * reach, x = q.x - q.tz * off, z = q.z + q.tx * off;
         if (graph.shore(x, z) < -.6 || this.distanceToTrail(x, z) < 1.7 || !(this.getTerrainGradient(x, z)?.slope < 1.2)) continue;
@@ -628,7 +756,7 @@
         rubble.quad(top[0], top[3], top[4], top[4], white);
         dappling(x, z, radius * 1.5, radius, .5);
       }
-      rubble.draw(this.scene, this.stoneMaterial);
+      this.rubble = rubble.draw(this.scene, this.stoneMaterial);
       wood.draw(this.scene, paint(this.uniforms, `
         c*=.69+.34*noise(p.xz*23.+p.y*.46);
         if(ink.g>.4 && noise(vec2(p.x+p.z,p.y*11.))>.77)c*=.31;
@@ -662,8 +790,8 @@
       `));
       this.scene.add(this.sky);
 
-      // Layered Firewatch atmospheric mountain ranges ringing the horizon
-      const peaks = new Batch(), r = mulberry32(531);
+      // Layered Firewatch atmospheric mountain ranges ringing the horizon (single merged mesh = 1 draw call)
+      const peaks = new Batch(Infinity), r = mulberry32(531);
       const mountain = this.landscape.plan.mountain;
       const bearing = Math.atan2(mountain.x, -mountain.z);
       for (let layer = 0; layer < 3; layer++) {
@@ -720,10 +848,21 @@
     update(dt, time, pos, sound, underwater, camera) {
       this.sky.position.copy(camera.position);
       this.uniforms.time.value = time;
-      // Knee-high plants are below a pixel at this range.
-      for (const mesh of this.undergrowth || []) {
-        const c = mesh.geometry.boundingSphere;
-        mesh.visible = Math.hypot(c.center.x - camera.position.x, c.center.z - camera.position.z) < 135 + c.radius;
+      const cx = camera.position.x, cz = camera.position.z;
+      // Knee-high plants and small scree stones are sub-pixel at this range.
+      if (this.undergrowth) {
+        for (let i = 0; i < this.undergrowth.length; i++) {
+          const mesh = this.undergrowth[i], c = mesh.geometry.boundingSphere;
+          const dx = c.center.x - cx, dz = c.center.z - cz, lim = 135 + c.radius;
+          mesh.visible = dx * dx + dz * dz < lim * lim;
+        }
+      }
+      if (this.rubble) {
+        for (let i = 0; i < this.rubble.length; i++) {
+          const mesh = this.rubble[i], c = mesh.geometry.boundingSphere;
+          const dx = c.center.x - cx, dz = c.center.z - cz, lim = 170 + c.radius;
+          mesh.visible = dx * dx + dz * dz < lim * lim;
+        }
       }
     }
   }

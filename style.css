@@ -285,14 +285,20 @@ html, body {
 }
 
 .loading-btn:disabled {
-  opacity: 0.36;
+  opacity: 0.32;
+  filter: saturate(0.35);
+  color: rgba(248, 239, 224, 0.55);
+  border-color: rgba(255, 248, 236, 0.14);
+  background: rgba(255, 248, 236, 0.04);
   cursor: not-allowed;
+  pointer-events: none;
   transform: none;
   box-shadow: none;
 }
 
 .loading-btn.selected:disabled {
   opacity: 0.9;
+  filter: none;
   cursor: default;
 }
 
