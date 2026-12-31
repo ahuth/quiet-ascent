@@ -138,7 +138,7 @@
         bubble.className='hiker-thought';
         bubble.hidden=true;
         document.getElementById('game-container').appendChild(bubble);
-        const person={...model,spec,bubble,timer:0,index:0,travel:.38,direction:1,wait:0,
+        const person={...model,spec,bubble,_bubbleVisible:false,_bx:-999,_by:-999,timer:0,index:0,travel:.38,direction:1,wait:0,
           phase:0,position:model.root.position,type:'hiker',id:spec.name,radius:2.55,promptText:'Talk to '+spec.name};
         model.root.rotation.y=spec.yaw;
         this.place(person);
@@ -146,6 +146,9 @@
         game.level.interactables.push(person);
         return person;
       });
+      this._anchor=new THREE.Vector3();
+      this._screen=new THREE.Vector3();
+      this._sample=new THREE.Vector3();
     }
 
     place(p){
@@ -161,7 +164,9 @@
 
     talk(p){
       this.active=p;
-      for(const other of this.people)other.bubble.hidden=true;
+      for(const other of this.people){
+        if(other._bubbleVisible){other.bubble.hidden=true;other._bubbleVisible=false;}
+      }
       this.game.ui.hidePrompt();
       this.game.playerVel.set(0,0,0);
       const delta=this.game.playerPos.clone().sub(p.position);
@@ -216,7 +221,9 @@
     update(dt){
       const {playerPos,world,camera,benchState,respawning}=this.game;
       camera.updateMatrixWorld();
-      for(const p of this.people){
+      const vw=window.innerWidth,vh=window.innerHeight;
+      for(let pi=0;pi<this.people.length;pi++){
+        const p=this.people[pi];
         const {spec,position,root,bubble}=p;
         const distance=position.distanceTo(playerPos);
         const near=distance<2.8;
@@ -232,42 +239,57 @@
           this.place(p);
         }else p.wait-=dt;
         root.visible=distance<75;
-        bubble.hidden=true;
-        if(!root.visible)continue;
-        const facing=near && !benchState ? Math.atan2(playerPos.x-position.x,playerPos.z-position.z)
-          :spec.yaw+(p.direction<0?Math.PI:0);
-        const turn=facing-root.rotation.y;
-        root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-6*dt));
-        p.phase+=dt*(walking?6:1.9);
-        const swing=walking?Math.sin(p.phase)*.52:0;
-        if(spec.end){
-          p.legs[0].rotation.x=p.arms[1].rotation.x=swing;
-          p.legs[1].rotation.x=p.arms[0].rotation.x=-swing;
+        let showBubble=false;
+        if(root.visible){
+          const facing=near && !benchState ? Math.atan2(playerPos.x-position.x,playerPos.z-position.z)
+            :spec.yaw+(p.direction<0?Math.PI:0);
+          const turn=facing-root.rotation.y;
+          root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-6*dt));
+          p.phase+=dt*(walking?6:1.9);
+          const swing=walking?Math.sin(p.phase)*.52:0;
+          if(spec.end){
+            p.legs[0].rotation.x=p.arms[1].rotation.x=swing;
+            p.legs[1].rotation.x=p.arms[0].rotation.x=-swing;
+          }
+          p.body.position.y=walking?.034*Math.abs(swing):.007*Math.sin(p.phase);
+          p.head.rotation.y=near?0:Math.sin(p.phase*.58)*.17;
+          if(!this.active && !benchState && !respawning && distance<=15){
+            p.timer-=dt;
+            if(!(p.timer>0 && p.timer<9)){
+              const anchor=this._anchor.copy(position);
+              anchor.y+=2*root.scale.y;
+              const screen=this._screen.copy(anchor).project(camera);
+              if(Math.abs(screen.x)<=.94 && screen.y<=.84 && screen.y>=-.9 && Math.abs(screen.z)<=1){
+                // Hide remarks behind ridges even when the speaker is in range.
+                const sample=this._sample;
+                let blocked=false;
+                for(let i=1;i<18;i++){
+                  sample.lerpVectors(camera.position,anchor,i/18);
+                  if(world.getGrottoGroundHeight(sample.x,sample.z)>sample.y){blocked=true;break;}
+                }
+                if(!blocked){
+                  if(p.timer<=0){
+                    bubble.textContent=spec.thoughts[p.index++%spec.thoughts.length];
+                    p.timer=13;
+                  }
+                  const bx=Math.round((screen.x+1)*.5*vw);
+                  const by=Math.round((1-screen.y)*.5*vh);
+                  if(bx!==p._bx || by!==p._by){
+                    p._bx=bx; p._by=by;
+                    bubble.style.left='0px';
+                    bubble.style.top='0px';
+                    bubble.style.transform=`translate3d(${bx}px,${by}px,0) translate(-50%,-100%)`;
+                  }
+                  showBubble=true;
+                }
+              }
+            }
+          }
         }
-        p.body.position.y=walking?.034*Math.abs(swing):.007*Math.sin(p.phase);
-        p.head.rotation.y=near?0:Math.sin(p.phase*.58)*.17;
-        if(this.active || benchState || respawning || distance>15)continue;
-        p.timer-=dt;
-        if(p.timer>0 && p.timer<9)continue;
-        const anchor=position.clone();
-        anchor.y+=2*root.scale.y;
-        const screen=anchor.clone().project(camera);
-        if(Math.abs(screen.x)>.94 || screen.y>.84 || screen.y<-.9 || Math.abs(screen.z)>1)continue;
-        // Hide remarks behind ridges even when the speaker is in range.
-        const sample=new THREE.Vector3();
-        let blocked=false;
-        for(let i=1;i<18;i++){
-          sample.lerpVectors(camera.position,anchor,i/18);
-          if(world.getGrottoGroundHeight(sample.x,sample.z)>sample.y){blocked=true;break;}
+        if(showBubble!==p._bubbleVisible){
+          p._bubbleVisible=showBubble;
+          bubble.hidden=!showBubble;
         }
-        if(blocked)continue;
-        if(p.timer<=0){
-          bubble.textContent=spec.thoughts[p.index++%spec.thoughts.length];
-          p.timer=13;
-        }
-        bubble.style.left=(screen.x+1)*50+'%';
-        bubble.style.top=(1-screen.y)*50+'%';
-        bubble.hidden=false;
       }
     }
   }

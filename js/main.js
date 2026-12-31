@@ -140,6 +140,12 @@
       this._finalLook = new THREE.Vector3();
       this._baseTarget = new THREE.Vector3();
       this._fwdHoriz = new THREE.Vector3();
+      this._adaAnimState = {
+        horizSpeed: 0, splashTime: null, vy: 0, grounded: true,
+        crouching: false, sliding: false, longJumping: false, clambering: false, sitBlend: 0,
+      };
+      this._lastOpenness = 0;
+      this._lastAmbienceCheck = -1;
 
       this.input.allowPointerLock = false;
 
@@ -1127,7 +1133,8 @@
       if (this.safeGround && this.safeGround.distanceTo(this.playerPos) < 0.5) return;
       const gradient = this.world.getTerrainGradient(x, z);
       if (y < 0 || !gradient || gradient.slope >= 0.65 || this._nearWater(x, y, z)) return;
-      this.safeGround = this.playerPos.clone();
+      if (this.safeGround) this.safeGround.copy(this.playerPos);
+      else this.safeGround = this.playerPos.clone();
     }
 
     _triggerRespawn(retryFrom = null, waterY = null) {
@@ -1968,17 +1975,17 @@
       this.ada.group.rotation.y = this.playerYaw;
       const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
 
-      this.ada.updateAnimation(dt, {
-        horizSpeed,
-        splashTime,
-        vy: this.playerVel.y,
-        grounded: this.grounded,
-        crouching: this.isCrouching,
-        sliding: this.isSliding,
-        longJumping: this.isLongJumping,
-        clambering: !!this.clamberState,
-        sitBlend: this.benchState ? this.benchState.sitBlend : 0,
-      });
+      const s = this._adaAnimState;
+      s.horizSpeed = horizSpeed;
+      s.splashTime = splashTime;
+      s.vy = this.playerVel.y;
+      s.grounded = this.grounded;
+      s.crouching = this.isCrouching;
+      s.sliding = this.isSliding;
+      s.longJumping = this.isLongJumping;
+      s.clambering = !!this.clamberState;
+      s.sitBlend = this.benchState ? this.benchState.sitBlend : 0;
+      this.ada.updateAnimation(dt, s);
 
       if (this.swing) {
         this.ada.leftArm.rotation.x = this.ada.rightArm.rotation.x = -2.85;
@@ -2171,6 +2178,7 @@
       }
 
       const overlookOpen = this.world.ridgeExposure(this.playerPos);
+      this._lastOpenness = overlookOpen;
       const baseFov = THREE.MathUtils.lerp(58, 62, overlookOpen);
       const targetFov = THREE.MathUtils.lerp(baseFov, this.benchCamFov, benchEase);
       if (Math.abs(this.currentFov - targetFov) > 0.05) {
@@ -2359,17 +2367,17 @@
       this.level.update(dt, this.elapsedTime, this.playerPos);
       this._updateCamera(dt);
       this.hikers.update(dt);
-      const camWaterY = this.world.getWaterLevel(this.camera.position.x, this.camera.position.z);
-      const cameraUnderwater = camWaterY !== null && this.camera.position.y < camWaterY - 0.04;
-      this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, cameraUnderwater, this.camera);
+      this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, false, this.camera);
       this._updateDust(dt);
 
-      const openness = this.world.ridgeExposure(this.playerPos);
-      const { x, z } = this.playerPos;
-      const falls = this.world.landscape.plan.falls;
-      const brookProx = Math.max(1 - THREE.MathUtils.smoothstep(this.world.graph.shore(x, z), 0, 17),
-        1.6 * (1 - THREE.MathUtils.smoothstep(Math.hypot(x - falls.x, z - falls.z), 8, 60)));
-      this.sound.updateAmbience(openness, brookProx, this.elapsedTime);
+      if (this.elapsedTime - this._lastAmbienceCheck >= 0.12) {
+        this._lastAmbienceCheck = this.elapsedTime;
+        const { x, z } = this.playerPos;
+        const falls = this.world.landscape.plan.falls;
+        const brookProx = Math.max(1 - THREE.MathUtils.smoothstep(this.world.graph.shore(x, z), 0, 17),
+          1.6 * (1 - THREE.MathUtils.smoothstep(Math.hypot(x - falls.x, z - falls.z), 8, 60)));
+        this.sound.updateAmbience(this._lastOpenness, brookProx, this.elapsedTime);
+      }
 
       if (render) {
         this.renderer.render(this.scene, this.camera);

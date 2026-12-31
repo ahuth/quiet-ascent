@@ -21,7 +21,7 @@
   const falls = window.QuietAscent.landscape.falls;
   const LAMP = [falls.x - 18.2 * falls.out[0] + 1.5 * falls.out[1], falls.pool + .9, falls.z - 18.2 * falls.out[1] - 1.5 * falls.out[0]].map(f1);
   const sunDir = `vec3(${f1(SUN.x)},${f1(SUN.y)},${f1(SUN.z)})`;
-  function paint(uniforms, body, sway = '') {
+  function paint(uniforms, body, sway = '', earlyOut = '') {
     return new THREE.ShaderMaterial({
       uniforms, vertexColors: true, side: THREE.DoubleSide,
       extensions: { derivatives: true },
@@ -50,6 +50,7 @@
           return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
         }
         void main(){
+          ${earlyOut}
           float dist=distance(cameraPosition,p);
           vec2 at=(p.xz-vec2(${CENTER.map(f1)}))/${f1(SPAN)}+.5;
           float light=texture2D(shade,at).r;
@@ -72,9 +73,8 @@
 
   // Bedded rock: slate granite in the woods, terracotta sandstone in the canyon.
   const stone = (ground = false) => `
-    vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-    if(dot(n,cameraPosition-p)<0.) n=-n;
-    ${ground ? 'n=normalize(floor(normalize(bedNormal)*5.+.5));' : ''}
+    vec3 n=${ground ? 'normalize(floor(bn*5.+.5))' : 'normalize(cross(dFdx(p),dFdy(p)))'};
+    ${ground ? '' : 'if(dot(n,cameraPosition-p)<0.) n=-n;'}
     vec2 q=vec2(p.x+.62*p.z,p.y*2.+p.x*.43-p.z*.24);
     float seam=noise(q*.34);
     float bed=p.y+.05*p.x-.035*p.z+.7*noise(p.xz*.06);
@@ -92,7 +92,8 @@
     granite*=1.-exposed*(.20*(1.-smoothstep(.0,.05,joint))+.09*step(.80,joint));
     ${ground ? '' : 'granite*=cool;'}
   `;
-  const soil = stone(true) + `
+  const soil = `
+    vec3 bn=normalize(bedNormal);
     vec2 a=p.xz;
     float fleck=noise(a*8.);
     float mottle=noise(a*.28)+.24*noise(a*2.)+.12*fleck;
@@ -110,10 +111,16 @@
     // Leaf litter and pebbles collect along the edges of the tread.
     c=mix(earth,grass,path);
     float wash=smoothstep(.25,.85,ink.y+.55*(mottle-.75));
-    vec3 gravel=mix(vec3(.46,.43,.40),vec3(.70,.63,.52),mottle*.8)*(.86+.24*step(.55,noise(a*3.1))+.16*step(.7,fleck));
-    c=mix(c,mix(gravel,granite,max(warm,1.-smoothstep(.5,.8,n.y))),wash);
-    c=mix(c,granite,1.-smoothstep(.69,.77,normalize(bedNormal).y+.15*woods+.26*(mottle-.65)+.10*(noise(a*2.6)-.5)));
-    c*=.80+.34*smoothstep(-.1,.75,dot(normalize(bedNormal),${sunDir}));
+    float cliff=1.-smoothstep(.69,.77,bn.y+.15*woods+.26*(mottle-.65)+.10*(noise(a*2.6)-.5));
+    if(wash>.001 || cliff>.001){
+      ${stone(true)}
+      if(wash>.001){
+        vec3 gravel=mix(vec3(.46,.43,.40),vec3(.70,.63,.52),mottle*.8)*(.86+.24*step(.55,noise(a*3.1))+.16*step(.7,fleck));
+        c=mix(c,mix(gravel,granite,max(warm,1.-smoothstep(.5,.8,n.y))),wash);
+      }
+      c=mix(c,granite,cliff);
+    }
+    c*=.80+.34*smoothstep(-.1,.75,dot(bn,${sunDir}));
     c*=mix(vec3(.42,.50,.64),vec3(1.08,1.02,.93),light)*cool;
   `;
   // st carries distance across and along the current. ink: steepness, edge, flow.
@@ -808,13 +815,13 @@
         c*=cool;
       `));
       const foliage = paint(this.uniforms, `
-        vec4 leaf=texture2D(atlas,st);
-        if(leaf.a<.39 || (st.x<.5 && dist<2.8))discard;
+        if(st.x<.5 && dist<2.8)discard;
         c*=leaf.rgb;
         if(st.x>.5)c*=mix(vec3(.38,.48,.60),vec3(1.14,1.02,.92),light)*(.62+.6*st.y);
         c*=cool;
       `, `float bend=uv.y*uv.y*(.05+.05*step(uv.x,.5));
-        p.x+=bend*sin(time*1.4+p.x*.35+p.z*.22); p.z+=bend*.6*cos(time*1.1+p.z*.3);`);
+        p.x+=bend*sin(time*1.4+p.x*.35+p.z*.22); p.z+=bend*.6*cos(time*1.1+p.z*.3);`,
+      `vec4 leaf=texture2D(atlas,st); if(leaf.a<.39)discard;`);
       crowns.draw(this.scene, foliage);
       this.undergrowth = ground.draw(this.scene, foliage);
     }
@@ -904,18 +911,18 @@
       this.sky.position.copy(camera.position);
       this.uniforms.time.value = time;
       const cx = camera.position.x, cz = camera.position.z;
-      // Knee-high plants and small scree stones are sub-pixel at this range.
+      // Knee-high plants and small scree stones are sub-pixel past this range.
       if (this.undergrowth) {
         for (let i = 0; i < this.undergrowth.length; i++) {
           const mesh = this.undergrowth[i], c = mesh.geometry.boundingSphere;
-          const dx = c.center.x - cx, dz = c.center.z - cz, lim = 135 + c.radius;
+          const dx = c.center.x - cx, dz = c.center.z - cz, lim = 85 + c.radius;
           mesh.visible = dx * dx + dz * dz < lim * lim;
         }
       }
       if (this.rubble) {
         for (let i = 0; i < this.rubble.length; i++) {
           const mesh = this.rubble[i], c = mesh.geometry.boundingSphere;
-          const dx = c.center.x - cx, dz = c.center.z - cz, lim = 170 + c.radius;
+          const dx = c.center.x - cx, dz = c.center.z - cz, lim = 125 + c.radius;
           mesh.visible = dx * dx + dz * dz < lim * lim;
         }
       }
