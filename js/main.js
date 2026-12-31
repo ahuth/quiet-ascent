@@ -2005,8 +2005,8 @@
     _resolveTerrainCliffCollision(prevX, prevZ) {
       if (!this.world || !this.world.getTerrainGradient) return;
 
-      // The rim of the world is solid at any height. Slide along it where there is room.
-      const p = this.playerPos, graph = this.world.graph, open = (x, z) => graph.rim(x, z) < 0.5;
+      // The rim of the world and the banks of the hollow are solid at any height. Slide along it where there is room.
+      const p = this.playerPos, graph = this.world.graph, open = (x, z) => !graph.barred(x, z);
       if (!open(p.x, p.z)) {
         if (open(prevX, p.z)) p.x = prevX;
         else if (open(p.x, prevZ)) p.z = prevZ;

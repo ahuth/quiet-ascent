@@ -27,6 +27,7 @@ Nothing is required except reaching the camp. What Ada learns (`cave`, `map`) is
 | `views` | Lines of sight. Ground and trees are kept below them |
 | `biomes` | Regions that drive colour, light and planting |
 | `windfalls`, `crags`, `creekRoute` | Fallen trees, rock and the creek's debris |
+| `hollow` | A stretch of trail closed in by banks that Ada cannot pass, with its floor width |
 | `jumpHint` | Where the jump prompt shows, once |
 | `bounds` | Extent of the ground. The engine closes it in with a crag that Ada cannot pass |
 

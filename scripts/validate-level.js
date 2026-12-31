@@ -263,6 +263,27 @@
   }
   if (verbose) log(`Closest approach to the edge: ${nearestEdge.toFixed(1)} m`);
 
+  // The way in keeps Ada near the trail until the overlook opens, whichever way she pushes.
+  const lane = graph.trails[plan.hollow.trail], open = plan.hollow.end - 16;
+  let strayed = 0;
+  for (let s = 0; s < open; s += 4) for (let a = 0; a < 12; a++) {
+    const from = lane.at(s), t = Object.assign(Object.create(game), {
+      playerPos: new Vector3(from.x, ground(from.x, from.z), from.z), playerVel: new Vector3(), grounded: true, onTerrain: true,
+      playerYaw: 0, coyoteTimer: 0, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0,
+      input: { jumpHeld: true, moveX: Math.sin(a * Math.PI / 6), moveZ: Math.cos(a * Math.PI / 6) },
+    });
+    const p = t.playerPos;
+    for (let i = 0; i < 360 && !t.respawning; i++) {
+      t.input.jumpPressed = i % 12 === 0;
+      t._updatePlayer(1 / 60);
+      const n = lane.nearest(p.x, p.z);
+      if (n && n.s > open) break;
+      strayed = Math.max(strayed, n ? n.d : 99);
+      if (!n || n.d > 14) { errors.push('Ada can leave the hollow at ' + [p.x, p.y, p.z].map(v => v.toFixed(1))); break; }
+    }
+  }
+  if (verbose) log(`Furthest from the trail in the hollow: ${strayed.toFixed(1)} m`);
+
   // The creek is deep enough to matter for its whole climb.
   const creek = graph.creek, foot = creek.nearest(...plan.creekStart).s;
   for (let s = 24; s < foot; s += 1) {
