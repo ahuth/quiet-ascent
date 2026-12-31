@@ -362,6 +362,8 @@
       }
       const pad = (p, r, y, run = 6) => { h = lerp(y, h, s(Math.hypot(x - p.x, z - p.z) + 1.2 * noise(x * .15, z * .15), r, r + run)); };
       for (const p of [plan.fork, plan.overlook, plan.tower, plan.camp]) pad(p, p.r, p.y);
+      // Before the water, so a creek leaves through its own notch and fills it.
+      h = this._raiseRim(x, z, h);
       // Raise every bank before cutting any bed, so a side stream cannot dam the creek.
       const beds = [];
       for (const { line, depth } of this.courses) {
@@ -391,8 +393,24 @@
 
       for (const bridge of this.footbridges) h = this._seatFootbridge(bridge, x, z, h);
 
-      const b = plan.bounds, edge = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
-      return lerp(-34 + relief, h, s(edge + 3 * noise(x * .06, z * .06), 2, 17));
+      return h;
+    }
+
+    // A crag closes the country in all the way round: 0 at its foot, 1 on its crest.
+    // Movement stops at half way, so Ada can never reach the edge of the ground.
+    rim(x, z) {
+      const { noise } = QA.Terrain, b = this.plan.bounds;
+      const edge = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
+      if (edge > 20) return 0;
+      return 1 - MU.smoothstep(edge + 3 * noise(x * .06, z * .06) + 1.5 * noise(x * .1, z * .1), 8, 13);
+    }
+
+    // The crag keeps under the views that look past it.
+    _raiseRim(x, z, h) {
+      const { noise } = QA.Terrain, wall = this.rim(x, z);
+      if (!wall) return h;
+      const rise = 13 + 4 * noise(x * .05 + 3, z * .05);
+      return h + wall * Math.min(rise, Math.max(4, this.sightCeiling(x, z) - 1 - h));
     }
 
     // A cliff with a slot running back into it. js/features.js roofs the slot.

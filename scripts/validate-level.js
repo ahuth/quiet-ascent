@@ -5,6 +5,7 @@
   else require('./headless.js');
   const { QA, world, level, game, Vector3, MathUtils } = globalThis.headless;
   const log = typeof print === 'function' ? print : console.log;
+  const verbose = typeof process !== 'undefined' ? process.argv[2] : globalThis.arguments?.length;
   const plan = QA.landscape, graph = world.graph;
   const ground = (x, z) => world.getGrottoGroundHeight(x, z);
   const errors = QA.Placement.validateLevel(world, level);
@@ -200,6 +201,68 @@
     for (const fps of [30, 60, 120]) { stroll('Rope bridge', outer, inner, fps); stroll('Rope bridge', inner, outer, fps); }
   }
 
+  // No log is swallowed by the ground, and none leaves its trail half blocked at head height.
+  // The jump prompt sits at a log that stops a walker who never jumps, after none that do.
+  for (const { root, tip } of plan.windfalls) for (let t = .05; t < 1; t += .05) {
+    const x = MathUtils.lerp(root[0], tip[0], t), z = MathUtils.lerp(root[1], tip[1], t);
+    const top = Math.max(...level.platforms.filter(p => QA.Placement.pointInsidePlatform(p, x, z, -.05)).map(p => p.topY));
+    if (!(top > ground(x, z) + .1)) errors.push('Log sunk in the ground at ' + [x.toFixed(1), z.toFixed(1)]);
+  }
+  let firstJump = null;
+  for (const [name, line] of Object.entries(graph.trails)) for (const fallen of plan.windfalls) {
+    let at = null;
+    for (let s = 0; s < line.length; s += .1) {
+      const p = line.at(s), d = toSegment(p.x, p.z, fallen.root, fallen.tip);
+      if (d < .2 && (!at || d < at.d)) at = { s, d, x: p.x, z: p.z };
+    }
+    if (!at || at.s < 5 || at.s > line.length - 5) continue;
+    const from = line.at(at.s - 4);
+    const t = Object.assign(Object.create(game), {
+      playerPos: new Vector3(from.x, ground(from.x, from.z), from.z), playerVel: new Vector3(), grounded: true, onTerrain: true,
+      playerYaw: 0, coyoteTimer: 0, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0, input: {},
+    });
+    const p = t.playerPos;
+    let passed = true;
+    for (let d = -3.5; d <= 4 && passed; d += .5) {
+      const q = line.at(at.s + d);
+      for (let i = 0; Math.hypot(q.x - p.x, q.z - p.z) > .5; i++) {
+        if (i > 60) { passed = false; break; }
+        const len = Math.hypot(q.x - p.x, q.z - p.z);
+        t.input.moveX = (q.x - p.x) / len; t.input.moveZ = (q.z - p.z) / len;
+        t._updatePlayer(1 / 60);
+      }
+    }
+    if (verbose) log(`Log on ${name} at ${at.s.toFixed(0)} m: ${passed ? 'walkable' : 'blocks'}`);
+    if (!passed && name === 'timber' && (!firstJump || at.s < firstJump.s)) firstJump = at;
+  }
+  const spot = plan.jumpHint;
+  if (!firstJump || Math.hypot(firstJump.x - spot.x, firstJump.z - spot.z) > 2) errors.push('The jump prompt is not at the first log that blocks the trail');
+
+  // Nobody reaches the edge of the ground, however hard they push and jump at it.
+  const { minX, maxX, minZ, maxZ } = plan.bounds, probes = [];
+  for (let x = minX + 26; x < maxX - 25; x += 5) probes.push([x, minZ + 26, 0, -1], [x, maxZ - 26, 0, 1]);
+  for (let z = minZ + 26; z < maxZ - 25; z += 5) probes.push([minX + 26, z, -1, 0], [maxX - 26, z, 1, 0]);
+  let nearestEdge = Infinity;
+  for (const [x, z, dx, dz] of probes) for (const slant of [-.6, 0, .6]) {
+    const t = Object.assign(Object.create(game), {
+      playerPos: new Vector3(x, ground(x, z), z), playerVel: new Vector3(), grounded: true, onTerrain: true,
+      playerYaw: 0, coyoteTimer: 0, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0,
+      input: { jumpHeld: true, moveX: dx + slant * dz, moveZ: dz + slant * dx },
+    });
+    const p = t.playerPos;
+    for (let i = 0; i < 480 && !t.respawning; i++) {
+      t.input.jumpPressed = i % 12 === 0;
+      t._updatePlayer(1 / 60);
+      const edge = Math.min(p.x - minX, maxX - p.x, p.z - minZ, maxZ - p.z);
+      if (world.getHazardWaterLevel(p.x, p.z) === null) nearestEdge = Math.min(nearestEdge, edge);
+      if (edge < 5 && world.getHazardWaterLevel(p.x, p.z) === null) {
+        errors.push('The edge of the ground can be reached at ' + [p.x, p.y, p.z].map(n => n.toFixed(1)));
+        break;
+      }
+    }
+  }
+  if (verbose) log(`Closest approach to the edge: ${nearestEdge.toFixed(1)} m`);
+
   // The creek is deep enough to matter for its whole climb.
   const creek = graph.creek, foot = creek.nearest(...plan.creekStart).s;
   for (let s = 24; s < foot; s += 1) {
@@ -236,7 +299,6 @@
     slip('creek', -4, 63, ...plan.creekStart, fps);
   }
 
-  const verbose = typeof scriptArgs !== 'undefined' ? scriptArgs.length : (typeof process !== 'undefined' && process.argv[2]);
   if (verbose || errors.length) for (const [name, got] of views) log(`${name}: ${(got * 100).toFixed(0)}%`);
   if (errors.length) throw new Error('\n' + errors.join('\n'));
   log('PASS · All routes, sightlines, cave and retries at 30/60/120 Hz');

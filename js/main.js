@@ -862,7 +862,6 @@
           prefix: !transfer && !this.swing ? 'Press' : '', label}]);
         return;
       }
-      const { x, y, z } = this.playerPos;
 
       // 1. Track move & look completion at the start of the game
       if (!this.moveLookHintDone) {
@@ -877,23 +876,18 @@
         }
       }
 
-      const nearFirstJumps = this.level.platforms.some(p =>
-        Math.hypot(p.position.x-x,p.position.z-z)<5.5 && p.topY>y+.15);
-      if (!this.jumpHintDone) {
-        if (this.world.graph.trails.timber.nearest(x, z)?.s > this.world.graph.trails.timber.length * .5) {
-          this.jumpHintDone = true;
-        } else if (nearFirstJumps) {
-          this.jumpHintShown = true;
-          if (this.input.jumpPressed && this.jumpHintDismissTimer === 0) {
-            this.jumpHintDismissTimer = 0.45;
-          }
-        }
-        if (this.jumpHintDismissTimer > 0) {
-          this.jumpHintDismissTimer -= dt;
-          if (this.jumpHintDismissTimer <= 0) {
-            this.jumpHintDone = true;
-          }
-        }
+      // The jump prompt has one marked place. It goes for good on a jump or on leaving.
+      const spot = this.world.landscape.plan.jumpHint;
+      const atJumpHint = !this.jumpHintDone && Math.hypot(this.playerPos.x - spot.x, this.playerPos.z - spot.z) < spot.r;
+      if (atJumpHint) {
+        this.jumpHintShown = true;
+        if (this.input.jumpPressed && this.jumpHintDismissTimer === 0) this.jumpHintDismissTimer = 0.45;
+      } else if (this.jumpHintShown) {
+        this.jumpHintDone = true;
+      }
+      if (this.jumpHintDismissTimer > 0) {
+        this.jumpHintDismissTimer -= dt;
+        if (this.jumpHintDismissTimer <= 0) this.jumpHintDone = true;
       }
 
       if (!this.moveLookHintDone) {
@@ -913,7 +907,7 @@
             { key: 'Click / Drag', label: 'Look' },
           ]);
         }
-      } else if (!this.jumpHintDone && nearFirstJumps) {
+      } else if (atJumpHint) {
         this.ui.showControlHint([
           { key: isTouch ? 'Swipe Up Left (while moving)' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
         ]);
@@ -2010,6 +2004,14 @@
     // negative-space valley walls both on foot and mid-air, with zero cracks between segments.
     _resolveTerrainCliffCollision(prevX, prevZ) {
       if (!this.world || !this.world.getTerrainGradient) return;
+
+      // The rim of the world is solid at any height. Slide along it where there is room.
+      const p = this.playerPos, graph = this.world.graph, open = (x, z) => graph.rim(x, z) < 0.5;
+      if (!open(p.x, p.z)) {
+        if (open(prevX, p.z)) p.x = prevX;
+        else if (open(p.x, prevZ)) p.z = prevZ;
+        else { p.x = prevX; p.z = prevZ; }
+      }
 
       // Skip if Ada is standing on or landing onto a constructed platform (bridges, terraces, stones)
       const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);

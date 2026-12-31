@@ -27,6 +27,8 @@ Nothing is required except reaching the camp. What Ada learns (`cave`, `map`) is
 | `views` | Lines of sight. Ground and trees are kept below them |
 | `biomes` | Regions that drive colour, light and planting |
 | `windfalls`, `crags`, `creekRoute` | Fallen trees, rock and the creek's debris |
+| `jumpHint` | Where the jump prompt shows, once |
+| `bounds` | Extent of the ground. The engine closes it in with a crag that Ada cannot pass |
 
 [Terrain](js/terrain.js) has the geometry these use. [Basin](js/landforms.js) composes them into one height grid that rendering, physics and planting all read. [Features](js/features.js) builds everything that stands on it, taking heights from the ground, a trail or the water. [MountainWorld](js/world.js) paints and plants.
 

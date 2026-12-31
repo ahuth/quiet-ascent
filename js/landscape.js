@@ -115,6 +115,8 @@ window.QuietAscent.landscape = {
 
   // --------------------------------------------------------------- LANDMARKS
   start: { x: 30, z: 236, name: 'Hemlock Trailhead' },
+  // Where the jump prompt shows, once: at the first log that has to be jumped.
+  jumpHint: { x: 28.8, z: 183.7, r: 6 },
   fork: { x: 4, z: 78, y: 12, r: 5 },
   overlook: { name: 'Hemlock Point', x: 6, z: 140.5, y: 54, r: 5, pitch: .02, boom: .12 },
   tower: { x: -88, z: 6, y: 42, r: 11, height: 48, shed: [-95, 12.5, 2.1],
@@ -139,7 +141,7 @@ window.QuietAscent.landscape = {
     towerBridge: { from: [-84, -8, 43.4], to: [-126, -81, 43], near: 5, far: 20 },
     canyonFalls: { from: [97, -46, 22.8], to: [111, -101, 25], near: 4, far: 8 },
     creekCamp: { from: [0, 74, 13.4], to: [70, -148, 35.4], near: 4, far: 9 },
-    campMountain: { from: [63, -152, 36.4], to: [77, -204, 45], near: 6, far: 17 },
+    campMountain: { from: [63, -152, 36.4], to: [85, -230, 49.3], near: 12, far: 34 },
     benchTower: { from: [-8, 146, 55], to: [-88, 6, 46], near: 5, far: 10 },
   },
 

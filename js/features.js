@@ -71,13 +71,31 @@
       const rand = seeded(root[0], root[1]);
       const len = Math.hypot(tip[0] - root[0], tip[1] - root[1]);
       const n = Math.max(5, Math.round(len / .95)), radius = t => r * (1 - .42 * t);
-      let a = this.ground(...root) + r * .92, b = this.ground(...tip) + radius(1) * .75, lift = 0;
       const xz = t => [MU.lerp(root[0], tip[0], t), MU.lerp(root[1], tip[1], t)];
-      for (let i = 1; i < n; i++) {
-        const t = i / n;
-        lift = Math.max(lift, this.ground(...xz(t)) + radius(t) * .5 - MU.lerp(a, b, t));
+      // A rigid trunk rests on the two high spots either side of its middle, so no
+      // rise in the ground can swallow it.
+      const rests = [];
+      for (let i = 0; i <= n * 2; i++) {
+        const t = i / n / 2;
+        rests.push([t, this.ground(...xz(t)) + radius(t) * (i === 0 ? .92 : i === n * 2 ? .75 : .5)]);
       }
-      a += lift * .5; b += lift; // Bedded a little into the high spot.
+      let a = 0, b = 0, sag = Infinity;
+      for (const [t0, y0] of rests) for (const [t1, y1] of rests) {
+        if (t0 > .5 || t1 <= .5) continue;
+        const k = (y1 - y0) / (t1 - t0), at = t => y0 + k * (t - t0);
+        if (at(.5) < sag && rests.every(([t, y]) => y <= at(t) + 1e-6)) { sag = at(.5); a = at(0); b = at(1); }
+      }
+      // Over a trail it is either an obstacle or a roof. One hanging at head height is
+      // raised until Ada walks beneath it across the whole tread.
+      let low = Infinity, middle = 0, nearest = Infinity;
+      for (let d = 0; d <= len; d += .25) {
+        const t = d / len, [x, z] = xz(t), spine = this.graph.sampleSpine(x, z);
+        if (spine.dist > spine.width) continue;
+        const gap = MU.lerp(a, b, t) - radius(t) * .85 - .03 - this.ground(x, z);
+        low = Math.min(low, gap);
+        if (spine.dist < nearest) { nearest = spine.dist; middle = gap; }
+      }
+      if (middle > .9 && low < 1.6) { a += 1.6 - low; b += 1.6 - low; }
       const point = t => new V(...[xz(t)[0], MU.lerp(a, b, t), xz(t)[1]]);
       const yaw = Math.atan2(tip[0] - root[0], tip[1] - root[1]);
       const from = point(0), to = point(1);

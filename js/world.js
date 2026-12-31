@@ -642,7 +642,7 @@
     finalizeFoliage() {
       const graph = this.graph, plan = this.landscape.plan, b = plan.bounds, rand = this.rand;
       const { smoothstep: s } = THREE.MathUtils, P = window.QuietAscent.Placement;
-      const sample = r => [b.minX + 9 + r() * (b.maxX - b.minX - 18), b.minZ + 9 + r() * (b.maxZ - b.minZ - 18)];
+      const sample = r => [b.minX + 3 + r() * (b.maxX - b.minX - 6), b.minZ + 3 + r() * (b.maxZ - b.minZ - 6)];
       const clearings = [[plan.start, 4.5], [plan.camp, 11], [plan.tower, 12], [plan.overlook, 7], [plan.fork, 8], [plan.falls, 14],
         ...[plan.bridge.from, plan.bridge.to].map(([x, z]) => [{ x, z }, 5]), [{ x: plan.camp.seat[0], z: plan.camp.seat[1] }, 8]];
       const clear = (x, z) => clearings.some(([p, r]) => Math.hypot(x - p.x, z - p.z) < r);
@@ -797,7 +797,7 @@
       for (let layer = 0; layer < 3; layer++) {
         const radius = Math.hypot(mountain.x, mountain.z) + 20 - layer * 68;
         const palette = [[0x86687e, 0xd89f7e], [0x595874, 0x99797b], [0x274c52, 0x576a66]][layer];
-        let prev;
+        let prev, country;
         for (let i = 0; i <= 360; i++) {
           const a = i * Math.PI / 180;
           const mass = Math.max(0, 1 - Math.abs(Math.sin((a - bearing) * .5)) * 6);
@@ -830,6 +830,16 @@
             }
           }
           prev = { top, low, shoulder };
+          // Low country joins the edge of the ground to the foot of the nearest range,
+          // so there is always land behind the rim, however high the camera is.
+          if (layer === 2) {
+            const { minX, maxX, minZ, maxZ } = this.graph.plan.bounds, dx = low[0], dz = low[2] - 35;
+            const k = Math.min((dx > 0 ? maxX : minX) / dx, ((dz > 0 ? maxZ : minZ) - 35) / dz);
+            const x = THREE.MathUtils.clamp(dx * k, minX, maxX), z = THREE.MathUtils.clamp(35 + dz * k, minZ, maxZ);
+            const near = [x, this.graph.getGroundHeight(x, z) - 3, z];
+            if (country) peaks.quad(country.near, near, low, country.low, rgb(palette[0]));
+            country = { near, low };
+          }
         }
       }
       peaks.draw(this.scene, paint(this.uniforms, `
