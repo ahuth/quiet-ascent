@@ -337,7 +337,7 @@
   globalThis.THREE = savedThree;
 
   // Load the remaining modules in the order index.html gives, minus the browser-only ones.
-  const files = ['placement', 'terrain', 'builder', 'landforms', 'cliffs', 'journal', 'features', 'world', 'level', 'ui', 'main'].map(f => `js/${f}.js`);
+  const files = ['placement', 'terrain', 'builder', 'landforms', 'cliffs', 'journal', 'sketch', 'sketches', 'features', 'world', 'level', 'ui', 'main'].map(f => `js/${f}.js`);
   if (typeof load === 'function') files.forEach(f => load(f));
   else for (const file of files) require('vm').runInThisContext(require('fs').readFileSync(file, 'utf8'), { filename: file });
 
@@ -365,7 +365,7 @@
     world, level, allWallColliders: [...level.wallColliders, ...world.wallColliders],
     _gridCellSize: 12, _wallGrid: new Map(), _platGrid: new Map(),
     _camFwd: new Vector3(), _camRight: new Vector3(), _inputDir: new Vector3(),
-    camYaw: 0, ada: silent, sound: silent, ui: silent,
+    camYaw: 0, ada: silent, sound: silent, ui: silent, knowledge: {}, record() {},
     _checkCampsitesAndInteractables() {}, _spawnDust() {}, _syncAdaVisuals() {},
   });
   game._buildSpatialGrids();

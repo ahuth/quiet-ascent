@@ -96,7 +96,7 @@
         clambering: !!g.clamberState,
         campId: g.currentCamp ? g.currentCamp.id : 0,
         respawning: g.respawning,
-        modal: g.ui.noteOpen ? 'note' : g.ui.mapOpen ? 'map' : g.ui.helpOpen ? 'help' : null,
+        modal: g.ui.noteOpen ? 'note' : g.ui.mapOpen ? 'map' : g.ui.helpOpen ? 'help' : g.journal.open ? 'journal' : null,
         hasPrompt: g.hasInteractPrompt,
       };
     }
@@ -286,7 +286,7 @@
         }
       }
 
-      const modal = g.ui.noteOpen ? 'note' : g.ui.mapOpen ? 'map' : g.ui.helpOpen ? 'help' : null;
+      const modal = g.ui.noteOpen ? 'note' : g.ui.mapOpen ? 'map' : g.ui.helpOpen ? 'help' : g.journal.open ? 'journal' : null;
       let modalContent = null;
       if (modal === 'note') {
         modalContent = {
@@ -295,6 +295,8 @@
           signature: g.ui.noteSignature ? g.ui.noteSignature.textContent : '',
         };
       }
+
+      if (modal === 'journal') modalContent = { pages: g.journal.read() };
 
       // Nearby interactables
       const nearbyInteractables = [];
@@ -597,7 +599,7 @@
     reset(campIndex = 0) {
       this.game.resetToCamp(campIndex);
       if (!campIndex) {
-        this.game.knowledge = {};
+        this.game._forget();
         this.tickCount = 0;
       }
       this._updateHud();

@@ -71,6 +71,7 @@
       this.helpPressed = false;
       this.mutePressed = false;
       this.journalPressed = false;
+      this.pageStep = 0;
 
       this.onGamepadChange = null;
 
@@ -719,6 +720,7 @@
       let helpPressed = this._keyJustPressed('KeyH');
       let mutePressed = this._keyJustPressed('KeyM');
       let journalPressed = this._keyJustPressed('KeyJ');
+      this.pageStep = Number(this._keyJustPressed('ArrowRight')) - Number(this._keyJustPressed('ArrowLeft'));
 
       // 2. Gamepad polling
       let gpMoveX = 0;
@@ -763,7 +765,7 @@
         }
 
         // A / Cross (0) = Jump
-        if (btnJust(14) || btnJust(15)) this.mapStep = btnJust(15) ? 1 : -1;
+        if (btnJust(14) || btnJust(15)) this.mapStep = this.pageStep = btnJust(15) ? 1 : -1;
         if (btn(7)) this.hookHeld = true;
         if (btn(0)) jumpHeld = true;
         if (btnJust(0)) jumpPressed = true;

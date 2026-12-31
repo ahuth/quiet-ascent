@@ -58,7 +58,10 @@
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
       this.knowledge = { ...this._savedProgress?.knowledge };
-      this.journal = new QA.Journal(() => this.knowledge);
+      // Saves from before the journal was dated have no start date, and none is made up for them.
+      this.startedOn = this._savedProgress ? this._savedProgress.startedOn : Date.now();
+      this.journal = this.ui.journal = new QA.Journal(() => this.knowledge, { still: this.playtestMode, started: () => this.startedOn });
+      this.journal.onturn = () => this.sound.playPageTurn();
       this._worldReady = false;
       this._gameStarted = false;
       this._pendingStartChoice = null;
@@ -192,7 +195,9 @@
           ? parsed.camps.filter((c) => c && Number.isInteger(c.id) && c.id >= 0 && typeof c.name === 'string')
           : null;
         return {
-          knowledge: { cave: !!parsed.knowledge?.cave, map: !!parsed.knowledge?.map },
+          // Key order is the order things were found in.
+          knowledge: Object.fromEntries(Object.keys(parsed.knowledge || {}).filter(key => parsed.knowledge[key] === true && QA.Journal.knows(key)).map(key => [key, true])),
+          startedOn: Number.isFinite(parsed.startedOn) ? parsed.startedOn : undefined,
           hasHook: !!parsed.hasHook,
           maxCampId: parsed.maxCampId,
           campName: typeof parsed.campName === 'string' ? parsed.campName : '',
@@ -219,6 +224,7 @@
           : (existing && existing.camps) || null;
         const payload = {
           knowledge: { ...this.knowledge },
+          startedOn: this.startedOn,
           hasHook: this.hasHook,
           maxCampId: nextMax, campName: nextName, camps,
         };
@@ -229,8 +235,26 @@
       }
     }
 
-    _clearSave() {
+    _forget() {
       this.knowledge = {};
+      this.startedOn = Date.now();
+      this.journal.clear();
+    }
+
+    // Ada has come across something. It goes in the journal once.
+    record(key) {
+      const isNew = !this.knowledge[key];
+      this.knowledge[key] = true;
+      this._saveProgress(this.highestCampId, this.currentCamp.name);
+      if (!isNew) return;
+      this.journal.add(key);
+      this.sound.playPencil();
+      const opens = { touch: '📖', gamepad: 'D-Pad ↑' }[this.input.lastInputMode] || 'J';
+      this.ui.showWritten(QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', opens);
+    }
+
+    _clearSave() {
+      this._forget();
       this._savedProgress = null;
       try {
         window.localStorage.removeItem(SAVE_STORAGE_KEY);
@@ -794,6 +818,7 @@
         this.ui.mapPinnedNote.addEventListener('click', () => this._openPinnedNoteFromMap());
       }
       this.ui.helpCloseBtn.addEventListener('click', () => this.ui.closeHelp());
+      this.journal.modal.querySelector('.journal-close').addEventListener('click', () => this.journal.close());
 
       this.ui.btnMute.addEventListener('click', () => {
         this.sound.init();
@@ -820,10 +845,10 @@
     }
 
     _toggleJournal() {
-      if (this.ui.noteOpen) { this.ui.closeNote(); return; }
+      if (this.journal.open) { this.journal.close(); return; }
       if (this.ui.isModalOpen() || this.hikers?.active || this.respawning || !this._gameStarted && !this.playtestMode) return;
-      this.sound.playNoteOpen();
-      this.ui.openNote(this.journal.current(), this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
+      this.sound.playPageTurn();
+      this.ui.openJournal();
     }
 
     _bindAudioUnlock() {
@@ -1221,6 +1246,7 @@
       if (this.ui.noteOpen) this.ui.closeNote();
       if (this.ui.mapOpen) this.ui.closeMap();
       if (this.ui.helpOpen) this.ui.closeHelp();
+      if (this.journal.open) this.journal.close();
       this.ui.setFade(false);
       this.ui.setLetterbox(false);
       this.ui.hideHint();
@@ -1323,10 +1349,8 @@
         }
       }
 
-      if (!this.knowledge?.cave && this.world.graph.insideCave && this.world.graph.insideCave(this.playerPos)) {
-        this.knowledge.cave = true;
-        this._saveProgress(this.highestCampId, this.currentCamp.name);
-      }
+      this._places ??= QA.Journal.places(this.world.landscape.plan, this.world.graph);
+      for (const { key, near } of this._places) if (!this.knowledge[key] && near(this.playerPos)) this.record(key);
 
       // 2. Nearest interactable
       let nearest = null;
@@ -1354,11 +1378,7 @@
             }
           }
           this.sound.playNoteOpen();
-          if (nearest.id === 'pass-map' && !this.knowledge.map) {
-            this.knowledge.map = true;
-            this._saveProgress(this.highestCampId, this.currentCamp.name);
-            this.ui.showToast('Pressed into your journal.', 3200);
-          }
+          if (nearest.id === 'pass-map') this.record('map');
           this.ui.openNote(nearest.note, this.input.gamepadConnected, this.input.gamepadType,
             this.input.lastInputMode === 'touch');
         } else if (nearest.type === 'map') {
@@ -2332,11 +2352,16 @@
         this.hikers.input(this.input);
         return;
       }
-      if (this.input.helpPressed && !this.ui.noteOpen && !this.ui.mapOpen) {
+      if (this.input.helpPressed && !this.ui.noteOpen && !this.ui.mapOpen && !this.journal.open) {
         if (this.ui.helpOpen) this.ui.closeHelp();
         else this.ui.openHelp();
       }
 
+      if (this.journal.open) {
+        this.journal.input(this.input);
+        this.ui.hideHint();
+        return; // Freeze 3D rendering while reading the journal
+      }
       if (this.input.journalPressed && !this.ui.isModalOpen()) {
         this._toggleJournal();
         return;

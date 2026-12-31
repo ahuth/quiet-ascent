@@ -2,7 +2,7 @@
 
 Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CDN.
 
-Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. J opens Ada's journal. R returns to the last camp. Gamepad and touch controls are also available.
+Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. J opens Ada's journal, where she draws the places and people she comes across. R returns to the last camp. Gamepad and touch controls are also available.
 
 See design principles in DESIGN.md.
 
@@ -24,6 +24,8 @@ See design principles in DESIGN.md.
 | `bounds` | Extent of the ground. The engine closes it in with a crag that Ada cannot pass |
 
 [Terrain](js/terrain.js) has the geometry these use. [Basin](js/landforms.js) composes them into one height grid that rendering, physics and planting all read. [Cliffs](js/cliffs.js) stands rock along every line Ada cannot cross. [Features](js/features.js) builds everything that stands on it, taking heights from the ground, a trail or the water. [MountainWorld](js/world.js) paints and plants.
+
+[Journal](js/journal.js) holds the words on each page and where it is met, taken from the plan. [Sketches](js/sketches.js) are the drawings, made with the pencil and washes in [Sketch](js/sketch.js). A new landmark needs a page, a place and a drawing.
 
 Change the geography first, then check `views`, then adjust trails and obstacles.
 

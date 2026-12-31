@@ -109,7 +109,7 @@
       grounded: true, onTerrain: true, playerYaw: Math.PI, coyoteTimer: .12, normalJumpUpgradeTimer: 0,
       jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0, input: { jumpHeld: true },
     });
-    const p = t.playerPos;
+    const p = t.playerPos, met = new Set();
     let stall = 0, jumps = 0, time = 0, walked = 0;
     for (const [x, z, exact] of points) {
       for (let i = 0; ; i++) {
@@ -131,12 +131,14 @@
         const moved = Math.hypot(p.x - px, p.z - pz);
         stall = moved * fps < 1.2 ? stall + 1 / fps : 0;
         time += 1 / fps; walked += moved;
+        for (const { key, near } of places) if (near(p)) met.add(key);
         if (t.respawning || !Number.isFinite(p.y) || i > fps * 14) {
           errors.push(`${name} ${fps} Hz ${t.respawning ? 'fell' : 'stuck'} at ${[p.x, p.y, p.z].map(n => n.toFixed(1))} toward ${x.toFixed(1)},${z.toFixed(1)}`);
           return;
         }
       }
     }
+    if ([...met].join() !== journal[name].join()) errors.push(`${name} ${fps} Hz fills the journal with ${[...met]}, not ${journal[name]}`);
     if (fps === 60) log(`${name}: ${walked.toFixed(0)} m, ${time.toFixed(0)} s, ${jumps} jumps`);
   }
 
@@ -159,13 +161,23 @@
   const canyon = trail('canyon'), pool = canyon.findIndex(([x, z]) => Math.hypot(x - 95, z + 97) < 1.5);
   const last = level.creekLandings[level.creekLandings.length - 1];
   const routes = {
-    'Radio Ridge': [...trail('timber'), ...trail('meadow'), ...crossing, ...trail('ridgeHome')],
+    'Radio Ridge': [...trail('timber'), ...trail('meadow'), ...crossing, ...trail('ridgeHome'), [camp.x - 2, camp.z + 3]],
     'Redrock Canyon': [...trail('timber'), ...canyon],
     'Secret cave': [...trail('timber'), ...canyon.slice(0, pool + 1), inside(-3, 7), inside(3, 4.6), inside(8, 1), inside(16, 0),
       inside(8, 1), inside(3, 4.6), inside(-3, 7), ...canyon.slice(pool)],
     'Creek': [...trail('timber'), [-1, 66], [-4, 61], ...level.creekLandings.map(p => [p.x, p.z, true]),
       [last.x + 6, last.z + 5], [42, -134], [camp.x - 2, camp.z + 3]],
   };
+  // The places each route puts in the journal, in the order it reaches them.
+  const places = QA.Journal.places(plan, graph);
+  const journal = {
+    'Radio Ridge': ['overlook', 'tower', 'bridge', 'camp'],
+    'Redrock Canyon': ['overlook', 'canyon', 'falls', 'camp'],
+    'Secret cave': ['overlook', 'canyon', 'falls', 'cave', 'camp'],
+    'Creek': ['overlook', 'creek', 'camp'],
+  };
+  for (const [key, page] of Object.entries(QA.Journal.pages)) if (!page.image && !QA.sketches[key]) errors.push('No drawing for the journal page ' + key);
+  for (const { key } of places) if (!QA.Journal.pages[key]) errors.push('No journal page for ' + key);
   for (const fps of [30, 60, 120]) for (const [name, points] of Object.entries(routes)) hike(name, points, fps);
 
   // Bridges carry a walker on and off at both ends, across the width of the deck, without a jump.

@@ -342,6 +342,31 @@
       osc.stop(now + 0.25);
     }
 
+    // Pencil on paper: a few short scratches.
+    playPencil() {
+      [0, .13, .22, .38].forEach((at, i) => this._playPaper(at, .07 + .03 * (i % 2), 3600 + 500 * (i % 3), 3600 - 400 * (i % 2), .16));
+    }
+
+    playPageTurn() { this._playPaper(0, .34, 900, 3200, .2); }
+
+    _playPaper(delay, length, from, to, volume) {
+      if (!this.initialized || this.muted) return;
+      const at = this.ctx.currentTime + delay, src = this.ctx.createBufferSource();
+      const filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
+      src.buffer = this._createNoiseBuffer(length);
+      filter.type = 'bandpass';
+      filter.Q.value = .9;
+      filter.frequency.setValueAtTime(from, at);
+      filter.frequency.exponentialRampToValueAtTime(to, at + length);
+      gain.gain.setValueAtTime(.001, at);
+      gain.gain.linearRampToValueAtTime(volume, at + length * .4);
+      gain.gain.linearRampToValueAtTime(.001, at + length);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.master);
+      src.start(at);
+    }
+
     playRespawn() {
       if (!this.initialized || this.muted) return;
       const now = this.ctx.currentTime;

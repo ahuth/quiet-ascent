@@ -1360,3 +1360,112 @@ html, body {
   color: #fffaf0;
   outline-offset: 2px;
 }
+
+/* Ada's journal */
+@font-face {
+  font-family: "Nanum Pen Script";
+  src: url("https://cdn.jsdelivr.net/npm/@fontsource/nanum-pen-script@5.2.5/files/nanum-pen-script-latin-400-normal.woff2") format("woff2");
+  font-display: swap;
+}
+#journal-modal { background: rgba(12, 19, 26, 0.72); }
+#journal-modal.hidden { visibility: hidden; transition: opacity .4s ease, visibility 0s .4s; }
+.journal-frame {
+  --page: min(43vw, 74dvh, 640px);
+  position: relative;
+}
+.journal-book {
+  position: relative;
+  display: flex;
+  padding: 10px 12px 13px;
+  border-radius: 10px 12px 12px 10px;
+  background: #5b3626 linear-gradient(90deg, #6b4230, #4d2c1f 49%, #37190f 50%, #4d2c1f 51%, #6b4230);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 220, 180, .14);
+  perspective: 2600px;
+  cursor: pointer;
+  touch-action: none;
+}
+.journal-side, .journal-leaf { width: var(--page); height: calc(var(--page) * 1.2); }
+.journal-page {
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  padding: calc(var(--page) * .05) calc(var(--page) * .065);
+  color: #3d3a3c;
+  font-family: "Nanum Pen Script", "Bradley Hand", "Segoe Print", cursive;
+  background-color: #f6eddb;
+  background-image: radial-gradient(circle at 85% 90%, rgba(176, 130, 74, .13), transparent 42%), radial-gradient(circle at 12% 8%, rgba(176, 130, 74, .1), transparent 36%);
+}
+/* Paper falls away into the spine. */
+.journal-page::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(270deg, rgba(70, 42, 24, .3), rgba(70, 42, 24, .07) 5%, transparent 13%);
+}
+.journal-side:nth-child(2) .journal-page::after, .forward .journal-face:not(.behind) .journal-page::after, .backward .journal-face.behind .journal-page::after { transform: scaleX(-1); }
+.journal-side:nth-child(1) .journal-page { border-radius: 5px 0 0 5px; }
+.journal-side:nth-child(2) .journal-page { border-radius: 0 5px 5px 0; }
+.journal-page h2 { font-size: 9.4cqw; font-weight: 400; line-height: 1; transform: rotate(-1.2deg); transform-origin: left; }
+.journal-page p { font-size: 6.5cqw; line-height: 1.08; }
+.journal-told p { margin-top: 1.6cqw; padding-left: 5cqw; text-indent: -4cqw; }
+.journal-told p::before { content: "– "; }
+.journal-art { display: block; width: 106%; margin: 1cqw -3% 2cqw; mix-blend-mode: multiply; }
+/* Room under a person for everything they had to say. */
+.journal-person .journal-art { width: 70%; margin: -5cqw auto 1cqw 17%; }
+.journal-person p { font-size: 6cqw; }
+.journal-person .journal-told p { margin-top: 1cqw; }
+.journal-found { display: block; width: 100%; margin: 9cqw 0 8cqw; transform: rotate(-2.2deg); filter: drop-shadow(0 2px 3px rgba(60, 40, 20, .25)); }
+.journal-words p { margin: 25cqw 5cqw 0; font-size: 9cqw; line-height: 1.15; transform: rotate(-1deg); }
+.journal-leaf { position: absolute; top: 10px; left: 50%; transform-origin: left; transform-style: preserve-3d; z-index: 1; }
+.journal-leaf.backward { left: 12px; transform-origin: right; }
+.journal-face { position: absolute; inset: 0; backface-visibility: hidden; }
+.journal-face.behind { transform: rotateY(180deg); }
+.journal-btn {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: var(--bg-dark);
+  color: #faf6ef;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.journal-btn:hover { background: #2a3a46; }
+.journal-btn[hidden] { display: none; }
+.journal-back { left: -24px; top: calc(50% - 22px); }
+.journal-next { right: -24px; top: calc(50% - 22px); }
+.journal-close { right: -16px; top: -8px; }
+
+@media (max-aspect-ratio: 11/10) {
+  .journal-frame { --page: min(86vw, 68dvh, 640px); }
+  .journal-side:nth-child(2) { display: none; }
+  .journal-book { background: #5b3626; }
+  .journal-side:nth-child(1) .journal-page { border-radius: 3px 5px 5px 3px; }
+  .journal-page::after { transform: scaleX(-1); }
+  .journal-back, .journal-next { top: auto; bottom: -56px; }
+  .journal-back { left: 0; }
+  .journal-next { right: 0; }
+}
+
+#btn-journal { position: relative; }
+#btn-journal.written { animation: scribble .8s ease-in-out; }
+#btn-journal.written::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-warm);
+}
+@keyframes scribble {
+  20%, 60% { transform: rotate(-11deg) scale(1.14); }
+  40%, 80% { transform: rotate(10deg) scale(1.14); }
+}
+@media (prefers-reduced-motion: reduce) { #btn-journal.written { animation: none; } }

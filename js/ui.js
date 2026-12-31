@@ -17,6 +17,7 @@
 
 
       this.saveToast = document.getElementById('save-toast');
+      this.saveToastMark = this.saveToast.querySelector('.toast-flame');
       this.saveToastText = document.getElementById('save-toast-text');
       this.controlHint = document.getElementById('control-hint');
       this._lastControlHintKey = '';
@@ -44,10 +45,11 @@
       this.noteOpen = false;
       this.mapOpen = false;
       this.helpOpen = false;
+      this.journal = null;
     }
 
     isModalOpen() {
-      return this.noteOpen || this.mapOpen || this.helpOpen;
+      return this.noteOpen || this.mapOpen || this.helpOpen || !!this.journal?.open;
     }
 
     setGamepadConnected(connected) {
@@ -104,7 +106,24 @@
       this.btnMute.textContent = muted ? '🔇' : '🔊';
     }
 
-    showToast(message, durationMs = 3600) {
+    openJournal() {
+      this.btnJournal.classList.remove('written');
+      this.journal.show();
+      this._releasePointerLock();
+    }
+
+    // The button is scribbled on. The words wait their turn behind anything already showing.
+    showWritten(message, key) {
+      this.btnJournal.classList.remove('written');
+      void this.btnJournal.offsetWidth;
+      this.btnJournal.classList.add('written');
+      if (this.saveToast.classList.contains('hidden')) this.showToast(message, 3200, key);
+    }
+
+    // A key in place of the star says what to press.
+    showToast(message, durationMs = 3600, key = '') {
+      this.saveToastMark.className = key ? 'keycap' : 'toast-flame';
+      this.saveToastMark.textContent = key || '✦';
       this.saveToastText.textContent = message;
       this.saveToast.classList.remove('hidden');
       if (this.toastTimer) clearTimeout(this.toastTimer);

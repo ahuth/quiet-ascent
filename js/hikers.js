@@ -1,4 +1,5 @@
 (function (QA) {
+  // A reply that tells Ada something names the line it adds to her journal.
   const hikers = [
     {
       name:'June', start:[1.8,144.2], yaw:-2.55, style:'birder',
@@ -6,8 +7,8 @@
       thoughts:['There it is again…','Three little clicks.','Why is it still on?'],
       greeting:'See the red and white tower across the valley? My handheld picks up three little clicks from it, every hour, on the hour. They closed that ridge years ago.',
       replies:[
-        ['Is someone still up there?', 'I keep wondering. The old trail’s still there. You can pick it out from the bench, winding up through the yellow grass.'],
-        ['Um, okay… what’s the rest of the valley like?', 'There’s a canyon you can’t see from here. And a creek between here and there.'],
+        ['Is someone still up there?', 'I keep wondering. The old trail’s still there. You can pick it out from the bench, winding up through the yellow grass.', 'june-trail'],
+        ['Um, okay… what’s the rest of the valley like?', 'There’s a canyon you can’t see from here. And a creek between here and there.', 'june-valley'],
       ],
     },
     {
@@ -16,9 +17,9 @@
       thoughts:['Two sections missing…','Right behind the water…','Nearly time for the clicks.'],
       greeting:'You can see the waterfall from here. I drew it for weeks before I noticed the cave.',
       replies:[
-        ['There’s a cave?', 'Behind the falls. The pool’s only shin deep, so you can walk straight through the water. Somebody left a folded paper on the shelf at the back. I put it back how I found it.'],
-        ['Can you still cross the rope bridge?', 'Two sections have dropped out. I jumped them, and I had a sketchbook under one arm. It comes down to the same camp as everything else.'],
-        ['Why is this tower still on?', 'It’s an old fire-lookout relay. There’s a rain gauge that reports in once an hour, and nobody ever came back up to switch it off.'],
+        ['There’s a cave?', 'Behind the falls. The pool’s only shin deep, so you can walk straight through the water. Somebody left a folded paper on the shelf at the back. I put it back how I found it.', 'rowan-cave'],
+        ['Can you still cross the rope bridge?', 'Two sections have dropped out. I jumped them, and I had a sketchbook under one arm. It comes down to the same camp as everything else.', 'rowan-bridge'],
+        ['Why is this tower still on?', 'It’s an old fire-lookout relay. There’s a rain gauge that reports in once an hour, and nobody ever came back up to switch it off.', 'rowan-tower'],
       ],
     },
   ];
@@ -28,7 +29,7 @@
     if (spec.style === 'artist' && knowledge && knowledge.cave) {
       replies[0] = knowledge.map
         ? ['I found the cave. And the map.', 'You kept it dry! Did you see the line running on past Cinder Ridge? Whatever that X is, it’s over the pass, in the next valley.']
-        : ['I’ve been in that cave.', 'Then you know how quiet it gets behind all that noise. Did you see the paper on the shelf at the back? Somebody drew that by hand.'];
+        : ['I’ve been in that cave.', 'Then you know how quiet it gets behind all that noise. Did you see the paper on the shelf at the back? Somebody drew that by hand.', 'rowan-cave'];
     }
     return { greeting: spec.greeting, replies };
   }
@@ -183,12 +184,13 @@
 
     responses(rows){
       this.options.replaceChildren();
-      for(const [text,reply] of rows){
+      for(const [text,reply,fact] of rows){
         const button=document.createElement('button');
         button.textContent=text;
         button.onclick=()=>{
           if(!reply) return this.close();
           this.line.textContent=reply;
+          if(fact) this.game.knowledge[fact]=true;
           this.responses([['See you on the trail.']]);
         };
         this.options.appendChild(button);
@@ -213,9 +215,11 @@
 
     close(){
       if(!this.active)return;
+      const {spec}=this.active;
       this.active.timer=10;
       this.active=null;
       this.dialog.close();
+      this.game.record(spec.name.toLowerCase());
     }
 
     update(dt){

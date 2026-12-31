@@ -491,7 +491,10 @@
       this.scene.add(glow);
       level._registerVirtualLight(paper.position.clone().add(new V(0, 1.2, 0)), 0xffb35e, 2.4, 11);
       level.interactables.push({
-        type: 'note', id: 'pass-map', position: paper.position.clone(), radius: 3.2, promptText: 'Unfold the map', note: QA.Journal.pages.map,
+        type: 'note', id: 'pass-map', position: paper.position.clone(), radius: 3.2, promptText: 'Unfold the map', note: {
+          title: 'Beyond Cinder Ridge', sketch: true,
+          body: 'Someone sketched a route past Cinder Ridge, over the high pass, to an unmarked X in the next valley.',
+        },
       });
     }
 

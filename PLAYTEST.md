@@ -59,7 +59,7 @@ Every stepping method accepts a plain `input` object (all fields optional, defau
 | `cancel` | boolean | Press Cancel (`Esc` — close modal) |
 | `help` | boolean | Toggle controls help modal |
 | `mute` | boolean | Toggle sound mute |
-| `journal` | boolean | Open or close Ada's journal (`J`) |
+| `journal` | boolean | Open or close Ada's journal (`J`). `moveX` turns its pages |
 | `preserveEdges` | boolean | Optional; if `true`, button held states carry into the next `step()` call instead of releasing between calls |
 
 > **Moveset tips:**
@@ -120,7 +120,7 @@ Returns a compact structured snapshot without advancing time:
 - `player`: `pos`, `vel`, `speed`, `yaw`, `grounded`, `surface`, `crouching`, `sliding`, `longJumping`, `clambering`, `respawning`, `headroom`
 - `camera`: `pos`, `yaw`, `pitch`, `fov`, `forward` (`[fx, fz]`), `right` (`[rx, rz]`)
 - `camp`: `currentId`, `currentName`, `highestId`, `visitedCount`, `totalCamps`
-- `ui`: `modal` (`null | 'note' | 'map' | 'help'`), `modalContent`, `interactPrompt`
+- `ui`: `modal` (`null | 'note' | 'map' | 'help' | 'journal'`), `modalContent`, `interactPrompt`
 - `nearby`: `interactables`, `campsites`, `platforms` (sorted by distance, each with `pos`, `dist`, `dy`, and `bearingDeg` relative to camera forward where `0°` = straight ahead, `+90°` = right, `-90°` = left; platforms also include `size`, `rotationY`, and `edgeDist`, the signed horizontal distance in meters from Ada to the nearest platform rim—negative when standing on it)
 
 > **Camera sign convention:** `bearingDeg` and `lookDeltaX` both use `+ = right`, so `lookDeltaX: bearingDeg * Math.PI / 180` turns the camera directly toward a target. (`camera.yaw` uses Three.js's right-handed `+ = left` convention.)
