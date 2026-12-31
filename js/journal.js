@@ -6,7 +6,6 @@
       title: 'Beyond Cinder Ridge',
       sketch: true,
       body: 'Someone sketched a route past Cinder Ridge, over the high pass, to an unmarked X in the next valley.',
-      signature: 'The corner with the name has been torn away.',
     },
   };
 
