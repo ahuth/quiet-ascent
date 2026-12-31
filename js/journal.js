@@ -3,16 +3,18 @@
 //
 // `knowledge` is the record. Its keys are pages, or things people have told her.
 (function (QA) {
+  // The words never describe the drawing. They are what it cannot show: how it felt, what
+  // she heard, what she wonders, or something worth knowing later.
   // `told` adds a line for each thing she actually heard.
   const pages = {
     overlook: {
       title: 'Hemlock Point',
-      text: 'First real view. The whole valley’s down there. There’s a red and white tower on the ridge to the left, and the summit way off behind everything.',
+      text: 'It’s a lot further than I pictured. Nice to stop for a minute, though.',
       alt: 'The valley from a bench: a striped tower on a ridge, a creek, orange cliffs and the snowy summit.',
     },
     june: {
       title: 'June',
-      text: 'Met June at the overlook, with a handheld radio. The red and white tower sends out three little clicks, every hour, on the hour. That ridge has been closed for years.',
+      text: 'Met June, who’s been listening to that tower on a handheld radio. The ridge has been closed for years. So who’s it for?',
       told: {
         'june-trail': 'The old trail still goes up there, through the yellow grass.',
         'june-valley': 'There’s a canyon you can’t see from the overlook. And a creek.',
@@ -21,7 +23,7 @@
     },
     tower: {
       title: 'The radio tower',
-      text: 'It looked tiny from the overlook. You can see a waterfall from up here, and a rope bridge further along the ridge.',
+      text: 'You can see a waterfall across the valley from up here, and a rope bridge further along the ridge.',
       alt: 'A tall red and white radio tower on a grassy hill, with a hut beside it.',
     },
     rowan: {
@@ -36,38 +38,38 @@
     },
     canyon: {
       title: 'Redrock Canyon',
-      text: 'Everything’s orange. There’s a waterfall right at the far end.',
+      text: 'You’d never know this was here from the overlook. Quiet, too, apart from the water.',
       alt: 'A stream winding between steep orange canyon walls towards a distant waterfall.',
     },
     falls: {
       title: 'The falls',
-      text: 'It hits a ledge halfway down and falls again. I got soaked just standing here.',
+      text: 'Heard it before I saw it. I’m soaked just from standing here.',
       alt: 'A tall waterfall dropping in two steps down an orange cliff into a pool, with a dark opening beside it.',
     },
     cave: {
       title: 'Behind the water',
-      text: 'There’s a cave back here. Somebody left a lamp on.',
+      text: 'Walked straight through the water to get in, so now my boots are full. Who comes all the way back here?',
       alt: 'Looking out from a dark cave through falling water, with a lamp and a paper on a rock shelf.',
     },
     map: {
       title: 'Beyond Cinder Ridge',
-      text: 'Found this in the cave. Someone sketched a way past Cinder Ridge and over the high pass, to an X in the next valley.',
+      text: 'Found this in the cave. No name on it. I don’t know what’s over there, but somebody thought it was worth drawing.',
       image: 'js/pass-map.svg',
       alt: 'A hand-drawn dotted trail leading from Cinder Ridge over the pass to an unnamed X.',
     },
     creek: {
       title: 'Up the creek',
-      text: 'No trail, just rocks and a few logs. My socks are still dry. Mostly.',
+      text: 'Probably not the sensible way up. My socks are still dry. Mostly.',
       alt: 'A creek climbing towards the mountain, with a line hopping from rock to rock.',
     },
     bridge: {
       title: 'The rope bridge',
-      text: 'Two whole sections are gone. It’s a long way down.',
+      text: 'It’s a long way down. I’ve decided not to think about it.',
       alt: 'A rope bridge with two missing sections, slung across a grey gorge.',
     },
     camp: {
       title: 'Cinder Ridge',
-      text: 'Made it to camp. The summit looks close from here. It isn’t.',
+      text: 'Made it. My feet hurt, but my head’s clearer than when I started.',
       alt: 'An orange tent and a campfire in a meadow below the snowy summit.',
     },
   };
