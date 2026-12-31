@@ -1,1 +1,2 @@
-See design principles in DESIGN.md
+- See design principles in DESIGN.md
+- When committing, don't add a co-author footer
