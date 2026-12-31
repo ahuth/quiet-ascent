@@ -41,7 +41,8 @@
       this.helpModal = document.getElementById('help-modal');
       this.helpCloseBtn = document.getElementById('help-close-btn');
 
-      this.toastTimer = null;
+      this.toasts = [];
+      this.toast = null;
       this.noteOpen = false;
       this.mapOpen = false;
       this.helpOpen = false;
@@ -108,28 +109,41 @@
 
     openJournal() {
       this.btnJournal.classList.remove('written');
+      this.dropToasts(toast => toast.key);
       this.journal.show();
       this._releasePointerLock();
     }
 
-    // The button is scribbled on. The words wait their turn behind anything already showing.
-    showWritten(message, key) {
-      this.btnJournal.classList.remove('written');
-      void this.btnJournal.offsetWidth;
-      this.btnJournal.classList.add('written');
-      if (this.saveToast.classList.contains('hidden')) this.showToast(message, 3200, key);
+    // Messages take turns, so none is lost behind another. A key in place of the star says
+    // what to press, and means there is something new in the journal.
+    showToast(message, durationMs = 3600, key = '') {
+      this.toasts.push({ message, key, left: durationMs / 1000 });
     }
 
-    // A key in place of the star says what to press.
-    showToast(message, durationMs = 3600, key = '') {
-      this.saveToastMark.className = key ? 'keycap' : 'toast-flame';
-      this.saveToastMark.textContent = key || '✦';
-      this.saveToastText.textContent = message;
-      this.saveToast.classList.remove('hidden');
-      if (this.toastTimer) clearTimeout(this.toastTimer);
-      this.toastTimer = setTimeout(() => {
-        this.saveToast.classList.add('hidden');
-      }, durationMs);
+    // Called only while the world is moving, so a message waits for a note or a page to be put away.
+    updateToasts(dt) {
+      if (this.toast) {
+        this.toast.left -= dt;
+        if (this.toast.left <= 0) this.saveToast.classList.add('hidden');
+        // Gone before the next one comes, even when they say the same thing.
+        if (this.toast.left <= -.45) this.toast = null;
+      } else if (this.toasts.length) {
+        const { message, key } = this.toast = this.toasts.shift();
+        this.saveToastMark.className = key ? 'keycap' : 'toast-flame';
+        this.saveToastMark.textContent = key || '✦';
+        this.saveToastText.textContent = message;
+        this.saveToast.classList.remove('hidden');
+        if (key) {
+          this.btnJournal.classList.remove('written');
+          void this.btnJournal.offsetWidth;
+          this.btnJournal.classList.add('written');
+        }
+      }
+    }
+
+    dropToasts(unwanted = () => true) {
+      this.toasts = this.toasts.filter(toast => !unwanted(toast));
+      if (this.toast && unwanted(this.toast)) this.toast.left = 0;
     }
 
     setLetterbox(active) {

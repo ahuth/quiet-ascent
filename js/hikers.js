@@ -165,6 +165,7 @@
 
     talk(p){
       this.active=p;
+      this.told=false;
       for(const other of this.people){
         if(other._bubbleVisible){other.bubble.hidden=true;other._bubbleVisible=false;}
       }
@@ -190,7 +191,7 @@
         button.onclick=()=>{
           if(!reply) return this.close();
           this.line.textContent=reply;
-          if(fact) this.game.knowledge[fact]=true;
+          if(fact && !this.game.knowledge[fact]) this.game.knowledge[fact]=this.told=true;
           this.responses([['See you on the trail.']]);
         };
         this.options.appendChild(button);
@@ -219,7 +220,7 @@
       this.active.timer=10;
       this.active=null;
       this.dialog.close();
-      this.game.record(spec.name.toLowerCase());
+      this.game.record(spec.name.toLowerCase(),this.told);
     }
 
     update(dt){

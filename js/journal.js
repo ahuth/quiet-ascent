@@ -114,7 +114,8 @@
       this.next = this.modal.querySelector('.journal-next');
       this.wide = window.matchMedia('(min-aspect-ratio: 11/10)');
       this.sheets = new Map();
-      this.fresh = [];
+      // Pages with something on them she hasn't looked at, and whether the drawing is new too.
+      this.fresh = new Map();
       this.at = 0;
       this.open = false;
       // The pencil notes on a drawing need the handwriting to be there first.
@@ -140,13 +141,13 @@
     // The first page is the line the game opens on, dated the day this climb began.
     entries() { return ['intro', ...Object.keys(this.knowledge()).filter(key => pages[key])]; }
 
-    add(key) { this.fresh.push(key); }
-    clear() { this.sheets.clear(); this.fresh = []; this.at = 0; }
+    add(key, isNew = true) { this.fresh.set(key, isNew || this.fresh.get(key)); }
+    clear() { this.sheets.clear(); this.fresh.clear(); this.at = 0; }
 
     // Opens at whatever is new, or where it was left.
     show() {
       const entries = this.entries();
-      if (this.fresh.length) this.at = entries.indexOf(this.fresh[0]);
+      if (this.fresh.size) this.at = entries.indexOf([...this.fresh.keys()][0]);
       this.at = Math.max(0, Math.min(entries.length - 1, this.at));
       this.at -= this.at % this.per;
       this.modal.classList.replace('hidden', 'visible');
@@ -248,8 +249,8 @@
 
     // A new page is drawn while she watches. After that it is simply there.
     async sketch(key) {
-      const canvas = this.sheets.get(key)?.querySelector('canvas'), isNew = this.fresh.includes(key);
-      this.fresh = this.fresh.filter(other => other !== key);
+      const canvas = this.sheets.get(key)?.querySelector('canvas'), isNew = this.fresh.get(key);
+      this.fresh.delete(key);
       if (!canvas || canvas.drawn) return;
       canvas.drawn = true;
       await this.ready;

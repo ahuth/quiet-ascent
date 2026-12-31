@@ -241,18 +241,19 @@
       this.knowledge = {};
       this.startedOn = Date.now();
       this.journal.clear();
+      this.ui.dropToasts();
     }
 
-    // Ada has come across something. It goes in the journal once.
-    record(key) {
+    // Ada has come across something, or been told more about it. It goes in the journal once.
+    record(key, told = false) {
       const isNew = !this.knowledge[key];
       this.knowledge[key] = true;
       this._saveProgress(this.highestCampId, this.currentCamp.name);
-      if (!isNew) return;
-      this.journal.add(key);
+      if (!isNew && !told) return;
+      this.journal.add(key, isNew);
       this.sound.playPencil();
       const opens = { touch: '📖', gamepad: 'D-Pad ↑' }[this.input.lastInputMode] || 'J';
-      this.ui.showWritten(QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', opens);
+      this.ui.showToast(!isNew ? 'Written in your journal' : QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', 3200, opens);
     }
 
     _clearSave() {
@@ -2455,7 +2456,10 @@
       }
 
       if (this.hikers.active) this.ui.hideHint();
-      else this._updateContextualHints(dt);
+      else {
+        this._updateContextualHints(dt);
+        if (!this.ui.isModalOpen()) this.ui.updateToasts(dt);
+      }
 
       this.level.update(dt, this.elapsedTime, this.playerPos);
       this._updateCamera(dt);
