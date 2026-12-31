@@ -167,7 +167,7 @@
       for(const other of this.people){
         if(other._bubbleVisible){other.bubble.hidden=true;other._bubbleVisible=false;}
       }
-      this.game.ui.hidePrompt();
+      this.game.interactionTarget = null;
       this.game.playerVel.set(0,0,0);
       const delta=this.game.playerPos.clone().sub(p.position);
       p.root.rotation.y=Math.atan2(delta.x,delta.z);

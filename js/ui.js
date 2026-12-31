@@ -15,9 +15,6 @@
       this.btnJournal = document.getElementById('btn-journal');
       this.noteHeading = document.getElementById('note-heading');
 
-      this.interactPrompt = document.getElementById('interact-prompt');
-      this.interactKey = document.getElementById('interact-key');
-      this.interactText = document.getElementById('interact-text');
 
       this.saveToast = document.getElementById('save-toast');
       this.saveToastText = document.getElementById('save-toast-text');
@@ -61,9 +58,9 @@
       }
     }
 
-    showControlHint(items) {
+    showHint(items, { interactive = false } = {}) {
       if (!items || items.length === 0) {
-        this.hideControlHint();
+        this.hideHint();
         return;
       }
       const key = items.map((it) => `${it.prefix || ''}:${it.key}:${it.label}`).join('|');
@@ -94,31 +91,17 @@
           this.controlHint.appendChild(wrap);
         });
       }
+      this.controlHint.classList.toggle('interactive', interactive);
       this.controlHint.classList.remove('hidden');
     }
 
-    hideControlHint() {
+    hideHint() {
+      this.controlHint.classList.remove('interactive');
       this.controlHint.classList.add('hidden');
     }
 
     setMuted(muted) {
       this.btnMute.textContent = muted ? '🔇' : '🔊';
-    }
-
-    showPrompt(text, inputMode, gamepadType) {
-      if (inputMode === 'touch') {
-        this.interactKey.textContent = 'Tap';
-      } else if (inputMode === 'gamepad') {
-        this.interactKey.textContent = gamepadType === 'playstation' ? '□' : 'X';
-      } else {
-        this.interactKey.textContent = 'E';
-      }
-      this.interactText.textContent = text;
-      this.interactPrompt.classList.remove('hidden');
-    }
-
-    hidePrompt() {
-      this.interactPrompt.classList.add('hidden');
     }
 
     showToast(message, durationMs = 3600) {

@@ -80,7 +80,7 @@
       this.benchCamDist = 9.2;
 
       // Contextual control hint progression
-      this.hasInteractPrompt = false;
+      this.interactionTarget = null;
       this.moveHintAccum = 0;
       this.lookHintAccum = 0;
       this.moveLookHintDone = false;
@@ -807,7 +807,8 @@
         else this.ui.openHelp();
       });
 
-      this.ui.interactPrompt.addEventListener('click', (e) => {
+      this.ui.controlHint.addEventListener('click', (e) => {
+        if (!e.currentTarget.classList.contains('interactive')) return;
         e.stopPropagation();
         this.input.triggerInteract();
       });
@@ -838,10 +839,14 @@
       window.addEventListener('touchstart', unlock, { passive: true });
     }
 
+    get hasInteractPrompt() {
+      return !!this.interactionTarget;
+    }
+
     _updateContextualHints(dt) {
-      if (this.ui.isModalOpen() || this.hasInteractPrompt) {
+      if (this.ui.isModalOpen()) {
         this.input.hookButton.hidden = true;
-        this.ui.hideControlHint();
+        this.ui.hideHint();
         return;
       }
 
@@ -849,9 +854,16 @@
       const isTouch = this.input.lastInputMode === 'touch';
       const isPlayStation = this.input.gamepadType === 'playstation';
 
+      if (this.interactionTarget) {
+        this.input.hookButton.hidden = true;
+        const key = isTouch ? 'Tap' : isGamepad ? (isPlayStation ? '□' : 'X') : 'E';
+        this.ui.showHint([{ key, label: this.interactionTarget.promptText }], { interactive: true });
+        return;
+      }
+
       const nearRing = this.swing || (this._nearCrossing(4));
       if (nearRing && !this.hasHook) {
-        this.ui.showControlHint([{ key:'Traverse hook', label:'Check the trail crew shelter' }]);
+        this.ui.showHint([{ key:'Traverse hook', label:'Check the trail crew shelter' }]);
         return;
       }
       this.input.hookButton.hidden = !(nearRing && isTouch && this.hasHook);
@@ -861,10 +873,10 @@
           : this.swing ? 'Release on the upswing' : 'in mid-air to swing';
         if (isTouch) {
           this.input.hookButton.textContent = transfer ? (this.swing ? 'Release and hold again' : 'Catch next ring') : this.swing ? 'Release on the upswing' : 'Press in mid-air to swing';
-          this.ui.hideControlHint();
+          this.ui.hideHint();
           return;
         }
-        this.ui.showControlHint([{key:isGamepad ? (isPlayStation ? 'R2' : 'RT') : 'Q',
+        this.ui.showHint([{key:isGamepad ? (isPlayStation ? 'R2' : 'RT') : 'Q',
           prefix: !transfer && !this.swing ? 'Press' : '', label}]);
         return;
       }
@@ -898,27 +910,27 @@
 
       if (!this.moveLookHintDone) {
         if (isTouch) {
-          this.ui.showControlHint([
+          this.ui.showHint([
             { key: 'Drag Left', label: 'Move' },
             { key: 'Swipe Right', label: 'Look' },
           ]);
         } else if (isGamepad) {
-          this.ui.showControlHint([
+          this.ui.showHint([
             { key: 'L Stick', label: 'Move' },
             { key: 'R Stick', label: 'Look' },
           ]);
         } else {
-          this.ui.showControlHint([
+          this.ui.showHint([
             { key: 'WASD', label: 'Move' },
             { key: 'Click / Drag', label: 'Look' },
           ]);
         }
       } else if (atJumpHint) {
-        this.ui.showControlHint([
+        this.ui.showHint([
           { key: isTouch ? 'Swipe Up Left (while moving)' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
         ]);
       } else {
-        this.ui.hideControlHint();
+        this.ui.hideHint();
       }
     }
 
@@ -1212,8 +1224,7 @@
       if (this.ui.helpOpen) this.ui.closeHelp();
       this.ui.setFade(false);
       this.ui.setLetterbox(false);
-      this.ui.hidePrompt();
-      this.ui.hideControlHint();
+      this.ui.hideHint();
 
       this.hookUsed = false;
       this.hookCrossing = null;
@@ -1246,7 +1257,7 @@
       this.benchCamPitchOff = 0;
       this.benchCamFov = 65;
       this.benchCamDist = 9.2;
-      this.hasInteractPrompt = false;
+      this.interactionTarget = null;
 
       this.playerPos.copy(camp.spawnPos);
       this.playerVel.set(0, 0, 0);
@@ -1330,41 +1341,35 @@
         }
       }
 
-      if (nearest) {
-        this.hasInteractPrompt = true;
-        this.ui.showPrompt(nearest.promptText, this.input.lastInputMode, this.input.gamepadType);
-        if (this.input.interactPressed) {
-          if (nearest.type === 'hook' || nearest.type === 'note') {
-            // The hut restocks with each fresh level instance, even for returning owners.
-            if (nearest.type === 'hook' && !nearest.collected) {
-              nearest.collected = true;
-              nearest.promptText = 'Read maintenance notice';
-              for (const part of this.level.hookModel) part.visible = false;
-              if (!this.hasHook) {
-                this.hasHook = true;
-                this._saveProgress(this.highestCampId, this.currentCamp.name);
-              }
-            }
-            this.sound.playNoteOpen();
-            if (nearest.id === 'pass-map' && !this.knowledge.map) {
-              this.knowledge.map = true;
+      this.interactionTarget = nearest;
+      if (nearest && this.input.interactPressed) {
+        if (nearest.type === 'hook' || nearest.type === 'note') {
+          // The hut restocks with each fresh level instance, even for returning owners.
+          if (nearest.type === 'hook' && !nearest.collected) {
+            nearest.collected = true;
+            nearest.promptText = 'Read maintenance notice';
+            for (const part of this.level.hookModel) part.visible = false;
+            if (!this.hasHook) {
+              this.hasHook = true;
               this._saveProgress(this.highestCampId, this.currentCamp.name);
-              this.ui.showToast('Pressed into your journal.', 3200);
             }
-            this.ui.openNote(nearest.note, this.input.gamepadConnected, this.input.gamepadType,
-              this.input.lastInputMode === 'touch');
-          } else if (nearest.type === 'map') {
-            this.sound.playNoteOpen();
-            this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
-          } else if (nearest.type === 'hiker') {
-            this.hikers.talk(nearest);
-          } else if (nearest.type === 'bench' && this.grounded && !this.clamberState) {
-            this._startBenchSit(nearest);
           }
+          this.sound.playNoteOpen();
+          if (nearest.id === 'pass-map' && !this.knowledge.map) {
+            this.knowledge.map = true;
+            this._saveProgress(this.highestCampId, this.currentCamp.name);
+            this.ui.showToast('Pressed into your journal.', 3200);
+          }
+          this.ui.openNote(nearest.note, this.input.gamepadConnected, this.input.gamepadType,
+            this.input.lastInputMode === 'touch');
+        } else if (nearest.type === 'map') {
+          this.sound.playNoteOpen();
+          this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
+        } else if (nearest.type === 'hiker') {
+          this.hikers.talk(nearest);
+        } else if (nearest.type === 'bench' && this.grounded && !this.clamberState) {
+          this._startBenchSit(nearest);
         }
-      } else {
-        this.hasInteractPrompt = false;
-        this.ui.hidePrompt();
       }
     }
 
@@ -1394,8 +1399,7 @@
       this.isCrouching = false;
       this.isSliding = false;
       this.isLongJumping = false;
-      this.hasInteractPrompt = false;
-      this.ui.hidePrompt();
+      this.interactionTarget = null;
     }
 
     _updateBench(dt) {
@@ -2338,7 +2342,7 @@
         if (this.input.journalPressed || this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeNote();
         }
-        this.ui.hideControlHint();
+        this.ui.hideHint();
         return; // Freeze 3D rendering while reading a note
       } else if (this.ui.mapOpen) {
         const board = this.ui.activeMapData;
@@ -2349,19 +2353,19 @@
         } else if (this.input.interactPressed || this.input.cancelPressed) {
           this.ui.closeMap();
         }
-        this.ui.hideControlHint();
+        this.ui.hideHint();
         return; // Freeze 3D rendering while viewing the trail map
       } else if (this.ui.helpOpen) {
         if (this.input.cancelPressed || this.input.jumpPressed) {
           this.ui.closeHelp();
         }
-        this.ui.hideControlHint();
+        this.ui.hideHint();
         return; // Freeze 3D rendering while viewing controls help
       } else {
         this._updatePlayer(dt);
       }
 
-      if (this.hikers.active) this.ui.hideControlHint();
+      if (this.hikers.active) this.ui.hideHint();
       else this._updateContextualHints(dt);
 
       this.level.update(dt, this.elapsedTime, this.playerPos);
