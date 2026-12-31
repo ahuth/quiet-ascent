@@ -506,14 +506,20 @@
       };
       for (const { line, wade } of this.courses) {
         const xyz = [], uv = [], ink = [], index = [], P = line.points;
+        // Seconds the current takes to get here. A pattern in (seconds - time) always
+        // runs downstream, and stretches where the water is quick instead of shearing.
+        let seconds = 0, last = 0;
         P.forEach((p, i) => {
           const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
           const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / len, nz = (b[0] - a[0]) / len;
           const steep = MU.clamp((a[2] - b[2]) / len * 1.5, 0, 1);
+          const speed = 1.5 + 4.5 * steep;
+          if (i) seconds += (line.arc[i] - line.arc[i - 1]) * 2 / (speed + last);
+          last = speed;
           for (const t of [-1, -.5, 0, .5, 1]) {
             const w = t * (p[3] + .7);
             xyz.push(p[0] + nx * w, p[2], p[1] + nz * w);
-            uv.push(w, line.arc[i]);
+            uv.push(w, seconds);
             ink.push(steep, Math.abs(t), 1);
           }
           if (i) for (let k = 0; k < 4; k++) {

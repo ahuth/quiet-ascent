@@ -123,9 +123,9 @@
     c*=.80+.34*smoothstep(-.1,.75,dot(bn,${sunDir}));
     c*=mix(vec3(.42,.50,.64),vec3(1.08,1.02,.93),light)*cool;
   `;
-  // st carries distance across and along the current. ink: steepness, edge, flow.
+  // st carries metres across the current and seconds along it. ink: steepness, edge, flow.
   const stream = `
-    vec2 a=mix(st*.45,vec2(st.x,st.y-time*(1.5+4.5*ink.x)),ink.z);
+    vec2 a=mix(st*.45,vec2(st.x,(st.y-time)*1.5),ink.z);
     float r=noise(vec2(a.x*4.6,a.y*.62)+noise(a*1.4)*1.3);
     float wave=noise(a*vec2(.9,.30)+r*.4);
     c=mix(vec3(.05,.27,.31),vec3(.20,.56,.58),wave);
