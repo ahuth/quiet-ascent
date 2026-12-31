@@ -155,6 +155,9 @@
           e.preventDefault();
         }
         this.keys[e.code] = true;
+        // Cmd+Shift is a system shortcut (macOS screenshots), not a crouch. Dropping Shift here, rather than
+        // checking for Cmd in poll(), keeps Ada standing whichever key is let go first.
+        if (e.metaKey) this.keys.ShiftLeft = this.keys.ShiftRight = false;
         this.lastInputMode = 'keyboard';
       });
 
