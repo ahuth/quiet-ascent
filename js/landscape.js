@@ -126,10 +126,6 @@ window.QuietAscent.landscape = {
     // Poles follow the trail up from the valley [x, z, lean]
     poles: [[-30, 88, .3], [-52, 74, -.2], [-78, 62, .4], [-88, 44, .1], [-103, 30, -.5], [-114, 11, .2], [-97.5, 8]] },
   camp: { name: 'Cinder Ridge', x: 72, z: -152, y: 34.5, r: 9, seat: [62.5, -157.5] },
-  // Circular retry zones below a fixed world elevation. Keep the banks above the cutoff.
-  fallZones: [
-    { name: "Kestrel rope bridge", x: -126, z: -81, radius: 16, belowY: 38 },
-  ],
   bridge: { from: [-140, -70], to: [-112, -92], y: 46, width: 2.6, sag: 1.5, gaps: [[.3, .42], [.6, .73]] },
   // Water leaves the lip, strikes a shelf, then falls to the pool. `out` faces the tower.
   falls: { x: 112, z: -103, out: [-.887, .461], pool: 21.8, shelf: 39, lip: 55, radius: 7 },

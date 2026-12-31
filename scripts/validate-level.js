@@ -349,6 +349,57 @@
     for (let i = 0; i < fps * 5 && !drop.grounded && !drop.respawning; i++) drop._updatePlayer(1 / fps);
     return drop;
   }
+  // Going into the gorge under the rope bridge, from the deck or either rim, puts Ada back
+  // on the bank and leaves her there. Walking in from the creek is allowed.
+  function plunge(fps) {
+    const line = graph.chasm, len = Math.hypot(bridge.to[0] - bridge.from[0], bridge.to[1] - bridge.from[1]);
+    const bx = (bridge.to[0] - bridge.from[0]) / len, bz = (bridge.to[1] - bridge.from[1]) / len;
+    const jumps = [];
+    for (let t = .05; t < 1; t += .05) for (const side of [-1, 1]) {
+      const end = t < .5 ? bridge.from : bridge.to;
+      jumps.push([bridge.from[0] + bx * len * t, bridge.from[1] + bz * len * t, -bz * side, bx * side, end]);
+    }
+    for (let s = 24; s < line.length; s += 6) for (const side of [-1, 1]) {
+      const p = line.at(s), d = side * (p.w + 11), x = p.x - p.tz * d, z = p.z + p.tx * d;
+      if (graph.barred(x, z) || ground(x, z) - ground(p.x, p.z) < 10) continue;
+      jumps.push([x, z, p.tz * side, -p.tx * side, [x, z]]);
+    }
+    for (const [x, z, mx, mz, bank] of jumps) for (const jump of [false, true]) {
+      const t = Object.assign(Object.create(game), {
+        playerPos: new Vector3(x, game._findSurfaceBelow(x, 1e3, z), z), safeGround: new Vector3(bank[0], ground(...bank), bank[1]),
+        playerVel: new Vector3(), grounded: true, playerYaw: 0, coyoteTimer: .1, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0,
+        crouchGraceTimer: 0, stepTimer: 0, input: { moveX: mx, moveZ: mz, jumpPressed: jump, jumpHeld: jump },
+        ada: { group: { position: new Vector3() }, triggerSquash() {} },
+      });
+      const where = `${fps} Hz from ${[x, z].map(n => n.toFixed(0))}`;
+      for (let i = 0; i < fps * 8 && !t.respawning; i++) { t._updatePlayer(1 / fps); t.input.jumpPressed = false; }
+      const p = t.playerPos;
+      if (!t.respawning) {
+        const n = line.nearest(p.x, p.z);
+        if (n && n.d < n.v(3) + 2 && p.y < ground(...bank) - 9) errors.push(`Survived the gorge at ${where}`);
+        continue;
+      }
+      t._advanceRespawn(1);
+      t.input = { moveX: 0, moveZ: 0 };
+      for (let i = 0; i < fps && !t.respawning; i++) t._updatePlayer(1 / fps);
+      if (t.respawning || p.y < ground(...bank) - 8) errors.push(`Retry leaves Ada in the gorge at ${where}`);
+    }
+    const start = line.at(line.length - 12);
+    const t = Object.assign(Object.create(game), {
+      playerPos: new Vector3(start.x, ground(start.x, start.z), start.z), safeGround: null, playerVel: new Vector3(), grounded: true, onTerrain: true,
+      playerYaw: 0, coyoteTimer: 0, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0, input: {},
+    });
+    for (let s = line.length - 15; s > 48; s -= 3) {
+      const to = line.at(s), p = t.playerPos;
+      for (let i = 0; i < fps * 3 && Math.hypot(to.x - p.x, to.z - p.z) > 1; i++) {
+        const d = Math.hypot(to.x - p.x, to.z - p.z);
+        t.input.moveX = (to.x - p.x) / d; t.input.moveZ = (to.z - p.z) / d;
+        t._updatePlayer(1 / fps);
+        if (t.respawning) { errors.push(`Walking up the gorge is a fall at ${fps} Hz, ${[p.x, p.z].map(n => n.toFixed(0))}`); return; }
+      }
+      if (Math.hypot(to.x - p.x, to.z - p.z) > 1) { errors.push(`Cannot walk the gorge at ${fps} Hz, ${[p.x, p.z].map(n => n.toFixed(0))}`); return; }
+    }
+  }
   for (const fps of [30, 60, 120]) {
     const deep = fallAt(fps, plan.tarn.x, plan.tarn.z);
     if (!deep.respawning || deep.recoveryPos) errors.push(`No camp return in tarn at ${fps} Hz`);
@@ -371,6 +422,7 @@
     if (drop.respawning || !drop.grounded || Math.abs(drop.playerPos.y - y) > .1)
       errors.push(`Cannot land a long dry drop at ${fps} Hz`);
 
+    plunge(fps);
     slip('bridge', ...bridge.from, ...bridge.to, fps);
     slip('creek', -4, 63, ...plan.creekStart, fps);
   }

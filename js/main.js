@@ -4,6 +4,7 @@
 
   const SPLASH_DURATION = 0.85;
   const RETRY_FADE = 0.24;
+  const CHASM_FALL = 8; // metres below her last bank
 
   class QuietAscentGame {
     constructor() {
@@ -1223,6 +1224,8 @@
       if (this.safeGround && this.safeGround.distanceTo(this.playerPos) < 0.5) return;
       const gradient = this.world.getTerrainGradient(x, z);
       if (y < 0 || !gradient || gradient.slope >= 0.65 || this._nearWater(x, y, z)) return;
+      // A ledge or floor she dropped to in the gorge is part of the fall. Ground she walked in on is not.
+      if (this.safeGround && y < this.safeGround.y - 3 && this.world.graph.inChasm(x, z)) return;
       if (this.safeGround) this.safeGround.copy(this.playerPos);
       else this.safeGround = this.playerPos.clone();
     }
@@ -1999,16 +2002,15 @@
       const p = this.playerPos;
       // Check hazards before a landing can replace the retry point.
       const plan = this.world.landscape.plan;
-      const inFallZone = plan.fallZones.some(zone =>
-        p.y < zone.belowY && Math.hypot(p.x - zone.x, p.z - zone.z) < zone.radius
-      );
+      // Measured from the retry point, so a retry can never land her in another fall.
+      const fellInChasm = !!this.safeGround && p.y < this.safeGround.y - CHASM_FALL && this.world.graph.inChasm(p.x, p.z);
       // Gentle respawn if Ada falls off the outer rim
       const edge = plan.bounds;
       const fellOffWorldEdge = p.y < -15 || p.x < edge.minX + 3 || p.x > edge.maxX - 3 ||
         p.z < edge.minZ + 3 || p.z > edge.maxZ - 3 || this.world.graph.vistas.some(v =>
         p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
       );
-      if (inFallZone || fellOffWorldEdge) {
+      if (fellInChasm || fellOffWorldEdge) {
         this._triggerRespawn(this.safeGround);
         return;
       }

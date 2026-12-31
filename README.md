@@ -31,6 +31,8 @@ Change the geography first, then check `views`, then adjust trails and obstacles
 
 Never author a footbridge. Route a trail across deep water and the engine adds one, sized to the banks, with the ground at each end shaped to meet the deck. Across shallow water the trail is graded down to a ford. Checks fail if a trail needs a jump anywhere except at a planned obstacle.
 
+The gorge the rope bridge crosses is a fall along its whole length: dropping 8 m below her last bank returns Ada to it. Never author a retry zone. Walking in from the creek is allowed.
+
 Running water is a hazard and returns Ada to her last bank or stone. Deep standing water returns her to camp. Mark a shallow wetland with `marsh: true` to allow wading at 55% speed. The shallow waterfall pool also permits wading.
 
 ## Checks

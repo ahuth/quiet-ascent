@@ -106,6 +106,10 @@
       });
       this.survey = new T.Survey(plan.spots);
       this.gorges = Object.values(plan.gorges).map(points => new T.Line(points, 60));
+      // The gorge the rope bridge crosses is a fall, along its whole length.
+      const { from, to } = plan.bridge, mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+      const reach = line => line.nearest(...mid)?.d ?? Infinity;
+      this.chasm = this.gorges.reduce((a, b) => reach(b) < reach(a) ? b : a);
       this.scarps = plan.scarps.map(s => {
         const line = new T.Line(s.line, 40);
         return { ...s, line, up: line.sideOf(s.up) };
@@ -397,6 +401,12 @@
       for (const bridge of this.footbridges) h = this._seatFootbridge(bridge, x, z, h);
 
       return h;
+    }
+
+    // Between the walls of the gorge under the rope bridge.
+    inChasm(x, z) {
+      const n = this.chasm.nearest(x, z);
+      return !!n && n.d < n.v(3) + 10;
     }
 
     // Metres past the line where Ada is stopped, or negative in the open. Two things
