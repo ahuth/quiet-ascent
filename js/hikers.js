@@ -6,18 +6,18 @@
       thoughts:['There it is again…','Three little clicks.','Why is it still on?'],
       greeting:'See the red and white tower across the valley? My handheld picks up three little clicks from it, every hour, on the hour. They closed that ridge years ago.',
       replies:[
-        ['Who’s still up there?', 'I keep wondering. The old trail’s still there. You can pick it out from the bench, winding up through the yellow grass.'],
-        ['What’s the rest of the valley like?', 'There’s a red canyon tucked in behind that big butte. You can’t see into it from here, but some mornings I hear it. The creek runs up the middle, if you don’t mind wet boots.'],
+        ['Is someone still up there?', 'I keep wondering. The old trail’s still there. You can pick it out from the bench, winding up through the yellow grass.'],
+        ['Um, okay… what’s the rest of the valley like?', 'There’s a canyon you can’t see from here. And a creek between here and there.'],
       ],
     },
     {
       name:'Rowan', start:[-76.5,-4], yaw:2.05, style:'artist',
       skin:0xe8b18c, hair:0x983c23, coat:0x2f8be0, trim:0x1c4c9c,
       thoughts:['Two sections missing…','Right behind the water…','Nearly time for the clicks.'],
-      greeting:'You can fit the whole valley on one page from here. That’s the old rope bridge, there’s smoke from Cinder Ridge, and that’s the waterfall, way over in the red rock. I drew it for weeks before I noticed the cave.',
+      greeting:'You can see the waterfall from here. I drew it for weeks before I noticed the cave.',
       replies:[
         ['There’s a cave?', 'Behind the falls. The pool’s only shin deep, so you can walk straight through the water. Somebody left a folded paper on the shelf at the back. I put it back how I found it.'],
-        ['Can you still cross that bridge?', 'Two sections have dropped out. I jumped them, and I had a sketchbook under one arm. It comes down to the same camp as everything else.'],
+        ['Can you still cross the rope bridge?', 'Two sections have dropped out. I jumped them, and I had a sketchbook under one arm. It comes down to the same camp as everything else.'],
         ['Why is this tower still on?', 'It’s an old fire-lookout relay. There’s a rain gauge that reports in once an hour, and nobody ever came back up to switch it off.'],
       ],
     },
