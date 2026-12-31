@@ -4,15 +4,7 @@ Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CD
 
 Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. J opens Ada's journal. R returns to the last camp. Gamepad and touch controls are also available.
 
-## The valley
-
-Ada starts in old hemlock woods at the north end and walks down to a camp at Cinder Ridge in the south. Hemlock Point looks across to a radio tower. From the valley floor there are three ways on:
-
-- **Radio Ridge** climbs through open grass to the tower, then a rope bridge with two missing sections.
-- **Redrock Canyon** follows washed-out ledges to a waterfall.
-- **The creek** has no trail. Boulders, drift logs and gravel bars lead upstream to a tarn below the camp.
-
-Nothing is required except reaching the camp. What Ada learns (`cave`, `map`) is saved as knowledge. It changes what people say and what is in her journal. The place marked on the map is not built or decided yet.
+See design principles in DESIGN.md.
 
 ## Authoring
 
