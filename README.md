@@ -25,7 +25,7 @@ See design principles in DESIGN.md.
 
 [Terrain](js/terrain.js) has the geometry these use. [Basin](js/landforms.js) composes them into one height grid that rendering, physics and planting all read. [Cliffs](js/cliffs.js) stands rock along every line Ada cannot cross. [Features](js/features.js) builds everything that stands on it, taking heights from the ground, a trail or the water. [MountainWorld](js/world.js) paints and plants.
 
-[Journal](js/journal.js) holds the words on each page and where it is met, taken from the plan. [Sketches](js/sketches.js) are the drawings, made with the pencil and washes in [Sketch](js/sketch.js). A new landmark needs a page, a place and a drawing.
+[Journal](js/journal.js) holds the words on each page and where it is met, taken from the plan. [Sketches](js/sketches.js) are the drawings, made with the pencil in [Sketch](js/sketch.js). A new landmark needs a page, a place and a drawing.
 
 Change the geography first, then check `views`, then adjust trails and obstacles.
 

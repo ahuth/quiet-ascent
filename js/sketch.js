@@ -1,5 +1,6 @@
-// Pencil and watercolour on a canvas. A drawing is a list of small marks, so the
-// same drawing can appear at once or be made stroke by stroke.
+// Drawing on a canvas by hand. A drawing is a list of small marks, so the same drawing
+// can appear at once or be made stroke by stroke. `Sketch` makes the marks, and `Pencil`
+// is how Ada uses them: quick, rough and all in one grey.
 (function (QA) {
   const SIZE = 160, tiles = new Map();
   // Paper tooth: every mark is filled with this speckle, so grain lines up across strokes.
@@ -52,40 +53,12 @@
     return out;
   }
 
-  // Pigment settles in soft patches as well as in the grain.
-  const POOL = 480;
-  function pigment(ctx, color) {
-    const key = 'wash' + color;
-    if (!tiles.has(key)) {
-      const tile = document.createElement('canvas');
-      tile.width = tile.height = POOL;
-      const ink = tile.getContext('2d'), rand = random(color.length + parseInt(color.slice(1), 16));
-      ink.fillStyle = color;
-      ink.fillRect(0, 0, POOL, POOL);
-      const image = ink.getImageData(0, 0, POOL, POOL);
-      const grids = [4, 10, 30].map(n => [n, Array.from({ length: n * n }, rand)]);
-      const soft = ([n, g], x, y) => {
-        const u = x / POOL * n, v = y / POOL * n, i = u | 0, j = v | 0, e = t => t * t * (3 - 2 * t), a = e(u - i), b = e(v - j);
-        const at = (p, q) => g[(q % n) * n + p % n];
-        return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
-      };
-      for (let i = 0; i < POOL * POOL; i++) {
-        const x = i % POOL, y = i / POOL | 0;
-        const n = .5 * soft(grids[0], x, y) + .32 * soft(grids[1], x, y) + .18 * soft(grids[2], x, y);
-        image.data[i * 4 + 3] = 255 * Math.max(.12, Math.min(1, .62 + 2.1 * (n - .5) + .34 * (rand() - .5)));
-      }
-      ink.putImageData(image, 0, 0);
-      tiles.set(key, tile);
-    }
-    return ctx.createPattern(tiles.get(key), 'repeat');
-  }
-
   class Sketch {
     constructor(seed) { this.marks = []; this.rand = random(seed); }
     vary(n) { return (this.rand() - .5) * 2 * n; }
 
     // One pull of the pencil. A hand drifts, presses unevenly and lifts at the ends.
-    line(flat, { w = 3, color = '#3d3a3c', wobble = 1.8, passes = 1, curve = true, close = false, faint = false } = {}) {
+    line(flat, { w = 3, color = '#3d3a3c', wobble = 1.8, passes = 1, curve = true, close = false, faint = false, grain } = {}) {
       for (let pass = 0; pass < passes; pass++) {
         const pts = trace(flat, { curve, close }), n = pts.length, drift = wobble * (pass ? 1.7 : 1);
         const [a, b, c, d] = [0, 0, 0, 0].map(() => this.rand() * 6.28), slip = pass ? [this.vary(1.5), this.vary(1.5)] : [0, 0];
@@ -94,7 +67,7 @@
           const off = drift * (Math.sin(i * .17 + a) + .5 * Math.sin(i * .53 + b)) + this.vary(.35);
           return [x - (qy - py) / len * off + slip[0], y + (qx - px) / len * off + slip[1]];
         });
-        const ink = [color, faint ? .0 : .12, faint ? .75 : 1.25];
+        const ink = [color, ...(grain || (faint ? [0, .75] : [.12, 1.25]))];
         for (let i = 1; i < n; i += 2) {
           const lift = Math.min(1, .4 + Math.min(i, n - i) * .16);
           const width = w * (pass ? .7 : 1) * lift * (.82 + .2 * Math.sin(i * .11 + c) + .12 * Math.sin(i * .37 + d));
@@ -107,35 +80,6 @@
             ctx.stroke();
           });
         }
-      }
-      return this;
-    }
-
-    // Loose watercolour: a few uneven layers that pool at the edge and miss the lines.
-    wash(flat, color, { strength = 1, curve = true, spill = 5 } = {}) {
-      for (let layer = 0; layer < 3; layer++) {
-        const dx = this.vary(spill), dy = this.vary(spill), a = this.rand() * 6.28, b = this.rand() * 6.28;
-        const pts = trace(flat, { curve, close: true, step: 12 }).map(([x, y], i) =>
-          [x + dx + spill * .6 * Math.sin(i * .31 + a) + this.vary(1), y + dy + spill * .6 * Math.sin(i * .23 + b) + this.vary(1)])
-          // The brush stops short of the edge of the sheet, never in a straight line.
-          .map(([x, y]) => {
-            const rx = 13 + 9 * Math.sin(y * .021 + a) + 4 * Math.sin(y * .09 + b), ry = 11 + 7 * Math.sin(x * .017 + b) + 4 * Math.sin(x * .08 + a);
-            return [Math.max(rx, Math.min(1000 - rx, x)), Math.max(ry, Math.min(700 - ry, y))];
-          });
-        this.marks.push(ctx => {
-          ctx.save();
-          ctx.globalCompositeOperation = 'multiply';
-          ctx.fillStyle = ctx.strokeStyle = pigment(ctx, color);
-          ctx.globalAlpha = Math.min(1, .36 * strength);
-          ctx.beginPath();
-          pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-          ctx.closePath();
-          ctx.fill();
-          ctx.globalAlpha = Math.min(1, .26 * strength);
-          ctx.lineWidth = 3.5;
-          ctx.stroke();
-          ctx.restore();
-        });
       }
       return this;
     }
@@ -155,40 +99,11 @@
       return this;
     }
 
-    // Shading strokes at one slant, kept inside an outline.
-    hatch(flat, { slant = -.9, gap = 11, curve = true, ...pen } = {}) {
-      const pts = trace(flat, { curve, close: true }), c = Math.cos(slant), s = Math.sin(slant);
-      const uv = pts.map(([x, y]) => [x * c + y * s, y * c - x * s]), rows = uv.map(p => p[1]);
-      for (let v = Math.min(...rows) + gap * .6; v < Math.max(...rows); v += gap * (.75 + .5 * this.rand())) {
-        const hits = [];
-        for (let i = 1; i < uv.length; i++) {
-          const [p, q] = [uv[i - 1], uv[i]];
-          if (p[1] < v !== q[1] < v) hits.push(p[0] + (q[0] - p[0]) * (v - p[1]) / (q[1] - p[1]));
-        }
-        hits.sort((p, q) => p - q);
-        for (let i = 0; i + 1 < hits.length; i += 2) {
-          const a = hits[i] + 2 + this.rand() * 5, b = hits[i + 1] - 2 - this.rand() * 9, tilt = this.vary(2);
-          if (b - a > 5) this.line([a * c - v * s, v * c + a * s, b * c - (v + tilt) * s, (v + tilt) * c + b * s], { w: 1.8, wobble: .7, faint: true, ...pen });
-        }
-      }
-      return this;
-    }
-
-    // Outline, colour and rubbing out in one go, for something solid.
+    // Outline, shading and rubbing out in one go, for something solid.
     shape(flat, color, { strength, ...pen } = {}) {
       this.rub(flat, pen);
-      if (color) this.wash(flat, color, { strength, curve: pen.curve, spill: 3 });
+      if (color) this.wash(flat, color, { strength, curve: pen.curve });
       return this.line(flat, { close: true, ...pen });
-    }
-
-    dot(x, y, rx, ry, color) {
-      this.marks.push(ctx => {
-        ctx.fillStyle = tooth(ctx, color, .55, 1.4);
-        ctx.beginPath();
-        ctx.ellipse(x, y, rx, ry, .08, 0, 6.3);
-        ctx.fill();
-      });
-      return this;
     }
 
     write(text, x, y, { size = 38, turn = -.04, color = '#3d3a3c' } = {}) {
@@ -218,6 +133,102 @@
       if (ms) requestAnimationFrame(frame); else upTo(marks.length);
     }
   }
-  Sketch.hand = '"Nanum Pen Script", "Bradley Hand", "Segoe Print", cursive';
+  // Dashed off with one pencil. Edges are separate pulls that overshoot their corners and
+  // go over themselves. A thing's colour only says how dark to shade it.
+  const LEAD = '#3f3f44';
+  const shade = hex => [1, 3, 5].reduce((sum, i, k) => sum + parseInt(hex.slice(i, i + 2), 16) / 255 * [.3, .59, .11][k], 0);
+  // Nothing real ends in a straight line at the edge of the sheet, so nothing is drawn there.
+  const rim = ([a, b], [c, d]) => Math.max(a, c) <= 22 || Math.min(a, c) >= 978 || Math.max(b, d) <= 22 || Math.min(b, d) >= 686;
+
+  class Pencil extends Sketch {
+    line(flat, { w = 3, wobble = 1.5, curve = true, close = false, faint = false } = {}) {
+      const p = [];
+      for (let i = 0; i < flat.length; i += 2) p.push([flat[i], flat[i + 1]]);
+      if (close) p.push(p[0], ...(curve ? [p[1]] : []));
+      const size = Math.max(...[0, 1].map(j => Math.max(...p.map(q => q[j])) - Math.min(...p.map(q => q[j]))));
+      // In a hurry, not every leaf gets drawn.
+      if (size > 4 && size < 14 && w < 2.1 && this.rand() < .45) return this;
+      const runs = [[p[0]]];
+      for (let i = 1; i < p.length; i++) rim(p[i - 1], p[i]) ? runs.push([p[i]]) : runs[runs.length - 1].push(p[i]);
+      for (const run of runs) if (run.length > 1) this.pull(run, size, { w: Math.min(3, .8 + w * .55), wobble: Math.min(wobble, .4 + size * .012), faint, curve });
+      return this;
+    }
+
+    pull(p, size, { curve, ...pen }) {
+      const loose = Math.min(4.5, size * .024), nudge = ([x, y]) => [x + this.vary(loose), y + this.vary(loose)];
+      for (let pass = 0; pass < (size > 90 && !pen.faint ? 2 : 1); pass++) {
+        const again = { ...pen, color: LEAD, w: pen.w * (pass ? .6 : 1), faint: pen.faint || pass > 0 };
+        if (curve || size < 14) { super.line(p.map(nudge).flat(), { ...again, curve }); continue; }
+        // Corners are where one pull stops and the next begins, never quite in the same place.
+        for (let i = 0; i < p.length - 1;) {
+          let j = i + 1;
+          while (j < p.length - 1 && Math.hypot(p[j][0] - p[i][0], p[j][1] - p[i][1]) < 34) j++;
+          const run = p.slice(i, j + 1).map(nudge), n = run.length - 1, past = (from, to) => {
+            const len = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1, by = Math.min(12, len * .1) * this.rand();
+            return [to[0] + (to[0] - from[0]) / len * by, to[1] + (to[1] - from[1]) / len * by];
+          };
+          [run[0], run[n]] = [past(run[1], run[0]), past(run[n - 1], run[n])];
+          super.line(run.flat(), { ...again, curve: false });
+          i = j;
+        }
+      }
+    }
+
+    // Dark things are rubbed over with the side of the lead, and the darkest twice.
+    wash(flat, color, { strength = 1, curve = true } = {}) {
+      const tone = (1 - shade(color)) * Math.min(1.25, .6 + strength * .4);
+      if (tone < .47) return this;
+      const soft = .1 + Math.min(.24, (tone - .47) * .5);
+      this.scribble(flat, { curve, gap: 10, w: 6.5, grain: [soft - .5, soft + .5], wobble: 1.4 });
+      if (tone > .74) this.scribble(flat, { curve, gap: 10, w: 2.4, slant: -1.05 });
+      return this;
+    }
+
+    // To and fro without lifting for a few strokes, then a little further on, not quite in line.
+    scribble(flat, { curve = true, gap, slant = -.85, ...pen }) {
+      const pts = trace(flat, { curve, close: true, step: 10 }), c = Math.cos(slant), s = Math.sin(slant);
+      const uv = pts.map(([x, y]) => [x * c + y * s, y * c - x * s]), rows = uv.map(p => p[1]), low = Math.min(...rows), high = Math.max(...rows);
+      const back = (u, v) => [u * c - v * s, v * c + u * s], strokes = [];
+      gap = Math.min(gap, (high - low) / 3);
+      for (let v = low + gap * .6; v < high - gap * .2; v += gap * (.65 + .7 * this.rand())) {
+        const hits = [];
+        for (let i = 1; i < uv.length; i++) {
+          const [p, q] = [uv[i - 1], uv[i]];
+          if (p[1] < v !== q[1] < v) hits.push(p[0] + (q[0] - p[0]) * (v - p[1]) / (q[1] - p[1]));
+        }
+        hits.sort((a, b) => a - b);
+        for (let i = 0; i + 1 < hits.length; i += 2) strokes.push([v, hits[i], hits[i + 1], hits.length === 2]);
+      }
+      // A sliver has no room to shade in.
+      const long = strokes.map(([, a, b]) => b - a).sort((a, b) => a - b)[strokes.length >> 1];
+      if (!(long > gap * 4) && !pen.grain) return this;
+      let path = [], left = 0, side = 0, tilt = 0;
+      const lift = () => { if (path.length > 1) super.line(path.flat(), { w: 1.9, color: LEAD, faint: true, wobble: .9, curve: !!pen.grain, ...pen }); path = []; };
+      for (const [v, a, b, single] of strokes) {
+        if (!single || !pen.grain && this.rand() < .6 || left-- <= 0) { lift(); left = 3 + this.rand() * 8 | 0; if (this.rand() < .5) side = 0; tilt = this.vary(.05); }
+        const len = b - a, ends = [a + Math.min(26, len * .16) * this.rand(), b - Math.min(44, len * .24) * this.rand()].map((u, k) => {
+          // Shading trails off before the edge of the sheet.
+          const [x, y] = back(u, v), near = Math.min(x, 1000 - x, y, 700 - y);
+          return near < 34 ? u + (k ? -1 : 1) * Math.min(len * .4, (34 - near) + 70 * this.rand()) : u;
+        });
+        const mid = (ends[0] + ends[1]) / 2, at = k => back(ends[k], v + (ends[k] - mid) * tilt);
+        path.push(at(side), back(mid, v + Math.min(5, len * .02)), at(1 - side));
+        side = 1 - side;
+      }
+      lift();
+      return this;
+    }
+
+    hatch(flat, { slant = -.9, gap = 11, curve = true } = {}) { return this.scribble(flat, { slant: slant + this.vary(.1), gap: gap * 1.2, curve }); }
+
+    dot(x, y, rx, ry) {
+      for (let i = 0; i < 3; i++) super.line(Array.from({ length: 9 }, (_, k) => [x + rx * (.75 - k * .08) * Math.cos(k * 1.3 + i), y + ry * (.75 - k * .08) * Math.sin(k * 1.3 + i)]).flat(), { w: 4, color: LEAD, wobble: .4 });
+      return this;
+    }
+
+    write(text, x, y, options = {}) { return super.write(text, x, y, { ...options, color: LEAD }); }
+  }
+  QA.Pencil = Pencil;
+  Sketch.hand = '"Reenie Beanie", "Bradley Hand", "Segoe Print", cursive';
   QA.Sketch = Sketch;
 })(window.QuietAscent);

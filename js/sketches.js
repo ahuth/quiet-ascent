@@ -1,8 +1,9 @@
 // What Ada draws, on a 1000 × 700 sheet. Each one follows what the player can see
 // at that spot. If a landmark changes its looks, change it here too.
 (function (QA) {
+  // What colour things are. The pencil only takes how dark to shade them from it.
   const C = {
-    line: '#3d3a3c', soft: '#77706e', purple: '#8d6f93', pine: '#4f8068', aspen: '#e6b13c', grass: '#a9ab55', dry: '#d3b04e',
+    purple: '#8d6f93', pine: '#4f8068', aspen: '#e6b13c', grass: '#a9ab55', dry: '#d3b04e',
     water: '#4a9fae', orange: '#e58a4e', red: '#d4512f', rock: '#9a97a0', trail: '#c9784c', wood: '#a86a3e', dark: '#4b4550', sky: '#a5c6d6',
   };
   const map = (flat, f) => { const out = []; for (let i = 0; i < flat.length; i += 2) out.push(...f(flat[i], flat[i + 1])); return out; };
@@ -16,7 +17,7 @@
     const snow = at([-.19, .61, -.12, .74, -.075, .9, -.02, 1, .03, .97, .065, .87, .13, .78, .17, .64, .13, .69, .1, .6, .06, .7, .02, .58, -.02, .69, -.06, .57, -.09, .68, -.14, .56]);
     const body = at([-.5, 0, -.4, .17, -.31, .34, -.24, .47, -.19, .61, -.14, .56, -.09, .68, -.06, .57, -.02, .69, .02, .58, .06, .7, .1, .6, .13, .69, .17, .64, .25, .52, .32, .36, .41, .19, .5, 0]);
     s.rub(edge, { curve: false }).wash(body, C.purple, { curve: false, strength: .95 });
-    s.line(edge, { curve: false, passes: 2, w: 3.4 });
+    s.line(edge, { curve: false, w: 3.4 });
     s.line(at([-.19, .61, -.14, .56, -.09, .68, -.06, .57, -.02, .69, .02, .58, .06, .7, .1, .6, .13, .69, .17, .64]), { curve: false, w: 2.4 });
     s.hatch(at([.02, .56, .1, .58, .17, .62, .32, .36, .47, .04, .2, .04, .09, .3]), { curve: false, slant: 1.05, gap: 13 });
     s.line(at([0, .97, .015, .84, -.005, .74]), { w: 1.6 }).line(at([-.1, .5, -.16, .34, -.13, .2]), { w: 1.6 });
@@ -34,7 +35,7 @@
       }
     }
     const outline = [x + lean, y - h * 1.03, ...left.flat(), ...right.reverse().flat()];
-    s.rub(outline, { curve: false }).wash(outline, C.pine, { curve: false, spill: Math.min(4, h * .03), strength: 1.15 });
+    s.rub(outline, { curve: false }).wash(outline, C.pine, { curve: false, strength: 1.15 });
     s.line([x + lean, y - h * 1.04, x + s.vary(1.5), y - h * .5, x, y], { w: near ? 3 : 1.8, wobble: .7 });
     for (const [a, b, c, d, e, f] of boughs) {
       s.line([a, b, c, d, e, f], { w: near ? 2.6 : 1.9, wobble: .6 });
@@ -47,7 +48,7 @@
     // A lumpy crown, never an egg.
     const n = big ? 11 : 7, crown = [];
     for (let i = 0; i < n; i++) { const a = i * 6.283 / n, k = .82 + .34 * s.rand(); crown.push(x + rx * k * Math.cos(a), top + ry * k * Math.sin(a)); }
-    s.rub(crown).wash(crown, C.aspen, { strength: 1.35, spill: Math.min(5, h * .04) });
+    s.rub(crown).wash(crown, C.aspen, { strength: 1.35 });
     s.line([x - h * .018, y, x - h * .01, y - h * .4, x + s.vary(3), top - ry * .5], { w: big ? 2.6 : 1.7, wobble: .7 }).line([x + h * .02, y, x + h * .014, y - h * .36], { w: big ? 2.6 : 1.7, wobble: .5 });
     if (big) {
       for (let i = 0; i < 5; i++) s.line([x - h * .015, y - h * (.05 + .06 * i), x + h * .006, y - h * (.055 + .06 * i)], { w: 2.6, wobble: 0 });
@@ -56,7 +57,7 @@
     // Leaves as little hooks, thicker towards the shaded side, and round the edge in broken scallops.
     for (let i = 0, count = big ? 46 : 9; i < count; i++) {
       const a = i * 2.4, r = .95 * Math.sqrt((i + .5) / count), u = x + rx * r * Math.cos(a), v = top + ry * r * Math.sin(a), q = big ? h * .02 + 2 : 3;
-      s.line([u - q, v, u, v + q * .9, u + q, v - q * .2], { w: big ? 2 : 1.5, wobble: .3, color: i % 4 ? '#8a6420' : C.line });
+      s.line([u - q, v, u, v + q * .9, u + q, v - q * .2], { w: big ? 2 : 1.5, wobble: .3 });
     }
     for (let i = 0; i < n; i++) if (s.rand() < .8) {
       const j = (i + 1) % n, [a, b, c, d] = [crown[i * 2], crown[i * 2 + 1], crown[j * 2], crown[j * 2 + 1]], k = 1.14;
@@ -88,21 +89,21 @@
     s.line(at([-.85, -.2, -.1, -.1, .85, -.12]), { w: 1.8 }).line(at([-.1, -.1, 0, .45]), { w: 1.8 });
     s.hatch(at([0, -.08, .85, -.08, .95, .35, .4, .46, .02, .46]), { curve: false, gap: 8, slant: 1.2 });
   }
-  function ripples(s, spots) { for (const [x, y, r] of spots) s.line([x - r, y, x - r * .4, y - r * .12, x + r * .2, y + r * .06, x + r, y - r * .06], { w: 2, color: '#3b7480', wobble: .8 }); }
+  function ripples(s, spots) { for (const [x, y, r] of spots) s.line([x - r, y, x - r * .4, y - r * .12, x + r * .2, y + r * .06, x + r, y - r * .06], { w: 2, wobble: .8 }); }
 
   function tower(s, x, y, h, fine = h > 250) {
     const half = t => h * (.082 - .07 * t), X = (side, t) => x + side * half(t), Y = t => y - h * t, bays = fine ? 9 : 5;
     s.rub([X(-1, 0), y, X(1, 0), y, X(1, 1), Y(1), X(-1, 1), Y(1)], { curve: false });
     for (let k = 0; k < bays; k++) {
       const a = k / bays, b = (k + 1) / bays, red = Math.floor(k / (fine ? 1.5 : 1)) % 2 === 0;
-      if (red) s.wash([X(-1, a), Y(a), X(1, a), Y(a), X(1, b), Y(b), X(-1, b), Y(b)], C.red, { curve: false, spill: fine ? 3 : 1, strength: 1.1 });
-      const pen = { w: fine ? 2.2 : 1.4, wobble: fine ? .8 : .3, curve: false, color: red ? '#8a3421' : C.line };
+      if (red) s.wash([X(-1, a), Y(a), X(1, a), Y(a), X(1, b), Y(b), X(-1, b), Y(b)], C.red, { curve: false, strength: 1.1 });
+      const pen = { w: fine ? 2.2 : 1.4, wobble: fine ? .8 : .3, curve: false };
       s.line([X(-1, a), Y(a), X(1, b), Y(b)], pen).line([X(1, a), Y(a), X(-1, b), Y(b)], pen).line([X(-1, b), Y(b), X(1, b), Y(b)], pen);
     }
-    for (const side of [-1, 1]) s.line([X(side, 0), y + 3, X(side, 1), Y(1)], { w: fine ? 4 : 2.2, passes: fine ? 2 : 1, wobble: fine ? 1 : .4, curve: false });
+    for (const side of [-1, 1]) s.line([X(side, 0), y + 3, X(side, 1), Y(1)], { w: fine ? 4 : 2.2, wobble: fine ? 1 : .4, curve: false });
     s.line([x, Y(1), x, Y(1.14)], { w: fine ? 3.4 : 2, wobble: .3 });
     if (fine) for (const t of [1.03, 1.065, 1.1]) s.line([x - h * .028, Y(t), x + h * .028, Y(t)], { w: 2, wobble: .3 });
-    s.wash(oval(x, Y(1.15), fine ? 9 : 5), C.red, { strength: 2, spill: 1 }).line(oval(x, Y(1.15), fine ? 6 : 3.4), { close: true, w: 2, wobble: .3 });
+    s.wash(oval(x, Y(1.15), fine ? 9 : 5), C.red, { strength: 2 }).line(oval(x, Y(1.15), fine ? 6 : 3.4), { close: true, w: 2, wobble: .3 });
     if (!fine) return;
     s.shape([x - h * .058, Y(.71), x + h * .058, Y(.71), x + h * .052, Y(.735), x - h * .052, Y(.735)], C.dark, { curve: false });
     for (const [u, t, r] of [[-.05, .8, .026], [.045, .66, .033], [-.055, .57, .028]]) {
@@ -122,7 +123,7 @@
   function falls(s, x, top, ledge, pool, w) {
     const upper = [x - w * .32, top, x + w * .32, top, x + w * .42, ledge, x - w * .4, ledge], lower = [x - w * .5, ledge + w * .1, x + w * .5, ledge + w * .1, x + w * .62, pool, x - w * .58, pool];
     for (const part of [upper, lower]) {
-      s.rub(part, { curve: false }).wash(part, C.water, { curve: false, spill: 3, strength: .8 });
+      s.rub(part, { curve: false }).wash(part, C.water, { curve: false, strength: .8 });
       const [a, y0, b, , c, y1, d] = part;
       for (let i = 0; i <= 5; i++) {
         const t = i / 5, edge = i % 5 === 0, u = a + (b - a) * t, v = d + (c - d) * t;
@@ -163,7 +164,7 @@
       for (const y of [0, 34, 72, 116]) s.line([985, 296 + y, 920, 326 + y * .95, 850 - y * .2, 384 + y * .75], { w: 1.8, faint: true });
       s.hatch([820, 372, 790, 430, 760, 520, 860, 535, 850, 430], { curve: false, slant: 1.3, gap: 12 });
       const knoll = [10, 610, 160, 540, 330, 502, 520, 492, 700, 510, 860, 560, 990, 630, 990, 690, 10, 690];
-      s.rub(knoll).wash(knoll, C.grass, { strength: 1.1 }).line(knoll.slice(0, 14), { w: 3.8, passes: 2 });
+      s.rub(knoll).wash(knoll, C.grass, { strength: 1.1 }).line(knoll.slice(0, 14), { w: 3.8 });
       flecks(s, 120, 900, 560, 670, 26);
       bench(s, 520, 590, 210);
       fern(s, 200, 630, 60); fern(s, 790, 645, 66); fern(s, 330, 560, 38); tuft(s, 690, 600, 34); tuft(s, 110, 640, 40);
@@ -178,7 +179,7 @@
       const hill = [700, 640, 760, 560, 850, 528, 930, 548, 985, 590, 985, 660, 700, 672];
       s.wash(hill, C.dry).line(hill.slice(0, 10), { w: 2.6 });
       tower(s, 850, 532, 240);
-      for (const side of [-1, 1]) for (const r of [24, 42, 60]) s.line([850 + side * r * .8, 256 - r * .62, 850 + side * r, 256, 850 + side * r * .8, 256 + r * .62], { w: 2.4, color: '#b04a30' });
+      for (const side of [-1, 1]) for (const r of [24, 42, 60]) s.line([850 + side * r * .8, 256 - r * .62, 850 + side * r, 256, 850 + side * r * .8, 256 + r * .62], { w: 2.4 });
       // Jacket
       const jacket = [330, 690, 338, 590, 372, 520, 430, 488, 500, 480, 570, 488, 630, 520, 664, 590, 672, 690];
       s.shape(jacket, coat, { w: 4 });
@@ -200,10 +201,10 @@
       curls(500, 212, 158, 92, 34);
       const face = [362, 296, 372, 268, 430, 244, 500, 238, 570, 244, 628, 268, 638, 296, 622, 372, 572, 424, 500, 440, 428, 424, 378, 372];
       for (const side of [-1, 1]) s.shape(oval(500 + side * 140, 318, 19, 29), skin, { strength: 1.05 });
-      s.shape(face, skin, { strength: 1.05, w: 4, passes: 2 });
+      s.shape(face, skin, { strength: 1.05, w: 4 });
       const band = [362, 262, 420, 224, 500, 214, 580, 224, 638, 262, 640, 292, 580, 258, 500, 248, 420, 258, 360, 292];
       s.shape(band, teal, { strength: 2.6, curve: false });
-      face_(s, 500, 318, { brow: '#3c2529', blush: '#d0785c', smile: 30 });
+      face_(s, 500, 318, { blush: '#d0785c', smile: 30 });
       s.hatch([600, 300, 632, 300, 618, 372, 572, 420, 530, 432, 586, 380], { slant: -1, gap: 10 });
       const scarf = [410, 446, 450, 440, 500, 452, 550, 440, 590, 446, 598, 486, 550, 506, 500, 510, 450, 506, 402, 486];
       s.shape(scarf, teal, { strength: 1.6 }).line([420, 470, 500, 484, 580, 468], { w: 1.8 });
@@ -227,7 +228,7 @@
       woods(s, 40, 300, x => 545 - x * .1, 130, { gap: .33, gold: .25 });
       woods(s, 690, 980, x => 500 + (x - 690) * .06, 120, { gap: .36, gold: .4 });
       const hill = [10, 610, 160, 560, 330, 536, 500, 526, 680, 536, 840, 572, 990, 640, 990, 692, 10, 692];
-      s.rub(hill).wash(hill, C.dry, { strength: 1.1 }).line(hill.slice(0, 14), { w: 3.6, passes: 2 });
+      s.rub(hill).wash(hill, C.dry, { strength: 1.1 }).line(hill.slice(0, 14), { w: 3.6 });
       for (const [x, y] of [[250, 590], [860, 612]]) s.line([500, 200, (500 + x) / 2 + 4, (200 + y) / 2 + 12, x, y], { w: 1.8, wobble: .6 }).shape(oval(x, y + 6, 14, 9), C.rock);
       tower(s, 500, 540, 425);
       for (const x of [462, 538]) s.shape(oval(x, 548, 17, 9), C.rock);
@@ -255,11 +256,11 @@
       for (const side of [-1, 1]) {
         const lock = map([96, 218, 150, 250, 172, 320, 160, 390, 178, 450, 150, 520, 112, 500, 100, 430, 92, 330], (u, v) => [500 + side * u, v]);
         s.shape(lock, hair, { strength: 1.5 });
-        for (let i = 0; i < 6; i++) s.line(map([112 + i * 8, 250, 122 + i * 9, 320, 108 + i * 9, 390, 122 + i * 8, 440, 114 + i * 7, 494], (u, v) => [500 + side * (u + s.vary(4)), v]), { w: 2, color: '#7d3420' });
+        for (let i = 0; i < 6; i++) s.line(map([112 + i * 8, 250, 122 + i * 9, 320, 108 + i * 9, 390, 122 + i * 8, 440, 114 + i * 7, 494], (u, v) => [500 + side * (u + s.vary(4)), v]), { w: 2 });
       }
       s.shape([410, 440, 450, 428, 500, 440, 550, 428, 590, 440, 604, 484, 550, 508, 500, 514, 450, 508, 396, 484], navy, { strength: 1.3 }).line([418, 466, 500, 482, 582, 464], { w: 1.8 });
       const face = [366, 300, 376, 236, 430, 212, 500, 206, 570, 212, 624, 236, 634, 300, 620, 374, 572, 424, 500, 440, 428, 424, 380, 374];
-      s.shape(face, skin, { w: 4, passes: 2 });
+      s.shape(face, skin, { w: 4 });
       // Fringe, then the hat over it
       s.shape([384, 268, 420, 236, 500, 230, 580, 236, 616, 268, 580, 262, 560, 282, 520, 256, 480, 280, 440, 258, 420, 284], hair, { strength: 1.4, w: 2.4 });
       s.shape([356, 222, 366, 140, 420, 82, 500, 66, 580, 82, 634, 140, 644, 222], navy, { strength: 1.5, w: 4 });
@@ -268,17 +269,17 @@
       for (let x = 366; x < 650; x += 21) s.line([x, 212 - 20 * Math.cos((x - 500) / 110), x, 242 - 18 * Math.cos((x - 500) / 110)], { w: 2 });
       s.shape(oval(500, 54, 32, 29), C.aspen, { w: 3 });
       for (let i = 0; i < 12; i++) s.line([500 + s.vary(14), 54 + s.vary(12), 500 + 34 * Math.cos(i * .52), 54 + 31 * Math.sin(i * .52)], { w: 1.8 });
-      face_(s, 500, 322, { brow: '#8a3a22', blush: '#ea8066', smile: 34 });
-      for (const [x, y] of [[418, 352], [434, 362], [446, 350], [556, 351], [570, 362], [582, 350]]) s.line(oval(x, y, 1.6, 1.6, 5), { close: true, w: 2, color: '#b56a48', wobble: 0 });
+      face_(s, 500, 322, { blush: '#ea8066', smile: 34 });
+      for (const [x, y] of [[418, 352], [434, 362], [446, 350], [556, 351], [570, 362], [582, 350]]) s.line(oval(x, y, 1.6, 1.6, 5), { close: true, w: 2, wobble: 0 });
       s.hatch([602, 304, 630, 304, 616, 374, 572, 420, 530, 432, 588, 380], { slant: -1, gap: 11 });
       // The sketchbook, waterfall and all
       const book = [540, 548, 770, 514, 806, 660, 574, 698];
-      s.rub(book, { curve: false }).wash(book, '#f3dfae', { curve: false }).line(book, { close: true, curve: false, w: 3.8, passes: 2 });
+      s.rub(book, { curve: false }).wash(book, '#f3dfae', { curve: false }).line(book, { close: true, curve: false, w: 3.8 });
       s.line([566, 554, 598, 690], { w: 2 });
       for (let i = 0; i < 8; i++) s.line(oval(549 + i * 4.4, 562 + i * 17.5, 9, 5, 7), { close: true, w: 2 });
       s.line([620, 570, 664, 562, 668, 600, 664, 660], { w: 2.4 }).line([752, 548, 712, 556, 716, 594, 724, 650], { w: 2.4 });
-      s.wash([666, 564, 710, 556, 720, 646, 668, 656], C.water, { curve: false, spill: 2 });
-      for (const x of [676, 688, 700]) s.line([x, 568, x + 2, 610, x + 7, 646], { w: 1.8, color: '#3b7480' });
+      s.wash([666, 564, 710, 556, 720, 646, 668, 656], C.water, { curve: false });
+      for (const x of [676, 688, 700]) s.line([x, 568, x + 2, 610, x + 7, 646], { w: 1.8 });
       s.line([650, 662, 690, 650, 740, 654], { w: 2 });
       s.shape([520, 592, 552, 580, 578, 592, 584, 612, 566, 630, 530, 632, 512, 616], skin, { w: 3 }).line([552, 596, 580, 600], { w: 2 }).line([550, 610, 580, 614], { w: 2 });
       s.write('Rowan’s', 730, 336, { size: 68, turn: -.07 }).write('is better', 734, 400, { size: 68, turn: -.07 }).line([826, 430, 822, 466, 784, 496], { w: 2.2 }).line([804, 476, 782, 498, 806, 502], { w: 2.2 });
@@ -319,7 +320,7 @@
       s.line([20, 380, 120, 366, 260, 372, 330, 360], { w: 2 });
       trees(s, [[0, 270, 398, 120], [1, 60, 404, 90], [0, 118, 402, 84], [1, 212, 404, 80]]);
       const rock = [30, 640, 60, 470, 160, 440, 250, 424, 330, 396, 380, 300, 420, 180, 470, 96, 560, 66, 700, 72, 860, 104, 985, 50, 985, 692, 30, 692];
-      s.shape(rock, C.orange, { curve: false, strength: 1.2, w: 3.8, passes: 2 });
+      s.shape(rock, C.orange, { curve: false, strength: 1.2, w: 3.8 });
       for (const t of [0, 1, 2, 3, 4]) s.line([985, 130 + t * 82, 860, 172 + t * 76, 740, 180 + t * 78], { w: 2 });
       for (const t of [0, 1, 2]) s.line([450 - t * 34, 200 + t * 80, 480, 212 + t * 80, 500, 208 + t * 84], { w: 2 });
       for (let x = 666; x < 742; x += 15) s.line([x, 90 + s.rand() * 30, x + s.vary(6), 300, x + s.vary(9), 480 + s.rand() * 40], { w: 1.9, faint: true });
@@ -335,8 +336,8 @@
       s.rub(pool).wash(pool, C.water, { strength: 1.4 }).line(pool, { close: true });
       ripples(s, [[560, 590, 30], [630, 584, 22], [470, 624, 24], [390, 672, 34]]);
       // Footbridge below the pool
-      for (const y of [0, 34]) s.line([262, 606 + y, 380, 598 + y, 500, 610 + y], { w: 4, color: '#6d4327' });
-      for (const x of [268, 326, 384, 440, 494]) s.line([x, 600, x, 652], { w: 3.4, color: '#6d4327', wobble: .5 });
+      for (const y of [0, 34]) s.line([262, 606 + y, 380, 598 + y, 500, 610 + y], { w: 4 });
+      for (const x of [268, 326, 384, 440, 494]) s.line([x, 600, x, 652], { w: 3.4, wobble: .5 });
       stone(s, 760, 634, 30); stone(s, 200, 652, 26); stone(s, 830, 656, 20); tuft(s, 906, 668, 40); tuft(s, 110, 664, 34);
     },
 
@@ -346,7 +347,7 @@
       woods(s, 390, 760, () => 318, 46, { gold: .5 });
       const right = [985, 150, 900, 206, 800, 280, 700, 330, 600, 344, 600, 400, 640, 470, 660, 560, 630, 692, 985, 692];
       s.rub(right, { curve: false }).wash([985, 150, 900, 206, 800, 280, 860, 300, 985, 270], C.orange, { curve: false }).wash([985, 270, 860, 300, 800, 280, 700, 330, 600, 344, 600, 400, 640, 470, 660, 560, 630, 692, 985, 692], C.grass, { curve: false, strength: .9 });
-      s.line(right.slice(0, 10), { w: 3.6, passes: 2 }).line([985, 206, 900, 250, 836, 282], { w: 2 }).line([985, 270, 900, 292, 830, 300], { w: 2 });
+      s.line(right.slice(0, 10), { w: 3.6 }).line([985, 206, 900, 250, 836, 282], { w: 2 }).line([985, 270, 900, 292, 830, 300], { w: 2 });
       const left = [15, 380, 180, 352, 340, 332, 470, 336, 600, 344, 600, 400, 480, 520, 300, 692, 15, 692];
       s.rub(left, { curve: false }).wash(left, C.grass, { curve: false, strength: .9 }).line(left.slice(0, 10), { w: 3 });
       flecks(s, 40, 330, 460, 560, 16);
@@ -364,7 +365,7 @@
       s.shape(log, C.wood, { curve: false, strength: 1.5 }).line(oval(566, 449, 6, 10, 7), { close: true, w: 2 }).line([590, 442, 640, 426], { w: 1.8 });
       stone(s, 584, 386, 16); stone(s, 556, 424, 18); stone(s, 520, 500, 34); stone(s, 462, 566, 32); stone(s, 556, 600, 44); stone(s, 392, 634, 62);
       const hops = [392, 590, 430, 520, 458, 540, 482, 460, 514, 474, 530, 392, 560, 404, 580, 340, 586, 366];
-      for (let i = 0; i + 5 < hops.length; i += 4) s.line(hops.slice(i, i + 6), { w: 2.4, color: '#b04a30', wobble: .6 });
+      for (let i = 0; i + 5 < hops.length; i += 4) s.line(hops.slice(i, i + 6), { w: 2.4, wobble: .6 });
       s.write('hop', 262, 528, { size: 50 }).write('hop', 366, 432, { size: 44 }).write('hop', 484, 356, { size: 38 });
       tuft(s, 860, 480, 40); tuft(s, 900, 620, 48); fern(s, 830, 580, 46); tuft(s, 90, 610, 44); pine(s, 930, 420, 150);
     },
@@ -380,7 +381,7 @@
       for (let x = 40; x < 980; x += 34 + s.rand() * 26) s.line([x, 296 + s.vary(8), x + s.vary(12), 400, x + s.vary(18), 470 + s.rand() * 110], { w: 2, faint: true });
       s.hatch([15, 300, 300, 292, 330, 680, 180, 596, 15, 516], { curve: false, slant: 1.4, gap: 14 });
       s.line([300, 380, 420, 396, 540, 386], { w: 1.8 }).line([640, 450, 760, 440, 850, 456], { w: 1.8 });
-      woods(s, 380, 690, () => 690, 84, { gap: .4, gold: .1 });
+      woods(s, 380, 690, () => 690, 66, { gap: .4, gold: .1 });
       // The near bank, then the bridge between the posts
       const near = [15, 470, 120, 452, 230, 470, 280, 530, 262, 610, 300, 692, 15, 692];
       s.shape(near, C.grass);
@@ -389,16 +390,16 @@
       const run = (from, to, f) => Array.from({ length: 13 }, (_, i) => f(from + (to - from) * i / 12)).flat();
       for (const side of [-1, 1]) {
         const edge = (t, up = 0) => { const [x, y] = deck(t); return [x + side * wide(t) * .35, y + side * wide(t) * .5 - up]; };
-        s.line(run(0, 1, t => edge(t, rail(t))), { w: 3.6, color: '#6d4327' }).line(run(0, 1, t => edge(t)), { w: 3, color: '#6d4327' });
+        s.line(run(0, 1, t => edge(t, rail(t))), { w: 3.6 }).line(run(0, 1, t => edge(t)), { w: 3 });
         for (let t = .04; t < 1; t += .064) s.line([...edge(t, rail(t)), ...edge(t)], { w: 1.8, wobble: .5 });
       }
       for (let t = .015; t < 1; t += .021 - .006 * t) {
         if (gone(t)) continue;
         const [x, y] = deck(t), w = wide(t), d = 9 - 4 * t;
         const plank = [x - w * .4, y - w * .55, x - w * .4 + d, y - w * .55 - d * .3, x + w * .4 + d, y + w * .55 - d * .3, x + w * .4, y + w * .55];
-        s.wash(plank, C.wood, { curve: false, spill: 1, strength: 1.5 }).line(plank, { curve: false, close: true, w: 2, wobble: .5 });
+        s.wash(plank, C.wood, { curve: false, strength: 1.5 }).line(plank, { curve: false, close: true, w: 2, wobble: .5 });
       }
-      for (const t of [.3, .42, .6, .73]) { const [x, y] = deck(t); s.line([x, y, x + s.vary(5), y + 26, x + s.vary(9), y + 46], { w: 3.4, color: '#6d4327' }); }
+      for (const t of [.3, .42, .6, .73]) { const [x, y] = deck(t); s.line([x, y, x + s.vary(5), y + 26, x + s.vary(9), y + 46], { w: 3.4 }); }
       for (const [x, y, h, w] of [[178, 440, 170, 15], [214, 494, 180, 17], [822, 256, 78, 8], [842, 276, 82, 8]])
         s.shape([x - w / 2, y, x - w / 2, y - h, x + w / 2, y - h, x + w / 2, y], C.wood, { curve: false, strength: 1.6 });
       tuft(s, 70, 520, 44); tuft(s, 140, 610, 50); tuft(s, 226, 660, 40); fern(s, 70, 660, 56);
@@ -415,10 +416,10 @@
       s.hatch([20, 20, 985, 20, 985, 240, 760, 300, 640, 150, 390, 140, 240, 300, 20, 240], { curve: false, gap: 13, slant: .7, w: 2.4 });
       s.hatch([770, 300, 985, 240, 985, 692, 770, 640], { curve: false, gap: 12, slant: 1.5 });
       s.rub(mouth).wash(mouth, C.water, { strength: .8 }).wash([290, 600, 300, 460, 520, 420, 710, 470, 724, 600], C.aspen, { strength: .45 });
-      s.line(mouth, { w: 5, passes: 2 });
+      s.line(mouth, { w: 5 });
       for (let i = 0; i < 25; i++) {
         const x = 268 + i * 19.5, top = 140 + ((x - 510) / 240) ** 2 * 215;
-        s.line([x, top + s.rand() * 50, x + s.vary(8), 390, x + s.vary(12), 588 - s.rand() * 60], { w: 1.6 + s.rand() * 1.8, color: '#3b7480', faint: i % 3 > 0 });
+        s.line([x, top + s.rand() * 50, x + s.vary(8), 390, x + s.vary(12), 588 - s.rand() * 60], { w: 1.6 + s.rand() * 1.8, faint: i % 3 > 0 });
       }
       for (let i = 0; i < 11; i++) s.line(oval(276 + i * 46, 600 + s.vary(8), 26, 15, 6).slice(0, 10), { w: 2.2 });
       const floor = [20, 660, 140, 622, 260, 610, 500, 622, 750, 612, 880, 632, 985, 670, 985, 692, 20, 692];
@@ -426,11 +427,11 @@
       // The dry shelf, the paper and the lamp
       s.shape([640, 690, 630, 560, 700, 530, 900, 536, 944, 566, 950, 690], C.rock, { curve: false, strength: 1.4, w: 4 });
       s.line([630, 560, 760, 574, 944, 566], { w: 3 }).hatch([640, 684, 634, 572, 760, 584, 940, 576, 946, 684], { curve: false, gap: 12, slant: 1.3 });
-      s.shape([724, 550, 818, 540, 840, 558, 744, 570], '#f7e3a6', { curve: false, w: 3 }).line([760, 554, 780, 552, 800, 556], { w: 1.8, color: '#a33b28' });
+      s.shape([724, 550, 818, 540, 840, 558, 744, 570], '#f7e3a6', { curve: false, w: 3 }).line([760, 554, 780, 552, 800, 556], { w: 1.8 });
       const glow = oval(886, 500, 92, 88);
-      s.rub(oval(886, 502, 78, 74)).wash(glow, C.aspen, { strength: 1.1, spill: 9 }).wash(oval(886, 506, 48, 46), C.orange, { strength: .8 });
+      s.rub(oval(886, 502, 78, 74)).wash(glow, C.aspen, { strength: 1.1 }).wash(oval(886, 506, 48, 46), C.orange, { strength: .8 });
       s.shape([866, 546, 868, 490, 906, 490, 908, 546], '#ffd36b', { curve: false }).shape([862, 490, 886, 472, 912, 490], C.dark, { curve: false, strength: 2 });
-      s.line([872, 474, 886, 446, 902, 474], { w: 2.4 }).line([886, 536, 880, 522, 887, 506, 893, 522, 886, 536], { w: 2.4, color: C.red });
+      s.line([872, 474, 886, 446, 902, 474], { w: 2.4 }).line([886, 536, 880, 522, 887, 506, 893, 522, 886, 536], { w: 2.4 });
     },
 
     camp(s) {
@@ -445,14 +446,14 @@
       s.rub(field).wash(field, C.grass, { strength: 1.1 }).line(field.slice(0, 10));
       trees(s, [[0, 770, 460, 190], [0, 850, 470, 220], [1, 916, 480, 210], [0, 966, 474, 190], [1, 90, 474, 130], [0, 40, 470, 110]]);
       // Tent
-      s.shape([520, 590, 596, 452, 628, 448, 712, 474, 776, 578, 690, 610], C.orange, { curve: false, w: 4, strength: 1.5, passes: 2 });
+      s.shape([520, 590, 596, 452, 628, 448, 712, 474, 776, 578, 690, 610], C.orange, { curve: false, w: 4, strength: 1.5 });
       s.line([628, 448, 690, 610], { w: 3 }).shape([566, 602, 604, 478, 648, 606], C.dark, { curve: false, strength: 1.8 });
       s.hatch([640, 466, 712, 478, 772, 576, 694, 604], { curve: false, gap: 12, slant: 1 });
       s.line([520, 590, 486, 610], { w: 2 }).line([776, 578, 810, 594], { w: 2 }).line([596, 452, 584, 436], { w: 3 }).line([628, 448, 634, 432], { w: 3 });
       // Fire, its smoke, and the two logs
       flecks(s, 40, 960, 490, 670, 34);
-      s.rub(oval(376, 566, 62, 58)).wash(oval(376, 566, 70, 62), C.aspen, { strength: .9, spill: 8 });
-      s.shape([346, 606, 338, 570, 360, 542, 366, 562, 382, 516, 396, 556, 410, 546, 416, 580, 404, 608], C.orange, { strength: 1.6, color: '#8a3421' }).line([366, 604, 366, 582, 380, 558, 390, 584, 386, 604], { color: C.red, w: 2.4 });
+      s.rub(oval(376, 566, 62, 58)).wash(oval(376, 566, 70, 62), C.aspen, { strength: .9 });
+      s.shape([346, 606, 338, 570, 360, 542, 366, 562, 382, 516, 396, 556, 410, 546, 416, 580, 404, 608], C.orange, { strength: 1.6 }).line([366, 604, 366, 582, 380, 558, 390, 584, 386, 604], { w: 2.4 });
       for (let i = 0; i < 8; i++) stone(s, 376 + 56 * Math.cos(i * .785), 612 + 17 * Math.sin(i * .785), 13);
       s.line([380, 498, 366, 460, 396, 420, 374, 380, 402, 330, 386, 290], { w: 2.4, faint: true }).line([392, 496, 384, 456, 412, 414, 392, 372, 420, 318], { w: 2, faint: true });
       for (const [x, y, k] of [[176, 612, -.16], [440, 640, .1]]) {
@@ -466,14 +467,14 @@
   };
 
   // Dots for eyes, as everyone on this mountain has.
-  function face_(s, x, y, { brow, blush, smile }) {
+  function face_(s, x, y, { blush, smile }) {
     for (const side of [-1, 1]) {
       s.wash(oval(x + side * 82, y + 44, 26, 17), blush, { strength: .7 });
-      s.dot(x + side * 52, y, 11, 15, '#2a2226');
-      s.line([x + side * 30, y - 34, x + side * 54, y - 44, x + side * 80, y - 34], { w: 6, color: brow });
+      s.dot(x + side * 52, y, 11, 15);
+      s.line([x + side * 30, y - 34, x + side * 54, y - 44, x + side * 80, y - 34], { w: 6 });
     }
     s.line([x - 5, y + 12, x - 13, y + 32, x + 6, y + 36], { w: 3 });
-    s.line([x - smile, y + 62, x - smile * .4, y + 72, x + smile * .4, y + 72, x + smile, y + 60], { w: 3.6, color: '#5c2a26' });
+    s.line([x - smile, y + 62, x - smile * .4, y + 72, x + smile * .4, y + 72, x + smile, y + 60], { w: 3.6 });
   }
 
   QA.sketches = sketches;

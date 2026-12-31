@@ -255,7 +255,7 @@
       await this.ready;
       const ctx = canvas.getContext('2d'), seed = [...key].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0) | 0, 5);
       ctx.scale(canvas.width / 1000, canvas.width / 1000);
-      const sketch = new QA.Sketch(seed);
+      const sketch = new QA.Pencil(seed);
       QA.sketches[key](sketch);
       sketch.draw(ctx, isNew && !this.still ? 2600 : 0);
     }
