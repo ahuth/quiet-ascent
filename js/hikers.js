@@ -12,7 +12,7 @@
     },
     {
       name:'Rowan', start:[-76.5,-4], yaw:2.05, style:'artist',
-      skin:0xe8b18c, hair:0x983c23, coat:0x49735a, trim:0x692f48,
+      skin:0xe8b18c, hair:0x983c23, coat:0x2f8be0, trim:0x1c4c9c,
       thoughts:['Two sections missing…','Right behind the water…','Nearly time for the clicks.'],
       greeting:'You can fit the whole valley on one page from here. That’s the old rope bridge, there’s smoke from Cinder Ridge, and that’s the waterfall, way over in the red rock. I drew it for weeks before I noticed the cave.',
       replies:[
@@ -101,7 +101,7 @@
       }
     }else{
       part(head,trim,0,.241,0,.334,.22,.31);
-      part(head,0x9d4960,0,.152,0,.349,.089,.326);
+      part(head,0x74b9f2,0,.152,0,.349,.089,.326);
       part(head,0xe9b357,0,.479,0,.085,.085,.085);
       for(const side of [-1,1]) for(let i=0;i<6;i++)
         part(head,hair,side*(.25+.036*Math.sin(i)),.085-i*.069,.012,.1,.104,.142);
