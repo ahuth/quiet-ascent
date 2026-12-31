@@ -2,7 +2,7 @@
 
 Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CDN.
 
-Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. J opens Ada's journal, where she draws the places and people she comes across. R returns to the last camp. Gamepad and touch controls are also available.
+Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. In conversation, the number keys pick a reply. J opens Ada's journal, where she draws the places and people she comes across. R returns to the last camp. Gamepad and touch controls are also available.
 
 See design principles in DESIGN.md.
 

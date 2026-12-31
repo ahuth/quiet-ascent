@@ -126,13 +126,18 @@
       this.options=this.dialog.querySelector('.responses');
       this.dialog.querySelector('.leave-chat').onclick=()=>this.close();
       this.dialog.oncancel=e=>{e.preventDefault();this.close();};
-      this.dialog.onkeydown=e=>{
-        if(e.repeat)return;
+      // On the window, so keys still work after a click on the speech takes focus off the replies.
+      window.addEventListener('keydown',e=>{
+        if(!this.active || e.repeat || e.ctrlKey || e.metaKey || e.altKey)return;
+        const digit=/^(?:Digit|Numpad)([1-9])$/.exec(e.code);
         if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
           e.preventDefault();
           this.select(/Up|Left/.test(e.key)?-1:1);
+        }else if(digit && this.options.children[digit[1]-1]){
+          e.preventDefault();
+          this.options.children[digit[1]-1].click();
         }
-      };
+      });
       this.people=hikers.map(spec=>{
         const model=makeHiker(spec);
         const bubble=document.createElement('div');
@@ -185,9 +190,13 @@
 
     responses(rows){
       this.options.replaceChildren();
-      for(const [text,reply,fact] of rows){
+      for(const [i,[text,reply,fact]] of rows.entries()){
         const button=document.createElement('button');
-        button.textContent=text;
+        const key=document.createElement('span');
+        key.className='reply-key';
+        key.textContent=i+1+'.';
+        button.append(key,text);
+        button.setAttribute('aria-keyshortcuts',i+1);
         button.onclick=()=>{
           if(!reply) return this.close();
           this.line.textContent=reply;
