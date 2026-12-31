@@ -151,12 +151,27 @@
       this.open = true;
       this.held = true;
       this.lay();
+      this.grow(1);
+    }
+
+    // The page grows out of the book in her hand, or shrinks back to it.
+    grow(way) {
+      this.growing?.cancel();
+      if (this.still || !this.from) return;
+      const frame = this.modal.querySelector('.journal-frame');
+      const small = { transform: `translate(${this.from.x - innerWidth / 2}px, ${this.from.y - innerHeight / 2}px) scale(.12)`, opacity: 0 };
+      const full = { transform: 'none', opacity: 1 };
+      this.growing = frame.animate(way > 0 ? [small, { opacity: 1, offset: .5 }, full] : [full, { opacity: 1, offset: .5 }, small],
+        { duration: way > 0 ? 240 : 190, easing: way > 0 ? 'cubic-bezier(.2,.7,.3,1)' : 'ease-in', fill: way > 0 ? 'none' : 'forwards' });
     }
 
     close() {
+      if (!this.open) return;
       this.leaf?.finish();
+      this.grow(-1);
       this.modal.classList.replace('visible', 'hidden');
       this.open = false;
+      this.onclose?.();
     }
 
     // Puts the current pages in the book.

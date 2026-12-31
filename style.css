@@ -1368,7 +1368,8 @@ html, body {
   font-display: swap;
 }
 #journal-modal { background: rgba(12, 19, 26, 0.72); }
-#journal-modal.hidden { visibility: hidden; transition: opacity .4s ease, visibility 0s .4s; }
+#journal-modal { transition: opacity .2s ease; }
+#journal-modal.hidden { visibility: hidden; transition: opacity .2s ease, visibility 0s .2s; }
 .journal-frame {
   --page: min(43vw, 74dvh, 640px);
   position: relative;

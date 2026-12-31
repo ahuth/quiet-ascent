@@ -227,6 +227,22 @@
       this.leftArm.add(lSleeve, lHand);
       this.torso.add(this.leftArm);
 
+      // Her journal, out of sight in the pack until she reaches for it
+      this.book = new THREE.Group();
+      this.book.position.y = -0.32;
+      this.book.visible = false;
+      this.bookHalves = [1, -1].map((side) => {
+        const half = new THREE.Group();
+        const cover = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.23, 0.01), new THREE.MeshToonMaterial({ color: 0x7a452f, gradientMap: rampSoft }));
+        cover.position.set(0.085, 0, side * 0.021);
+        const leaves = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.21, 0.016), new THREE.MeshToonMaterial({ color: 0xf6eddb, gradientMap: rampSoft }));
+        leaves.position.set(0.079, 0, side * 0.0085);
+        half.add(cover, leaves);
+        this.book.add(half);
+        return half;
+      });
+      this.leftArm.add(this.book);
+
       this.rightArm = new THREE.Group();
       this.rightArm.position.set(0.2, 0.15, 0);
       const rSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.26, 8), matTunic);
@@ -518,6 +534,29 @@
       this.trailLine.visible = false;
       this.trailLine.frustumCulled = false;
       scene.add(this.trailLine);
+    }
+
+    get joints() {
+      return [this.torso, this.headGroup, this.leftArm, this.rightArm, this.leftLeg, this.rightLeg,
+        this.leftKnee, this.rightKnee, this.leftFoot, this.rightFoot].map(part => part.rotation);
+    }
+
+    // Laid over whatever pose she is in. 0 is empty handed, 1 is reading: up and back over
+    // the shoulder into the pack, then round to the front, where the book falls open.
+    // `twist` turns her from the waist, for when her feet have to stay put.
+    takeJournal(k, twist = 0) {
+      const { lerp, smoothstep } = THREE.MathUtils, reach = smoothstep(k, 0, 0.42), hold = smoothstep(k, 0.42, 0.92), open = smoothstep(k, 0.62, 1);
+      const arm = this.leftArm.rotation, head = this.headGroup.rotation;
+      arm.x = lerp(lerp(arm.x, -4.25, reach), -1.3, hold);
+      arm.z = lerp(lerp(arm.z, 0.2, reach), 0.55, hold) - 0.45 * Math.sin(Math.PI * reach) - 0.75 * Math.sin(Math.PI * hold);
+      this.torso.rotation.y = twist * smoothstep(k, 0, 1) + 0.16 * reach * (1 - hold);
+      head.x = lerp(head.x, 0.3, hold);
+      this.book.visible = k > 0.36;
+      // However the arm turns, the book stays upright, then leans back to be read.
+      this.book.quaternion.setFromEuler(arm).invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.6 * hold, 0, 0)));
+      this.bookHalves[0].rotation.y = 0.2 * open;
+      this.bookHalves[1].rotation.y = (Math.PI - 0.2) * open;
+      for (const half of this.bookHalves) half.position.x = -0.085 * (1 - open);
     }
 
     triggerSquash(amount) {

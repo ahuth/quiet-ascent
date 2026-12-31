@@ -62,6 +62,8 @@
       this.startedOn = this._savedProgress ? this._savedProgress.startedOn : Date.now();
       this.journal = this.ui.journal = new QA.Journal(() => this.knowledge, { still: this.playtestMode, started: () => this.startedOn });
       this.journal.onturn = () => this.sound.playPageTurn();
+      this.journal.onclose = () => { if (this.reach) this.reach.way = -1; };
+      this.reach = null; // Ada getting her journal out, or putting it away
       this._worldReady = false;
       this._gameStarted = false;
       this._pendingStartChoice = null;
@@ -846,9 +848,60 @@
 
     _toggleJournal() {
       if (this.journal.open) { this.journal.close(); return; }
+      if (this.reach) { this.reach.way *= -1; return; }
       if (this.ui.isModalOpen() || this.hikers?.active || this.respawning || !this._gameStarted && !this.playtestMode) return;
       this.sound.playPageTurn();
-      this.ui.openJournal();
+      // Busy hands, or no wish for movement: straight to the page.
+      const busy = !this.grounded || this.clamberState || this.swing || this.isSliding || this.benchState && this.benchState.phase !== 'seated';
+      this.journal.from = null;
+      if (busy || this.journal.still) { this.ui.openJournal(); return; }
+      this.playerVel.set(0, 0, 0);
+      // She turns side-on, so the book can be seen in front of her. Facing the camera already, she stays as she is.
+      const away = Math.atan2(this.playerPos.x - this.camera.position.x, this.playerPos.z - this.camera.position.z);
+      const facing = Math.atan2(Math.sin(this.playerYaw - away), Math.cos(this.playerYaw - away));
+      const turn = Math.abs(facing) > 1.35 ? 0 : (facing > .3 ? 1.35 : -1.35) - facing;
+      this.reach = {
+        turnBy: this.benchState ? THREE.MathUtils.clamp(turn, -1.1, 1.1) : turn,
+        k: 0, way: 1, age: 0, pos: this.camera.position.clone(), turn: this.camera.quaternion.clone(),
+        pose: this.ada.joints.map(({ x, y, z }) => [x, y, z]),
+      };
+    }
+
+    // The world waits while she gets the book out. The camera only travels between where
+    // it was and Ada, which is already clear, and goes back exactly the way it came.
+    _updateReach(dt) {
+      const r = this.reach, { smoothstep, lerp } = THREE.MathUtils;
+      r.age += dt;
+      r.k = THREE.MathUtils.clamp(r.k + r.way * dt / (r.way > 0 ? .42 : .32), 0, 1);
+      this._syncAdaVisuals(dt);
+      // Ease out of a stride instead of snapping upright.
+      const settle = smoothstep(r.age, 0, .16);
+      this.ada.joints.forEach((joint, i) => joint.set(...r.pose[i].map((from, j) => lerp(from, joint.toArray()[j], settle))));
+      const seated = !!this.benchState;
+      this.ada.takeJournal(r.k, seated ? r.turnBy : 0);
+      if (!seated) this.ada.group.rotation.y += r.turnBy * smoothstep(r.k, 0, .9);
+
+      const chest = this.playerPos.clone().setY(this.playerPos.y + (this.benchState ? 1 : .88)), near = smoothstep(r.k, 0, 1);
+      const travel = Math.max(0, 1 - 2.1 / r.pos.distanceTo(chest));
+      this.camera.position.lerpVectors(r.pos, chest, travel * near);
+      this.camera.lookAt(chest);
+      this.camera.quaternion.slerpQuaternions(r.turn, this.camera.quaternion.clone(), near);
+
+      if (r.k === 1 && r.way > 0) {
+        if (this.ui.isModalOpen()) r.way = -1;
+        else {
+          this.scene.updateMatrixWorld();
+          this.camera.updateMatrixWorld();
+          const at = this.ada.book.getWorldPosition(new THREE.Vector3()).project(this.camera);
+          this.journal.from = { x: (at.x + 1) / 2 * innerWidth, y: (1 - at.y) / 2 * innerHeight };
+          this.ui.openJournal();
+        }
+      } else if (r.k === 0 && r.way < 0) this._endReach();
+    }
+
+    _endReach() {
+      this.reach = null;
+      this.ada.takeJournal(0);
     }
 
     _bindAudioUnlock() {
@@ -1247,6 +1300,7 @@
       if (this.ui.mapOpen) this.ui.closeMap();
       if (this.ui.helpOpen) this.ui.closeHelp();
       if (this.journal.open) this.journal.close();
+      if (this.reach) this._endReach();
       this.ui.setFade(false);
       this.ui.setLetterbox(false);
       this.ui.hideHint();
@@ -2364,6 +2418,13 @@
       }
       if (this.input.journalPressed && !this.ui.isModalOpen()) {
         this._toggleJournal();
+        if (!this.reach) return;
+      }
+      if (this.reach) {
+        this._updateReach(dt);
+        this.ui.hideHint();
+        this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, false, this.camera);
+        if (render) this.renderer.render(this.scene, this.camera);
         return;
       }
       if (this.ui.noteOpen) {
