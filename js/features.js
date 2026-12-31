@@ -308,12 +308,12 @@
 
     // ----------------------------------------------------------------- BUILT
     ropeBridge() {
-      const { from, to, y, width, sag, gaps } = this.plan.bridge, { limb, level } = this;
-      const len = Math.hypot(to[0] - from[0], to[1] - from[1]), yaw = Math.atan2(to[0] - from[0], to[1] - from[1]);
+      const { from, to, width, gaps } = this.plan.bridge, { limb, level, graph } = this, span = graph.ropeBridge;
+      const { y, length: len } = span, yaw = Math.atan2(span.tx, span.tz);
       const c = Math.cos(yaw), s = Math.sin(yaw);
-      const deck = t => y + .05 - sag * (1 - (2 * t - 1) ** 2);
+      const deck = t => graph.deckAt(span, t * len);
       const P = (t, side, h) => new V(MU.lerp(from[0], to[0], t) + c * side, deck(t) + h, MU.lerp(from[1], to[1], t) - s * side);
-      const count = Math.round(len / .5), missing = t => gaps.some(([a, b]) => t > a && t < b);
+      const count = Math.round(len / span.board), missing = t => gaps.some(([a, b]) => t > a && t < b);
       for (let i = 0; i < count; i++) {
         const t = (i + .5) / count;
         if (missing(t)) continue;

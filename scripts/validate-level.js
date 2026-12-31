@@ -66,7 +66,7 @@
   const front = graph.fallsPoint(-1, 0, 0), high = graph.fallsPoint(4, 0, 0);
   const water = [...column(front.x, front.z, falls.pool + 1, falls.shelf), ...column(high.x, high.z, falls.shelf + 1, falls.lip - 1)];
   const deck = [.05, .2, .35, .5, .65, .8, .95].map(t => new Vector3(MathUtils.lerp(bridge.from[0], bridge.to[0], t),
-    bridge.y + .6 - bridge.sag * (1 - (2 * t - 1) ** 2), MathUtils.lerp(bridge.from[1], bridge.to[1], t)));
+    graph.deckAt(graph.ropeBridge, t * graph.ropeBridge.length) + .55, MathUtils.lerp(bridge.from[1], bridge.to[1], t)));
   const tent = [[-1.8, 2.6], [2.6, 1.2], [2.6, 2], [0, 1.4], [-1.8, 6]].map(([dx, dy], i) => new Vector3(camp.x + dx, camp.y + dy, camp.z + (i ? -2.4 : .6)));
   const hiker = [[-79, -10], [-82, -8], [-78, -6]].map(p => eye(...p));
   const best = targets => Math.max(...hiker.map(h => seen(h, targets)));
@@ -196,11 +196,23 @@
     }
     errors.push(`${name} ${fps} Hz cannot be walked: stopped at ${[p.x, p.y, p.z].map(n => n.toFixed(1))}`);
   }
-  for (const f of graph.footbridges) {
-    for (const end of [f.a, f.b]) for (const side of [-1, 0, 1]) {
-      const gap = f.y - ground(end.x - f.tz * side * f.half, end.z + f.tx * side * f.half);
-      if (Math.abs(gap) > .12) errors.push(`Footbridge on ${f.trail} is ${gap.toFixed(2)} m off its bank at ${[end.x, end.z].map(n => n.toFixed(1))}`);
+  // Each rests on both banks and shows its whole deck: no ground comes up through the boards.
+  for (const f of graph.spans) {
+    const name = f.trail ? 'Footbridge on ' + f.trail : 'Rope bridge';
+    const at = (d, side) => [f.a.x + f.tx * d - f.tz * side, f.a.z + f.tz * d + f.tx * side];
+    let sunk = 0, where;
+    for (let d = .05; d < f.length; d += .1) for (let side = -f.half; side <= f.half + 1e-6; side += f.half / 6) {
+      const p = at(d, side), top = Math.max(...level.platforms.filter(q => QA.Placement.pointInsidePlatform(q, ...p, 0)).map(q => q.topY));
+      const over = top > -Infinity ? ground(...p) - top : -1;
+      if (over > sunk) { sunk = over; where = p; }
     }
+    if (sunk > 0) errors.push(`${name} is ${sunk.toFixed(2)} m under the ground at ${where.map(n => n.toFixed(1))}`);
+    for (const d of [0, f.length]) for (const side of [-f.half, 0, f.half]) {
+      const p = at(d, side), gap = f.y - ground(...p);
+      if (Math.abs(gap) > .12) errors.push(`${name} is ${gap.toFixed(2)} m off its bank at ${p.map(n => n.toFixed(1))}`);
+    }
+  }
+  for (const f of graph.footbridges) {
     for (const fps of [30, 60, 120]) for (const side of [-.7, 0, .7]) {
       const at = (q, d) => [q.x + f.tx * d - f.tz * side, q.z + f.tz * d + f.tx * side];
       stroll('Footbridge on ' + f.trail, at(f.a, -3), at(f.b, 3), fps);

@@ -141,6 +141,8 @@
       this.shorelines = [];
       this._gradeFords();
       this.footbridges = this._findFootbridges();
+      this.ropeBridge = this._ropeBridge();
+      this.spans = [...this.footbridges, this.ropeBridge];
       this.bake();
     }
 
@@ -182,7 +184,7 @@
     }
 
     // Wherever a trail meets water too deep to wade there is a footbridge. Its ends
-    // lie past the banks, and `_seatFootbridge` shapes the ground to carry them, so
+    // lie past the banks, and `_seatSpan` shapes the ground to carry them, so
     // the plan never states a bridge and none can hang in the air or leave a step.
     _findFootbridges() {
       const found = [], bank = 3.1;
@@ -199,7 +201,7 @@
             // A trail may brush a bank without crossing.
             const side = q => line.nearest(q.x, q.z)?.side;
             if (side(a) !== side(b)) found.push({ trail: id, a, b, length, tx: (b.x - a.x) / length, tz: (b.z - a.z) / length,
-              y: Math.max(level + 1.15, (a.y + b.y) / 2), half: 1.15, bearing: 1.5 });
+              y: Math.max(level + 1.15, (a.y + b.y) / 2), sag: 0, half: 1.15, bearing: 1.5 });
             from = null;
           }
         }
@@ -208,16 +210,36 @@
       return found;
     }
 
+    _ropeBridge() {
+      const { from, to, y, width, sag } = this.plan.bridge, length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      const end = ([x, z]) => ({ x, z, y: this.sampleSpine(x, z).y });
+      return { a: end(from), b: end(to), length, tx: (to[0] - from[0]) / length, tz: (to[1] - from[1]) / length,
+        y, sag, half: width / 2, bearing: 1.5, board: .5 };
+    }
+
+    // Height of a bridge's deck, `along` metres from its first end. The ground, the
+    // boards and the ropes all read this, so no bridge can sink into its own bank.
+    deckAt({ y, sag, length }, along) {
+      const t = MU.clamp(along / length, 0, 1);
+      return y - sag * (1 - (2 * t - 1) ** 2);
+    }
+
     // Ground is flush with the deck where the deck rests on it, clear beneath the
     // span, and ramps gently back to the trail beyond.
-    _seatFootbridge({ a, b, tx, tz, y, half, length, bearing }, x, z, h) {
+    _seatSpan(span, x, z, h) {
+      const { a, b, tx, tz, y, sag, half, length, bearing, board = 0 } = span;
       const { smoothstep: s, lerp, clamp } = MU;
       const along = (x - a.x) * tx + (z - a.z) * tz, across = Math.abs((z - a.z) * tx - (x - a.x) * tz);
       const end = along < length / 2 ? a : b, out = end === a ? -along : along - length;
       const ramp = clamp(Math.abs(end.y - y) * 3, 4, 14);
       if (out > ramp + 1 || across > half + 5) return h;
-      if (out < -bearing - 1) return across < half + 1 ? Math.min(h, y - .75) : h;
-      const level = lerp(y - .03, h, s(out, 1.5, 1.5 + ramp));
+      const deck = this.deckAt(span, along);
+      // The terrain is a 1 m grid, so the cut runs more than a cell's diagonal past the boards.
+      if (out < -bearing) h = Math.min(h, lerp(deck - .75, h, s(across, half + 1.5, half + 4.5)));
+      if (out < -bearing - 1) return h;
+      // Boards are level, so on a sloping deck the uphill half of each one sits lower than the line.
+      const rest = deck - .03 - 2 * sag * board / length;
+      const level = lerp(rest, h, s(out, 1.5, 1.5 + ramp));
       return lerp(level, h, Math.max(s(across, half + 1, half + 4.5), s(-out, bearing, bearing + 1)));
     }
 
@@ -396,9 +418,7 @@
       for (const [bed, t] of beds) h = Math.min(h, lerp(bed, banks, t));
       h = this._sculptFalls(x, z, h);
 
-      for (const [bx, bz] of [plan.bridge.from, plan.bridge.to]) pad({ x: bx, z: bz }, 2.4, plan.bridge.y, 3.5);
-
-      for (const bridge of this.footbridges) h = this._seatFootbridge(bridge, x, z, h);
+      for (const span of this.spans) h = this._seatSpan(span, x, z, h);
 
       return h;
     }
