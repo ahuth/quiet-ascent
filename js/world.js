@@ -90,7 +90,7 @@
     vec3 granite=mix(coolRock,warmRock,warm);
     granite*=.93+.12*seam+.035*noise(q*5.);
     granite*=1.-exposed*(.20*(1.-smoothstep(.0,.05,joint))+.09*step(.80,joint));
-    granite*=cool;
+    ${ground ? '' : 'granite*=cool;'}
   `;
   const soil = stone(true) + `
     vec2 a=p.xz;
@@ -112,7 +112,7 @@
     float wash=smoothstep(.25,.85,ink.y+.55*(mottle-.75));
     vec3 gravel=mix(vec3(.46,.43,.40),vec3(.70,.63,.52),mottle*.8)*(.86+.24*step(.55,noise(a*3.1))+.16*step(.7,fleck));
     c=mix(c,mix(gravel,granite,max(warm,1.-smoothstep(.5,.8,n.y))),wash);
-    c=mix(c,granite,1.-smoothstep(.62,.84,normalize(bedNormal).y+.26*(mottle-.65)));
+    c=mix(c,granite,1.-smoothstep(.69,.77,normalize(bedNormal).y+.15*woods+.26*(mottle-.65)+.10*(noise(a*2.6)-.5)));
     c*=.80+.34*smoothstep(-.1,.75,dot(normalize(bedNormal),${sunDir}));
     c*=mix(vec3(.42,.50,.64),vec3(1.08,1.02,.93),light)*cool;
   `;
@@ -364,6 +364,29 @@
           float moss=smoothstep(.6,.95,n.y)*smoothstep(.40,.62,noise(p.xz*.9)+.16*seam)*(1.-warm);
           granite=mix(granite,mix(vec3(.30,.39,.18),vec3(.58,.57,.27),noise(p.xz*5.))*cool,moss*.75);
           c=granite*mix(.68,1.06,light);`);
+        // Cliffs. ink.x: how exposed the rock is. st.y: height over the foot of the wall.
+        this.cliffMaterial = paint(this.uniforms, `
+          vec3 n=normalize(cross(dFdx(p),dFdy(p))); if(dot(n,cameraPosition-p)<0.) n=-n;
+          float sun=dot(n,${sunDir});
+          vec2 q=vec2(abs(n.x*.8+n.z*.6)>.7*length(n.xz)?p.x*.6-p.z*.8:p.x*.8+p.z*.6,p.y);
+          // Tree shadows fall along the sun's slant, not straight down the face.
+          light=texture2D(shade,at-vec2(${f1(SUN.x / SUN.y)},${f1(SUN.z / SUN.y)})*max(st.y,0.)/${f1(SPAN)}).r;
+          float brush=noise(q*vec2(.9,1.6)+noise(q*.7)*2.), grit=noise(q*vec2(5.,7.)), broad=noise(q*.23+3.);
+          float lit=smoothstep(-.15,.75,sun+.24*(brush-.5));
+          vec3 low=mix(vec3(.31,.30,.36),vec3(.38,.27,.33),warm), mid=mix(vec3(.50,.46,.47),vec3(.62,.38,.31),warm), high=mix(vec3(.83,.70,.55),vec3(.96,.66,.40),warm);
+          c=lit<.5?mix(low,mid,lit*2.):mix(mid,high,lit*2.-1.);
+          c*=(.86+.22*broad)*(.93+.14*grit);
+          // Beds of slightly different rock, and stains drawn down from the ledges.
+          float bed=p.y+.05*p.x-.035*p.z+1.6*noise(p.xz*.09)+.25*noise(q*1.4);
+          c*=.92+.15*noise(vec2(bed*1.3,2.));
+          c*=1.-.30*smoothstep(.50,.80,noise(vec2(q.x*1.7+.3*brush,p.y*.13)))*(1.-max(n.y,0.));
+          c=mix(c,vec3(.62,.64,.48)*(.55+.5*lit),smoothstep(.70,.76,noise(q*1.5+9.)+.1*grit)*.32*(1.-warm));
+          // Moss and soil settle on ledges and creep up from the ground.
+          float damp=noise(p.xz*.9+p.y*.6)+.3*(grit-.5);
+          float moss=max(smoothstep(.52,.70,n.y+.32*(damp-.5)),(1.-smoothstep(.5,.75,st.y*.55+.7*damp-.1))*.85)*(1.-.85*warm);
+          c=mix(c,mix(vec3(.20,.30,.16),vec3(.53,.56,.25),.4*grit+.6*lit),moss*.9);
+          c*=ink.x*mix(.82,1.,smoothstep(0.,2.,st.y))*mix(vec3(.70,.70,.78),vec3(1.06,1.03,.97),light)*mix(cool,vec3(1.),.5);
+        `);
         scene.fog = new THREE.FogExp2(0xc9ab98, .0031);
         scene.add(new THREE.HemisphereLight(0xfff1cf, 0x6b7f9a, .92));
         const sun = new THREE.DirectionalLight(0xffe1ac, 1.55);
@@ -375,6 +398,13 @@
 
     _sampleTrailSpine(x, z) { return this.graph.sampleSpine(x, z); }
     distanceToTrail(x, z) { return this.graph.sampleSpine(x, z).dist; }
+    // Is this point inside standing rock? The camera must never be.
+    inCliff(x, y, z) {
+      if (!this.cliffTop || !(this.graph.wallDepth(x, z) > window.QuietAscent.Cliffs.FRONT - .15)) return false;
+      const { minX, minZ, cell } = this.graph.plan.bounds;
+      return this.cliffTop[Math.round((z - minZ) / cell) * this.graph.grid.cols + Math.round((x - minX) / cell)] > y - .2;
+    }
+
     getGrottoGroundHeight(x, z) { return this.graph.getGroundHeight(x, z); }
     getHazardWaterLevel(x, z, groundY) { return this.graph.getWaterLevel(x, z, groundY, true); }
     getWaterLevel(x, z, precomputedGroundY) { return this.graph.getWaterLevel(x, z, precomputedGroundY); }
@@ -714,6 +744,21 @@
         shadow.drawImage(st.canvas, x - (st.ox / st.scale) * h, z - (st.oy / st.scale) * h, drawSize, drawSize);
       }
       this._deadwood(wood, dappling);
+      const cliffs = window.QuietAscent.Cliffs.build(graph, mulberry32(88), (x, y, z, soil) => {
+        const fern = soil && r() < .6, h = fern ? .5 + r() * .5 : .25 + r() * .4, turn = r() * 3;
+        for (let j = 0; j < 2; j++) spray(ground, x, y - h * .1, z, h * (fern ? 2.3 : 2), h, fern ? 6 : 4, turn + j * 1.57, [.9, .95, .85]);
+      });
+      this.cliffTop = cliffs.top;
+      for (const { xyz, ink, st, index } of cliffs.sheets) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(st, 2));
+        g.setIndex(index);
+        const mesh = new THREE.Mesh(g, this.cliffMaterial);
+        mesh.matrixAutoUpdate = false;
+        this.scene.add(mesh);
+      }
 
       // Undergrowth belongs to its place: fern and shrub in the woods, sedge and
       // flowers in the meadow, sparse bunchgrass on canyon ledges.

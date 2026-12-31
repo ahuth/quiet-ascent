@@ -356,7 +356,7 @@
       }
       // Banks stand clear of the tread even where the hillside falls away behind them.
       const bank = this.hollow(x, z);
-      if (bank) h += bank.face * (Math.max(0, bank.tread - h) + 6.5 + 2 * noise(x * .06, z * .06 + 7));
+      if (bank?.face) h += bank.face * (Math.max(0, bank.tread - h) + 6.5 + 2 * noise(x * .06, z * .06 + 7));
       // Rills cut the tread after rain. They taper, so there is always a way to walk out.
       for (const [ax, az, bx, bz, half, deep] of plan.rills) {
         const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -399,34 +399,33 @@
       return h;
     }
 
-    // A crag closes the country in all the way round: 0 at its foot, 1 on its crest.
-    // Movement stops at half way, so Ada can never reach the edge of the ground.
-    rim(x, z) {
+    // Metres past the line where Ada is stopped, or negative in the open. Two things
+    // stop her: the crag that closes the country in, and the banks of the hollow.
+    // js/cliffs.js stands rock along the same line.
+    wallDepth(x, z) { return Math.max(this._rimDepth(x, z), this.hollow(x, z)?.depth ?? -20); }
+    barred(x, z) { return this.wallDepth(x, z) > 0; }
+
+    _rimDepth(x, z) {
       const { noise } = QA.Terrain, b = this.plan.bounds;
       const edge = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
-      if (edge > 20) return 0;
-      return 1 - MU.smoothstep(edge + 3 * noise(x * .06, z * .06) + 1.5 * noise(x * .1, z * .1), 8, 13);
+      return edge > 20 ? -20 : 12.4 - edge - 3 * noise(x * .06, z * .06) - 1.5 * noise(x * .1, z * .1);
     }
 
-    // The banks of the opening hollow: how far up the face a point is, and whether it is
-    // part of the wall itself. Beyond the crest the ground eases back to the woods.
+    // How far up the bank of the hollow a point is. The floor runs level under the
+    // rock, which needs the room to stand out, and beyond the crest the ground eases back to the woods.
     hollow(x, z) {
       const { trail, end, half } = this.plan.hollow, n = this.trails[trail].nearest(x, z);
       if (!n || n.s > end) return null;
       const { smoothstep: s, lerp } = MU, i = Math.max(1, half.findIndex(([at]) => at >= n.s));
       const [s0, w0] = half[i - 1], [s1, w1] = half[i];
-      const out = n.d - lerp(w0, w1, (n.s - s0) / (s1 - s0)) - .8 * QA.Terrain.noise(x * .11, z * .11);
-      if (out <= 0) return null;
+      const out = n.d - lerp(w0, w1, (n.s - s0) / (s1 - s0)) - 1.1 * QA.Terrain.noise(x * .11, z * .11) - .5 * QA.Terrain.noise(x * .31, z * .31);
       const fade = 1 - s(n.s, end - 16, end);
-      return { face: s(out, 0, 3.6) * (1 - s(n.d, 17, 29.5)) * fade, tread: n.v(2), solid: out > 1.6 && n.d < 17 && fade > .25 };
+      return { face: s(out, 2.4, 4.6) * (1 - s(n.d, 17, 29.5)) * fade, tread: n.v(2), depth: Math.min(out, 17 - n.d, end - 5 - n.s) };
     }
-
-    // Ground Ada may never stand on, whatever she does to get there.
-    barred(x, z) { return this.rim(x, z) >= .5 || !!this.hollow(x, z)?.solid; }
 
     // The crag keeps under the views that look past it.
     _raiseRim(x, z, h) {
-      const { noise } = QA.Terrain, wall = this.rim(x, z);
+      const { noise } = QA.Terrain, wall = MU.smoothstep(this._rimDepth(x, z), 2.4, 6.2);
       if (!wall) return h;
       const rise = 13 + 4 * noise(x * .05 + 3, z * .05);
       return h + wall * Math.min(rise, Math.max(4, this.sightCeiling(x, z) - 1 - h));

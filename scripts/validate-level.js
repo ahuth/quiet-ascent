@@ -284,6 +284,17 @@
   }
   if (verbose) log(`Furthest from the trail in the hollow: ${strayed.toFixed(1)} m`);
 
+  // Rock stands only where Ada cannot, so what stops her is always what she sees.
+  let seed = 1, worst = Infinity, where = null;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (const { xyz } of QA.Cliffs.build(graph, rand, () => {}).sheets) for (let i = 0; i < xyz.length; i += 3) {
+    if (!(xyz[i + 1] > ground(xyz[i], xyz[i + 2]))) continue;
+    const depth = graph.wallDepth(xyz[i], xyz[i + 2]);
+    if (depth < worst) { worst = depth; where = xyz.slice(i, i + 3); }
+  }
+  if (verbose) log(`Rock stands at least ${worst.toFixed(2)} m behind where Ada is stopped`);
+  if (!(worst > 0)) errors.push(`Rock stands ${worst.toFixed(2)} m into open ground at ${where.map(v => v.toFixed(1))}`);
+
   // The creek is deep enough to matter for its whole climb.
   const creek = graph.creek, foot = creek.nearest(...plan.creekStart).s;
   for (let s = 24; s < foot; s += 1) {

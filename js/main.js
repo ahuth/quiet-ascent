@@ -2255,7 +2255,19 @@
               : 6.5;
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
 
-      this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, this.currentCamDist);
+      // Rock is a hard limit. With a wall close behind, the camera rises over Ada instead.
+      let room = this.currentCamDist;
+      for (let d = 0.15; d < this.currentCamDist + 0.3; d += 0.15) {
+        if (this.world.inCliff(cx + this._boomDir.x * d, cy + this._boomDir.y * d, cz + this._boomDir.z * d)) {
+          room = Math.max(0, d - 0.45);
+          break;
+        }
+      }
+      this.currentCamDist = Math.max(1.8, Math.min(this.currentCamDist, room));
+      const rise = THREE.MathUtils.clamp(1 - room / 1.8, 0, 1);
+      this.camRise = (this.camRise || 0) + (rise - (this.camRise || 0)) * Math.min(1, dt * 12);
+      this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, Math.min(room, this.currentCamDist));
+      this._camPos.y += 1.7 * this.camRise;
 
       // Unconditional terrain clearance floor + platform clearance so camera can NEVER clip below ground!
       const terrainAtCam = this.world.getGrottoGroundHeight(this._camPos.x, this._camPos.z);
@@ -2269,6 +2281,7 @@
 
       this._fwdHoriz.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
       this._finalLook.copy(this.camLookTarget);
+      this._finalLook.addScaledVector(this._fwdHoriz, 2.4 * this.camRise);
       if (skyTilt > 0.001) {
         const liftDist = 14.0;
         this._finalLook.x += this._fwdHoriz.x * liftDist * skyFrac;

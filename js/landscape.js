@@ -110,7 +110,7 @@ window.QuietAscent.landscape = {
   },
   // The way in is a wooded hollow with banks Ada cannot climb. It opens at the overlook.
   // `half` is the width of its floor each side of the trail, by metres walked.
-  hollow: { trail: 'timber', end: 128, half: [[0, 7], [14, 5.5], [24, 8.5], [34, 8.5], [46, 5.5], [66, 6], [76, 10.5], [86, 10.5], [97, 6.5], [112, 6.5], [128, 9]] },
+  hollow: { trail: 'timber', end: 128, half: [[0, 6.6], [14, 5.6], [24, 8.8], [34, 8.8], [46, 5.6], [66, 6.2], [76, 10.6], [86, 10.6], [97, 6.6], [112, 6.4], [128, 9]] },
   // Rainwater cuts across the tread [x, z, x, z, half width, depth]
   rills: [[62, 176, 22, 163, 1.5, 1.5], [15, 128, 5, 108, 1.4, 1.4]],
   // Lengths where the bench has fallen away [x, z, radius]

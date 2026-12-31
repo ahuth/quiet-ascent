@@ -337,7 +337,7 @@
   globalThis.THREE = savedThree;
 
   // Load the remaining modules in the order index.html gives, minus the browser-only ones.
-  const files = ['placement', 'terrain', 'builder', 'landforms', 'journal', 'features', 'world', 'level', 'ui', 'main'].map(f => `js/${f}.js`);
+  const files = ['placement', 'terrain', 'builder', 'landforms', 'cliffs', 'journal', 'features', 'world', 'level', 'ui', 'main'].map(f => `js/${f}.js`);
   if (typeof load === 'function') files.forEach(f => load(f));
   else for (const file of files) require('vm').runInThisContext(require('fs').readFileSync(file, 'utf8'), { filename: file });
 
