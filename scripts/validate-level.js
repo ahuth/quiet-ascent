@@ -156,7 +156,7 @@
   const span = t => [MathUtils.lerp(bridge.from[0], bridge.to[0], t), MathUtils.lerp(bridge.from[1], bridge.to[1], t), true];
   const crossing = [span(0), ...bridge.gaps.flatMap(([a, b]) => [span(a - .035), span(b + .045)]), span(1)];
   const inside = (u, v) => { const p = graph.fallsPoint(u, v, 0); return [p.x, p.z]; };
-  const canyon = trail('canyon'), pool = canyon.findIndex(([x, z]) => Math.hypot(x - 97, z + 95) < 4);
+  const canyon = trail('canyon'), pool = canyon.findIndex(([x, z]) => Math.hypot(x - 95, z + 97) < 1.5);
   const last = level.creekLandings[level.creekLandings.length - 1];
   const routes = {
     'Radio Ridge': [...trail('timber'), ...trail('meadow'), ...crossing, ...trail('ridgeHome')],
@@ -326,7 +326,39 @@
     t._advanceRespawn(1);
     if (t.respawning || Math.hypot(t.playerPos.x - x, t.playerPos.z - z) > 16) errors.push('Retry is far from ' + kind);
   }
+  function fallAt(fps, x, z, height = 3) {
+    const y = ground(x, z);
+    const drop = Object.assign(Object.create(game), {
+      playerPos: new Vector3(x, y + height, z), safeGround: new Vector3(x, y + height, z),
+      currentCamp: level.campsites[0], playerVel: new Vector3(), grounded: false, playerYaw: 0, input: { moveX: 0, moveZ: 0 },
+      coyoteTimer: 0, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0,
+      ada: { group: { position: new Vector3() }, triggerSquash() {} },
+    });
+    for (let i = 0; i < fps * 5 && !drop.grounded && !drop.respawning; i++) drop._updatePlayer(1 / fps);
+    return drop;
+  }
   for (const fps of [30, 60, 120]) {
+    const deep = fallAt(fps, plan.tarn.x, plan.tarn.z);
+    if (!deep.respawning || deep.recoveryPos) errors.push(`No camp return in tarn at ${fps} Hz`);
+    deep._advanceRespawn(1);
+    if (deep.playerPos.distanceTo(deep.currentCamp.spawnPos) > .01) errors.push('Tarn retry missed camp');
+
+    const stream = fallAt(fps, 104, 6);
+    if (!stream.respawning || !stream.recoveryPos || stream.splashY == null)
+      errors.push(`No local retry in waterfall stream at ${fps} Hz`);
+
+    const shallow = fallAt(fps, ...inside(0, 0), 1);
+    shallow.input.moveX = 1;
+    for (let i = 0; i < fps / 3; i++) shallow._updatePlayer(1 / fps);
+    const speed = Math.hypot(shallow.playerVel.x, shallow.playerVel.z);
+    if (shallow.respawning || shallow.groundSurface !== 'marsh' || !(speed > 3.8 && speed < 4.3))
+      errors.push(`Wading failed at ${fps} Hz, speed ${speed}`);
+
+    const { x, z } = plan.start;
+    const y = ground(x, z), drop = fallAt(fps, x, z, 25);
+    if (drop.respawning || !drop.grounded || Math.abs(drop.playerPos.y - y) > .1)
+      errors.push(`Cannot land a long dry drop at ${fps} Hz`);
+
     slip('bridge', ...bridge.from, ...bridge.to, fps);
     slip('creek', -4, 63, ...plan.creekStart, fps);
   }

@@ -4,7 +4,6 @@
 
   const SPLASH_DURATION = 0.85;
   const RETRY_FADE = 0.24;
-  const LONG_FALL = 11;
 
   class QuietAscentGame {
     constructor() {
@@ -1856,7 +1855,10 @@
       if (waterY !== null && (landedY ?? this.playerPos.y) <= waterY) {
         this.sound.playSplash(Math.min(1.2, 0.45 + Math.abs(this.playerVel.y) * 0.06));
         this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
-        this._triggerRespawn(this.safeGround, waterY);
+        // At a stream mouth, deep standing water takes priority once Ada touches it.
+        const deepY = this.world.getDeepWaterLevel(this.playerPos.x, this.playerPos.z, grottoY);
+        if (deepY !== null && (landedY ?? this.playerPos.y) <= deepY) this._triggerRespawn();
+        else this._triggerRespawn(this.safeGround, waterY);
         return;
       }
 
@@ -1920,25 +1922,26 @@
       }
 
       const p = this.playerPos;
-      // A long fall gently returns Ada to the last bank she stood on.
-      if (this.safeGround && p.y < this.safeGround.y - LONG_FALL && !this.grounded) {
-        this._triggerRespawn(this.safeGround);
-        return;
-      }
-      if (this.grounded && landedOnTerrain) this._rememberBank();
-      if (this.grounded && !landedOnTerrain && this.world.graph.shore(p.x,p.z)<0) {
-        const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
-        if (stone) this.safeGround=stone.position.clone();
-      }
+      // Check hazards before a landing can replace the retry point.
+      const plan = this.world.landscape.plan;
+      const inFallZone = plan.fallZones.some(zone =>
+        p.y < zone.belowY && Math.hypot(p.x - zone.x, p.z - zone.z) < zone.radius
+      );
       // Gentle respawn if Ada falls off the outer rim
-      const edge = this.world.landscape.plan.bounds;
+      const edge = plan.bounds;
       const fellOffWorldEdge = p.y < -15 || p.x < edge.minX + 3 || p.x > edge.maxX - 3 ||
         p.z < edge.minZ + 3 || p.z > edge.maxZ - 3 || this.world.graph.vistas.some(v =>
         p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
       );
-      if (fellOffWorldEdge) {
+      if (inFallZone || fellOffWorldEdge) {
         this._triggerRespawn(this.safeGround);
         return;
+      }
+
+      if (this.grounded && landedOnTerrain) this._rememberBank();
+      if (this.grounded && !landedOnTerrain && this.world.graph.shore(p.x,p.z)<0) {
+        const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
+        if (stone) this.safeGround=stone.position.clone();
       }
 
       // Manual quick return to last campsite (R / Select)

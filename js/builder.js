@@ -857,7 +857,7 @@
     }
 
     // Sloping streams and shelves use the same triangles as their visible mesh.
-    registerWaterSurface(geometry, wade = false) {
+    registerWaterSurface(geometry, kind) {
       const p = geometry.attributes.position, ids = geometry.index.array;
       this.flowCells ??= new Map();
       for (let i=0;i<ids.length;i+=3) {
@@ -872,7 +872,7 @@
           if (u<0 || v<0 || u+v>1) return null;
           return p.getY(a)*(1-u-v)+p.getY(b)*u+p.getY(c)*v;
         };
-        sample.wade = wade;
+        sample.kind = kind;
         for (let ix=Math.floor(x+Math.min(0,bx,cx));ix<=x+Math.max(0,bx,cx);ix++) {
           for (let iz=Math.floor(z+Math.min(0,bz,cz));iz<=z+Math.max(0,bz,cz);iz++) {
             const key=waterCellKey(ix,iz);
@@ -883,13 +883,14 @@
       }
     }
 
-    getWaterLevel(x, z, groundY, hazardsOnly = false) {
+    getWaterLevel(x, z, groundY, filter = null) {
       const flows=this.flowCells?.get(waterCellKey(x,z));
       if (flows) {
         // Take the highest surface. Where a brook meets the creek, the deep water decides.
         let top=null;
         for (const sample of flows) {
-          if (hazardsOnly && sample.wade) continue;
+          if (filter && sample.kind === 'marsh') continue;
+          if (filter === 'deep' && sample.kind !== 'deep') continue;
           const height=sample(x,z);
           if (height!==null && (groundY==null || height>groundY) && (top===null || height>top)) top=height;
         }
@@ -898,7 +899,7 @@
       const patches=this.waterCells?.get(waterCellKey(x,z));
       if (!patches) return null;
       for (const {polygon,water} of patches) {
-        if (hazardsOnly && water.marsh) continue;
+        if (filter && water.marsh) continue;
         if (groundY !== undefined && (groundY===null || groundY>=water.waterLevel-(water.marsh ? .06 : 0))) continue;
         // Upward-facing terrain triangles wind clockwise in the XZ plane.
         if (polygon.every(([ax,az],i)=>{

@@ -120,7 +120,7 @@
         });
         const line = new T.Line(c.points, 26, 1.4);
         this._stepLevels(line.points, c.points, points);
-        return { id, wade: !!c.wade, line, depth: c.wade ? .42 : 1.35 };
+        return { id, wade: !!c.marsh, line, depth: c.marsh ? .42 : 1.35 };
       });
       this.creek = this.courses.find(c => c.id === 'creek').line;
       // Gravel bars, placed like the boulders by distance up the creek.
@@ -487,21 +487,21 @@
       return c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
     }
 
-    getWaterLevel(x, z, groundY, hazardsOnly = false) {
-      return super.getWaterLevel(x, z, groundY ?? this.getGroundHeight(x, z), hazardsOnly);
+    getWaterLevel(x, z, groundY, filter = null) {
+      return super.getWaterLevel(x, z, groundY ?? this.getGroundHeight(x, z), filter);
     }
 
     // Running water is a ribbon and still water a disc. Both dip a little under
     // the bank, so the shoreline is wherever they meet the ground.
     waterSurfaces() {
       const surfaces = [];
-      const add = (xyz, uv, ink, index, wade) => {
+      const add = (xyz, uv, ink, index, kind) => {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
         g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
         g.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
         g.setIndex(index);
-        this.registerWaterSurface(g, wade);
+        this.registerWaterSurface(g, kind);
         surfaces.push(g);
       };
       for (const { line, wade } of this.courses) {
@@ -521,7 +521,7 @@
             index.push(r, q, r + 1, r + 1, q, q + 1);
           }
         });
-        add(xyz, uv, ink, index, wade);
+        add(xyz, uv, ink, index, wade ? 'marsh' : 'stream');
       }
       for (const p of this.pools) {
         const xyz = [p.x, p.level, p.z], uv = [p.x, p.z], ink = [0, 0, 0], index = [], n = 48;
@@ -532,7 +532,7 @@
           xyz.push(x, p.level, z); uv.push(x, z); ink.push(0, 1, 0);
           index.push(0, 1 + (i + 1) % n, 1 + i);
         }
-        add(xyz, uv, ink, index, p.wade);
+        add(xyz, uv, ink, index, p.wade ? 'marsh' : 'deep');
       }
       return surfaces;
     }

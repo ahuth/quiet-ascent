@@ -71,8 +71,8 @@ window.QuietAscent.landscape = {
       [-2, 50, 11, 5, 1.6], [-14, 63, 10.4, 5, 1.0], [-27, 74, 10, 4.4, 1.0], [-42, 84, 9.5, 4.4, 1.2],
       [-72, 93, 8.6, 4.4, 1.4], [-110, 98, 7.4, 5, 1.4], [-150, 97, 5.4, 5, 1.4], [-186, 100, 2.6, 5, 1.4],
     ] },
-    // Snowmelt from the falls. Shallow enough to splash through.
-    veil: { wade: true, points: [
+    // Snowmelt from the falls. Like the main creek, contact triggers a local retry.
+    veil: { points: [
       [110, -102, 21.75, 1.5, .2], [103, -97.5, 21.5, 1.6, .3], [98, -82, 21.1, 1.7, .4], [100, -62, 20.4, 1.7, .4], [104, -42, 19.6, 1.8, .4],
       [101, -18, 18.6, 1.8, .4], [104, 6, 17, 1.9, .4], [104, 32, 15.4, 1.9, .4], [92, 49, 14, 2, .4],
       [66, 60, 12.8, 2, .4], [40, 59, 11.9, 2.1, .4], [14, 54, 11.2, 2.4, .5], [0, 52, 10.9, 2.6, .5],
@@ -126,6 +126,10 @@ window.QuietAscent.landscape = {
     // Poles follow the trail up from the valley [x, z, lean]
     poles: [[-30, 88, .3], [-52, 74, -.2], [-78, 62, .4], [-88, 44, .1], [-103, 30, -.5], [-114, 11, .2], [-97.5, 8]] },
   camp: { name: 'Cinder Ridge', x: 72, z: -152, y: 34.5, r: 9, seat: [62.5, -157.5] },
+  // Circular retry zones below a fixed world elevation. Keep the banks above the cutoff.
+  fallZones: [
+    { name: "Kestrel rope bridge", x: -126, z: -81, radius: 16, belowY: 38 },
+  ],
   bridge: { from: [-140, -70], to: [-112, -92], y: 46, width: 2.6, sag: 1.5, gaps: [[.3, .42], [.6, .73]] },
   // Water leaves the lip, strikes a shelf, then falls to the pool. `out` faces the tower.
   falls: { x: 112, z: -103, out: [-.887, .461], pool: 21.8, shelf: 39, lip: 55, radius: 7 },
