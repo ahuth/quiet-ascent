@@ -72,6 +72,7 @@
       this.mutePressed = false;
       this.journalPressed = false;
       this.pageStep = 0;
+      this.rowStep = 0;
 
       this.onGamepadChange = null;
 
@@ -724,6 +725,7 @@
       let mutePressed = this._keyJustPressed('KeyM');
       let journalPressed = this._keyJustPressed('KeyJ');
       this.pageStep = Number(this._keyJustPressed('ArrowRight')) - Number(this._keyJustPressed('ArrowLeft'));
+      this.rowStep = Number(this._keyJustPressed('ArrowDown')) - Number(this._keyJustPressed('ArrowUp'));
 
       // 2. Gamepad polling
       let gpMoveX = 0;
@@ -782,6 +784,9 @@
 
         // D-pad up (12) = Journal
         if (btnJust(12)) journalPressed = true;
+        // With the journal open, it moves about the map, and the bumpers turn pages
+        if (btnJust(12) || btnJust(13)) this.rowStep = btnJust(13) ? 1 : -1;
+        if (btnJust(4) || btnJust(5)) this.mapStep = btnJust(5) ? 1 : -1;
 
         // Select / Back (8) = Respawn at last camp
         if (btnJust(8)) respawnPressed = true;

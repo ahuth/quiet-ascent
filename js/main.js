@@ -62,6 +62,8 @@
       // Saves from before the journal was dated have no start date, and none is made up for them.
       this.startedOn = this._savedProgress ? this._savedProgress.startedOn : Date.now();
       this.journal = this.ui.journal = new QA.Journal(() => this.knowledge, { still: this.playtestMode, started: () => this.startedOn });
+      for (const [key, isNew] of Object.entries(this._savedProgress?.unread || {})) this.journal.add(key, isNew);
+      this.journal.onread = () => this._saveProgress(this.highestCampId, this.currentCamp.name);
       this.journal.onturn = () => this.sound.playPageTurn();
       this.journal.onclose = () => { if (this.reach) this.reach.way = -1; };
       this.reach = null; // Ada getting her journal out, or putting it away
@@ -200,6 +202,8 @@
         return {
           // Key order is the order things were found in.
           knowledge: Object.fromEntries(Object.keys(parsed.knowledge || {}).filter(key => parsed.knowledge[key] === true && QA.Journal.knows(key)).map(key => [key, true])),
+          // Pages with something new on them, and whether the drawing is new too.
+          unread: Object.fromEntries(Object.entries(parsed.unread || {}).filter(([key]) => QA.Journal.pages[key] && parsed.knowledge?.[key] === true).map(([key, isNew]) => [key, isNew === true])),
           startedOn: Number.isFinite(parsed.startedOn) ? parsed.startedOn : undefined,
           hasHook: !!parsed.hasHook,
           maxCampId: parsed.maxCampId,
@@ -227,6 +231,7 @@
           : (existing && existing.camps) || null;
         const payload = {
           knowledge: { ...this.knowledge },
+          unread: Object.fromEntries(this.journal.fresh),
           startedOn: this.startedOn,
           hasHook: this.hasHook,
           maxCampId: nextMax, campName: nextName, camps,
@@ -241,6 +246,7 @@
     _forget() {
       this.knowledge = {};
       this.startedOn = Date.now();
+      this._walks = null;
       this.journal.clear();
       this.ui.dropToasts();
     }
@@ -249,9 +255,9 @@
     record(key, told = false) {
       const isNew = !this.knowledge[key];
       this.knowledge[key] = true;
+      if (isNew || told) this.journal.add(key, isNew);
       this._saveProgress(this.highestCampId, this.currentCamp.name);
       if (!isNew && !told) return;
-      this.journal.add(key, isNew);
       this.sound.playPencil();
       const opens = { touch: '📖', gamepad: 'D-Pad ↑' }[this.input.lastInputMode] || 'J';
       this.ui.showToast(!isNew ? 'Written in your journal' : QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', 3200, opens);
@@ -1431,6 +1437,13 @@
 
       this._places ??= QA.Journal.places(this.world.landscape.plan, this.world.graph);
       for (const { key, near } of this._places) if (!this.knowledge[key] && near(this.playerPos)) this.record(key);
+      // The map fills in behind her without a word.
+      this._walks ??= QA.journalMap.walks();
+      for (const { key, near } of this._walks) if (!this.knowledge[key] && near(this.playerPos)) {
+        this.knowledge[key] = true;
+        this.journal.walked(key);
+        this._saveProgress(this.highestCampId, this.currentCamp.name);
+      }
 
       // 2. Nearest interactable
       let nearest = null;

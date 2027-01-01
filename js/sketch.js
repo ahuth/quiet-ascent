@@ -138,9 +138,12 @@
   const LEAD = '#3f3f44';
   const shade = hex => [1, 3, 5].reduce((sum, i, k) => sum + parseInt(hex.slice(i, i + 2), 16) / 255 * [.3, .59, .11][k], 0);
   // Nothing real ends in a straight line at the edge of the sheet, so nothing is drawn there.
-  const rim = ([a, b], [c, d]) => Math.max(a, c) <= 22 || Math.min(a, c) >= 978 || Math.max(b, d) <= 22 || Math.min(b, d) >= 686;
+  const rim = ([a, b], [c, d], height) => Math.max(a, c) <= 22 || Math.min(a, c) >= 978 || Math.max(b, d) <= 22 || Math.min(b, d) >= height - 14;
 
   class Pencil extends Sketch {
+    // A sheet is 1000 wide. Something small on the page needs a firmer hand to show.
+    constructor(seed, { height = 700, press = 1 } = {}) { super(seed); Object.assign(this, { height, press }); }
+
     line(flat, { w = 3, wobble = 1.5, curve = true, close = false, faint = false } = {}) {
       const p = [];
       for (let i = 0; i < flat.length; i += 2) p.push([flat[i], flat[i + 1]]);
@@ -149,8 +152,8 @@
       // In a hurry, not every leaf gets drawn.
       if (size > 4 && size < 14 && w < 2.1 && this.rand() < .45) return this;
       const runs = [[p[0]]];
-      for (let i = 1; i < p.length; i++) rim(p[i - 1], p[i]) ? runs.push([p[i]]) : runs[runs.length - 1].push(p[i]);
-      for (const run of runs) if (run.length > 1) this.pull(run, size, { w: Math.min(3, .8 + w * .55), wobble: Math.min(wobble, .4 + size * .012), faint, curve });
+      for (let i = 1; i < p.length; i++) rim(p[i - 1], p[i], this.height) ? runs.push([p[i]]) : runs[runs.length - 1].push(p[i]);
+      for (const run of runs) if (run.length > 1) this.pull(run, size, { w: this.press * Math.min(3, .8 + w * .55), wobble: Math.min(wobble, .4 + size * .012), faint, curve });
       return this;
     }
 
@@ -208,7 +211,7 @@
         if (!single || !pen.grain && this.rand() < .6 || left-- <= 0) { lift(); left = 3 + this.rand() * 8 | 0; if (this.rand() < .5) side = 0; tilt = this.vary(.05); }
         const len = b - a, ends = [a + Math.min(26, len * .16) * this.rand(), b - Math.min(44, len * .24) * this.rand()].map((u, k) => {
           // Shading trails off before the edge of the sheet.
-          const [x, y] = back(u, v), near = Math.min(x, 1000 - x, y, 700 - y);
+          const [x, y] = back(u, v), near = Math.min(x, 1000 - x, y, this.height - y);
           return near < 34 ? u + (k ? -1 : 1) * Math.min(len * .4, (34 - near) + 70 * this.rand()) : u;
         });
         const mid = (ends[0] + ends[1]) / 2, at = k => back(ends[k], v + (ends[k] - mid) * tilt);
@@ -230,5 +233,6 @@
   }
   QA.Pencil = Pencil;
   Sketch.hand = '"Reenie Beanie", "Bradley Hand", "Segoe Print", cursive';
+  Sketch.trace = trace;
   QA.Sketch = Sketch;
 })(window.QuietAscent);

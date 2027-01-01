@@ -2,7 +2,7 @@
 
 Open [index.html](index.html) and choose **New Climb**. Three.js loads from a CDN.
 
-Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. In conversation, the number keys pick a reply. J opens Ada's journal, where she draws the places and people she comes across. R returns to the last camp. Gamepad and touch controls are also available.
+Move with WASD, look with the mouse or arrow keys, hold Space to jump higher, and use E to sit, talk or read. In conversation, the number keys pick a reply. J opens Ada's journal at her map, where she draws the ways she has walked and the places and people she comes across. Pick a note on the map with the arrows, WASD or the mouse and press E to open its page. Esc goes back to the map. R returns to the last camp. Gamepad and touch controls are also available.
 
 See design principles in DESIGN.md.
 
@@ -38,7 +38,9 @@ Everything is painted in code. There are no image files, so the game still opens
 
 Each area has one ground colour and one main plant. `planting` in the landscape data places the few things meant to stand out: aspen groves, lone trees and drifts of flowers. Small growth keeps to the trail's edge and the foot of the rock. Leave the ground between empty. `vistas` in the landscape data are lines that only trees keep clear. On a machine that cannot keep up, the game lowers its resolution before its frame rate.
 
-[Journal](js/journal.js) holds the words on each page and where it is met, taken from the plan. [Sketches](js/sketches.js) are the drawings, made with the pencil in [Sketch](js/sketch.js). A new landmark needs a page, a place and a drawing.
+[Journal](js/journal.js) holds the words on each page and where it is met, taken from the plan. [Sketches](js/sketches.js) are the drawings, made with the pencil in [Sketch](js/sketch.js). A new landmark needs a page, a place, a drawing and a note on the map.
+
+[Journal map](js/journal-map.js) is the map the journal opens on. It is authored by hand and takes its positions from the plan. `stretches` are lengths of trail and water, each drawn once Ada has been at both its ends. `landmarks` are small drawings that come with a page. `notes` say where each page is written on the map, and several can share a place. A red star marks a page she hasn't looked at since something went on it. It never marks where she is or where to go.
 
 Change the geography first, then check `views`, then adjust trails and obstacles.
 

@@ -1450,6 +1450,48 @@ html, body {
 .journal-person .journal-told p { margin-top: 1cqw; }
 .journal-found { display: block; width: 100%; margin: 9cqw 0 8cqw; transform: rotate(-2.2deg); filter: drop-shadow(0 2px 3px rgba(60, 40, 20, .25)); }
 .journal-words p { margin: 25cqw 5cqw 0; font-size: 9cqw; line-height: 1.15; transform: rotate(-1deg); }
+.journal-map { cursor: default; }
+.journal-map h2 { font-size: 7.6cqw; }
+.journal-map .map-hint { margin-top: .6cqw; font-size: 4.6cqw; color: #65636a; transform: rotate(-1.2deg); transform-origin: left; }
+.journal-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: multiply; }
+.journal-note {
+  position: absolute;
+  padding: 1.1cqw 2.6cqw;
+  border: 0;
+  background: none;
+  color: #3f3f44;
+  font: 5.5cqw/.9 "Reenie Beanie", "Bradley Hand", "Segoe Print", cursive;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) rotate(-2deg);
+  cursor: pointer;
+  outline: none;
+}
+.journal-note:nth-of-type(even) { transform: translate(-50%, -50%) rotate(1.4deg); }
+.journal-note.aside { font-size: 4.8cqw; color: #65636a; }
+.note-ring, .note-star { position: absolute; fill: none; stroke-linecap: round; overflow: visible; pointer-events: none; }
+.note-ring { inset: 0; width: 100%; height: 100%; stroke: #3f3f44; opacity: 0; }
+.note-ring path { stroke-width: 1.7px; vector-effect: non-scaling-stroke; stroke-dasharray: 700; }
+.picked .note-ring { opacity: .75; }
+.picked .note-ring path { animation: ring .45s ease-out; }
+.note-star { left: 100%; top: -.1em; width: .5em; height: .5em; margin-left: -.35em; stroke: #a8492f; stroke-width: 2; opacity: .85; }
+.note-new { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@keyframes ring { from { stroke-dashoffset: 700; } to { stroke-dashoffset: 0; } }
+/* A paper tab stuck in the book at the map. */
+.journal-tab {
+  position: absolute;
+  left: 26px;
+  bottom: calc(100% - 4px);
+  padding: 5px 20px 4px 14px;
+  border: 0;
+  border-radius: 5px 7px 0 0;
+  background: #e9dabb;
+  color: #4a4a4f;
+  font: 26px/1 "Reenie Beanie", "Bradley Hand", "Segoe Print", cursive;
+  cursor: pointer;
+  transform: rotate(-.8deg);
+}
+.journal-tab:hover { background: #f6eddb; }
+.journal-tab[hidden] { display: none; }
 .journal-leaf { position: absolute; top: 10px; left: 50%; transform-origin: left; transform-style: preserve-3d; z-index: 1; }
 .journal-leaf.backward { left: 12px; transform-origin: right; }
 .journal-face { position: absolute; inset: 0; backface-visibility: hidden; }
@@ -1499,4 +1541,4 @@ html, body {
   20%, 60% { transform: rotate(-11deg) scale(1.14); }
   40%, 80% { transform: rotate(10deg) scale(1.14); }
 }
-@media (prefers-reduced-motion: reduce) { #btn-journal.written { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #btn-journal.written, .picked .note-ring path { animation: none; } }

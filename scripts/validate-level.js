@@ -109,7 +109,7 @@
       grounded: true, onTerrain: true, playerYaw: Math.PI, coyoteTimer: .12, normalJumpUpgradeTimer: 0,
       jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0, input: { jumpHeld: true },
     });
-    const p = t.playerPos, met = new Set();
+    const p = t.playerPos, met = new Set(), walks = QA.journalMap.walks();
     let stall = 0, jumps = 0, time = 0, walked = 0;
     for (const [x, z, exact] of points) {
       for (let i = 0; ; i++) {
@@ -132,6 +132,7 @@
         stall = moved * fps < 1.2 ? stall + 1 / fps : 0;
         time += 1 / fps; walked += moved;
         for (const { key, near } of places) if (near(p)) met.add(key);
+        for (const { key, near } of walks) if (!mapped[name].has(key) && near(p)) mapped[name].add(key);
         if (t.respawning || !Number.isFinite(p.y) || i > fps * 14) {
           errors.push(`${name} ${fps} Hz ${t.respawning ? 'fell' : 'stuck'} at ${[p.x, p.y, p.z].map(n => n.toFixed(1))} toward ${x.toFixed(1)},${z.toFixed(1)}`);
           return;
@@ -139,6 +140,9 @@
       }
     }
     if ([...met].join() !== journal[name].join()) errors.push(`${name} ${fps} Hz fills the journal with ${[...met]}, not ${journal[name]}`);
+    // The map shows every trail this route takes, and no other.
+    for (const { key, trail } of QA.journalMap.stretches) if (trail && mapped[name].has(key) !== taken[name].includes(trail))
+      errors.push(`${name} ${fps} Hz ${mapped[name].has(key) ? 'puts' : 'leaves'} ${key} ${mapped[name].has(key) ? 'on' : 'off'} the map`);
     if (fps === 60) log(`${name}: ${walked.toFixed(0)} m, ${time.toFixed(0)} s, ${jumps} jumps`);
   }
 
@@ -176,9 +180,30 @@
     'Secret cave': ['overlook', 'canyon', 'falls', 'cave', 'camp'],
     'Creek': ['overlook', 'creek', 'camp'],
   };
+  const taken = {
+    'Radio Ridge': ['timber', 'meadow', 'ridgeHome'],
+    'Redrock Canyon': ['timber', 'canyon'],
+    'Secret cave': ['timber', 'canyon'],
+    'Creek': ['timber'],
+  };
+  const mapped = {};
+  // Every page has one note on the map, and every note can be reached from any other by stick.
+  const { notes, stretches } = QA.journalMap, noted = Object.keys(notes).sort().join(), paged = Object.keys(QA.Journal.pages).sort().join();
+  if (noted !== paged) errors.push(`Journal pages ${paged} do not match map notes ${noted}`);
+  const finds = [...Object.values(journal), Object.keys(QA.Journal.pages)];
+  for (const found of finds) for (const first of found) {
+    const seen = new Set([first]);
+    for (const key of seen) for (const way of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const hand = Object.assign(Object.create(QA.Journal.prototype), { picked: key, entries: () => ['intro', 'map', ...found], pick(to) { this.picked = to; }, hold() {} });
+      hand.move(...way);
+      seen.add(hand.picked);
+    }
+    if (seen.size !== found.length) errors.push(`From ${first} only ${[...seen]} can be picked on the map, out of ${found}`);
+  }
   for (const [key, page] of Object.entries(QA.Journal.pages)) if (!page.image && !QA.sketches[key]) errors.push('No drawing for the journal page ' + key);
   for (const { key } of places) if (!QA.Journal.pages[key]) errors.push('No journal page for ' + key);
-  for (const fps of [30, 60, 120]) for (const [name, points] of Object.entries(routes)) hike(name, points, fps);
+  for (const fps of [30, 60, 120]) for (const [name, points] of Object.entries(routes)) { mapped[name] = new Set(); hike(name, points, fps); }
+  for (const { key } of stretches) if (!Object.values(mapped).some(seen => seen.has(key))) errors.push(`No route puts ${key} on the map`);
 
   // Bridges carry a walker on and off at both ends, across the width of the deck, without a jump.
   function stroll(name, from, to, fps) {

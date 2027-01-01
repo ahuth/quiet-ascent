@@ -59,7 +59,7 @@ Every stepping method accepts a plain `input` object (all fields optional, defau
 | `cancel` | boolean | Press Cancel (`Esc` — close modal) |
 | `help` | boolean | Toggle controls help modal |
 | `mute` | boolean | Toggle sound mute |
-| `journal` | boolean | Open or close Ada's journal (`J`). `moveX` turns its pages |
+| `journal` | boolean | Open or close Ada's journal (`J`). On its map, `moveX` and `moveZ` pick a note and `interact` opens it. On a page, `moveX` turns pages and `interact` or `cancel` goes back to the map |
 | `preserveEdges` | boolean | Optional; if `true`, button held states carry into the next `step()` call instead of releasing between calls |
 
 > **Moveset tips:**
