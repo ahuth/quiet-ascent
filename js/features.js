@@ -70,13 +70,13 @@
     // A tree thrown by wind. It lies wherever the ground supports it, so on a
     // slope it tilts, and over a hollow it leaves room to duck underneath.
     // A sign at a fork stands in the wedge between the two ways on, as near as it can be and off both treads, and
-    // faces whoever is arriving. Each arrow points to the side its trail leaves on.
-    fork({ at: [x, z], by, ways }) {
+    // faces straight back down the middle of the fork, so each arrow leans the same way off its own trail.
+    fork({ at: [x, z], ways }) {
       const { trails } = this.graph, along = (id, d) => { const line = trails[id], q = line.at(line.nearest(x, z).s + d); return [q.x - x, q.z - z]; };
       const unit = ([a, b]) => { const l = Math.hypot(a, b) || 1; return [a / l, b / l]; };
-      const [p, q] = Object.keys(ways).map(id => unit(along(id, 7))), out = unit([p[0] + q[0], p[1] + q[1]]), from = along(by, -10);
+      const [p, q] = Object.keys(ways).map(id => unit(along(id, 7))), out = unit([p[0] + q[0], p[1] + q[1]]), yaw = Math.atan2(-out[0], -out[1]);
       for (let d = 1.5; d < 9; d += .1) {
-        const u = x + out[0] * d, v = z + out[1] * d, t = this.graph.sampleSpine(u, v), yaw = Math.atan2(from[0] + x - u, from[1] + z - v);
+        const u = x + out[0] * d, v = z + out[1] * d, t = this.graph.sampleSpine(u, v);
         const clear = this.plan.windfalls.every(({ root: [ax, az], tip: [bx, bz], r }) => {
           const k = MU.clamp(((u - ax) * (bx - ax) + (v - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1);
           return Math.hypot(u - ax - k * (bx - ax), v - az - k * (bz - az)) > r + .35;
@@ -681,9 +681,11 @@
       for (const spec of plan.camps) this.outpost(spec);
       this.seat(overlook.name, overlook.x, overlook.z, new V(...plan.benchLook), overlook.pitch, overlook.boom);
       for (const { name, at, corner, look, pitch, boom } of plan.seats || []) this.seat(name, ...(at || this.insideCorner(...corner)), new V(...look), pitch, boom);
+      level.forkSigns = [];
       for (const spec of plan.signs) {
         const [x, z, left, right, yaw] = Array.isArray(spec) ? spec : this.fork(spec);
         level._addTrailFork(x, z, left, right, yaw);
+        if (spec.ways) level.forkSigns.push({ ...spec, x, z, yaw, left, right });
       }
       for (const bridge of this.graph.footbridges) this.footbridge(bridge);
       this.relay();

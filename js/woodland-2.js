@@ -164,10 +164,10 @@ window.QuietAscent.woodland2 = {
   pier: { from: [-190.5, -566.5], toward: [-214, -606] },
   // Under a flat stone among the roots of the bent pine, on the side of the island away from the dock
   keepsake: { pine: [-248.6, -687], at: [-246.6, -688.6], lean: [-.55, -.85] },
-  // Boards at the forks. `by` is the trail Ada arrives on, and the sign goes up between the two it names.
+  // Boards at the forks. The sign goes up between the two trails it names, pointing equally at each.
   // Where there is one way on, they are [x, z, left, right, yaw]. Nothing points to the old trail.
   signs: [
-    { at: [76, -309], by: 'pass', ways: { pass: 'Ranger Station', cabins: 'Cabins' } }, { at: [-38, -405], by: 'pass', ways: { lake: 'Lake', station: 'Ranger Station' } },
+    { at: [76, -309], ways: { pass: 'Ranger Station', cabins: 'Cabins' } }, { at: [-38, -405], ways: { lake: 'Lake', station: 'Ranger Station' } },
     [61.8, -480.6, null, 'Overlook', .1], [175.6, -690, 'Canyon Rim', null, -.4],
   ],
   // Somewhere to sit at the top of the climb, turned so that the lake, the cabins and the way she came are all in view

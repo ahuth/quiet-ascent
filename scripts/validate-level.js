@@ -13,6 +13,17 @@ const verbose = given.includes('verbose');
   const ground = (x, z) => world.getGrottoGroundHeight(x, z);
   const errors = QA.Placement.validateLevel(world, level);
 
+  // ---------------------------------------------------------------- SIGNS
+  // At a fork each arrow leans the same way off the trail it names, and on that trail's side.
+  for (const { at: [x, z], ways, yaw, left } of level.forkSigns) {
+    const off = Object.entries(ways).map(([id, name]) => {
+      const line = graph.trails[id], q = line.at(line.nearest(x, z).s + 7), side = name === left ? -1 : 1;
+      return Math.acos(side * ((q.x - x) * Math.cos(yaw) - (q.z - z) * Math.sin(yaw)) / Math.hypot(q.x - x, q.z - z)) * 180 / Math.PI;
+    });
+    if (verbose) log(`Sign at ${x}, ${z}: arrows ${off.map(a => a.toFixed(1))} degrees off their trails`);
+    if (Math.abs(off[0] - off[1]) > 2 || Math.max(...off) > 88) errors.push(`The sign at ${x}, ${z} does not point equally at both trails: ${off.map(a => a.toFixed(1))} degrees off`);
+  }
+
   // ---------------------------------------------------------------- BENCHES
   const benches = level.interactables.filter(item => item.type === 'bench');
   if (benches.length !== 2 + plan.seats.length) errors.push('Expected benches at both overlooks and the camp');
