@@ -98,15 +98,16 @@
       float t=edge(noise(vec2(bed*.15,5.1))+.14*(brush-.5),.48,.05);
       vec3 hot=mix(vec3(.88,.54,.38),vec3(.97,.70,.47),t); hot=mix(hot,vec3(.74,.38,.31),edge(noise(vec2(bed*.42,9.)),.78,.03)*.6);
       vec3 c=mix(mix(vec3(.61,.59,.60),vec3(.72,.69,.67),t),hot,warm);
-      // Each face takes one of four flat tones from the way it is turned, in sun and shade alike.
+      // Each face takes one of three flat tones from the way it is turned, in sun and shade alike.
       float turned=dot(n,vec3(-.48,.60,.64))+.10*(brush-.5);
-      turned=(edge(turned,-.10,.03)+edge(turned,.28,.03)+edge(turned,.64,.03))/3.;
-      c*=mix(vec3(.74,.76,.86),vec3(1.17,1.11,1.01),turned);
+      turned=(edge(turned,.02,.03)+edge(turned,.52,.03))*.5;
+      turned=mix(turned,.6,warm*.7); // The canyon has its stripes, so it needs less.
+      c*=mix(vec3(.82,.84,.91),vec3(1.12,1.08,1.01),turned);
       // Here and there two beds part along a thin dark seam.
       #ifdef BRUSH
       float course=bed*.43+.10*brush, seam=abs(fract(course)-.5), fine=1.-smoothstep(.03,.16,fwidth(course));
-      float parted=(1.-edge(seam,.026,.02))*edge(noise(vec2((q.x-q.z)*.11,floor(course)*7.3)),.70,.10);
-      c*=1.-fine*parted*mix(.28,.13,warm);
+      float parted=(1.-edge(seam,.026,.02))*edge(noise(vec2((q.x-q.z)*.11,floor(course)*7.3)),.80,.08);
+      c*=1.-fine*parted*mix(.20,.11,warm);
       #endif
       return c;
     }

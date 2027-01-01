@@ -111,12 +111,12 @@
       if (path.length < 3) continue;
       // A wall is a few big plain slabs. Only here and there is it broken into smaller
       // blocks, and the long quiet stretches between are what make those worth seeing.
-      const slabs = masses(rand, 7, 5.5, 1.7), blocks = masses(rand, 1.9, 2.3, .75), from = rand() * 99;
-      const broken = (u, y) => smoothstep(noise(u * .075 + from, y * .11), .12, .42);
+      const slabs = masses(rand, 9, 7, 1.8), blocks = masses(rand, 2.4, 2.8, .7), from = rand() * 99;
+      const broken = (u, y) => smoothstep(noise(u * .075 + from, y * .11), .30, .55);
       const mass = (u, y) => slabs(u, y) + blocks(u, y) * broken(u, y);
       // Joints: where the wall is split from foot to crest, and how high each part stands.
       const joints = [];
-      for (let u = 0; u < path.length; u += 2.5 + 12 * rand() ** 1.5) joints.push({ u, lean: (rand() - .5) * .3, deep: .35 + rand() * .75, wide: .25 + rand() * .3, crown: rand() < .4 ? .5 + 1.2 * rand() : .35 * rand(), push: .5 * rand() });
+      for (let u = 0; u < path.length; u += 4 + 15 * rand() ** 1.4) joints.push({ u, lean: (rand() - .5) * .3, deep: .35 + rand() * .75, wide: .25 + rand() * .3, crown: rand() < .4 ? .5 + 1.2 * rand() : .35 * rand(), push: .5 * rand() });
 
       const columns = [];
       for (let u = 0, k = 0, near = 0; u <= path.length; u += lerp(.7, .5, near)) {

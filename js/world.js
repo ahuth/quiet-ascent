@@ -25,7 +25,7 @@
     // A few pebbles and dents, most of them along the edges where boots kick them. Nothing
     // fades them in: they only shrink with distance, softened by edge() to the size of a pixel.
     float fleck=noise(a*7.), kicked=.05*edge(off,-2.2,1.6);
-    earth*=1.+.17*edge(fleck,.91-kicked,.03)-.17*(1.-edge(fleck,.06+kicked,.03));
+    earth*=1.+.12*edge(fleck,.945-kicked,.03)-.13*(1.-edge(fleck,.03+kicked,.03));
     c=mix(c*mix(.86,1.,edge(off,.42,.14)),earth,worn);
     float wash=edge(ink.y+.4*(mark-.5),.52,.08);
     c=mix(c,mix(vec3(.63,.61,.60),rock(p,n,warm),max(warm,1.-smoothstep(.5,.8,n.y))),wash);
@@ -229,12 +229,12 @@
           // Faces that nearly agree are one plane, and only a real corner shows as an edge.
           if(dot(bed,bed)>.2){ vec3 own=normalize(bed); if(dot(own,n)<0.) own=-own; n=normalize(mix(n,own,smoothstep(.74,.90,dot(own,n)))); }
           c=rock(p,n,warm);
-          float open=edge(ink.x+.08*(noise(p.xz*1.7+p.y)-.5),.66,.05); c*=mix(.78,1.,open); // Crevices.
+          float open=edge(ink.x+.08*(noise(p.xz*1.7+p.y)-.5),.60,.05); c*=mix(.88,1.,open); // Crevices.
           float damp=noise(p.xz*.6+p.y*.4);
           // Moss and soil settle on ledges and creep up from the ground.
           float grown=max(edge(n.y+.30*(damp-.5),.60,.05),1.-edge(st.y+1.3*(damp-.5),.55,.14))*(1.-.9*warm);
           c=mix(c,moss(p.xz+p.y*.4),grown);
-          c=cel(c,n,sunlight(p,n,2.),mix(.45,1.,open),area);`);
+          c=cel(c,n,sunlight(p,n,2.),mix(.62,1.,open),area);`);
         scene.fog = new THREE.FogExp2(0xa9b3c6, .0019);
         scene.add(new THREE.HemisphereLight(0xfff1cf, 0x6b7f9a, .92));
         const sun = new THREE.DirectionalLight(0xffe1ac, 1.55);
