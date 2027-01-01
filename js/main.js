@@ -977,7 +977,9 @@
       if (this.interactionTarget) {
         this.input.hookButton.hidden = true;
         const key = isTouch ? 'Tap' : isGamepad ? (isPlayStation ? '□' : 'X') : 'E';
-        this.ui.showHint([{ key, label: this.interactionTarget.promptText }], { interactive: true });
+        const { promptText, jumpText } = this.interactionTarget, hints = [{ key, label: promptText }];
+        if (jumpText) hints.push({ key: isTouch ? 'Jump' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: jumpText });
+        this.ui.showHint(hints, { interactive: true });
         return;
       }
 
@@ -1643,6 +1645,7 @@
       if (!this.aboard) {
         // Standing in it, or only just off it, she goes where it goes.
         const at = this.fromBoat && !this.respawning && !this.clamberState && boat.over(p.x, p.z, .4) && boat.local(p.x, p.z), { yaw } = boat;
+        boat.glide(dt, !!at);
         boat.update(dt, false);
         if (at) { [p.x, p.z] = boat.hull(...at); this.playerYaw += boat.yaw - yaw; }
         if (!boat.moored && !this.fromBoat && Math.hypot(boat.x - p.x, boat.z - p.z) > 80) boat.home();
@@ -1659,6 +1662,7 @@
       this.aboard = boat;
       this.boarding = { t: 0, from: this.playerPos.clone(), yaw: this.playerYaw };
       this.fromBoat = false;
+      this._rested = 0;
       this.playerVel.set(0, 0, 0);
       this.isCrouching = this.isSliding = this.isLongJumping = false;
       this.clamberState = this.interactionTarget = null;
@@ -1669,28 +1673,37 @@
     }
 
     _updateBoat(dt) {
-      const boat = this.aboard, p = this.playerPos, { boarding } = this;
+      const boat = this.aboard, p = this.playerPos, { boarding } = this, rising = !!boarding?.up;
       boat.row(dt, boarding ? {} : this.input, level => this.sound.playOar?.(level));
-      boat.seat(p);
+      if (rising) boat.stand(p); else boat.seat(p);
       const facing = boat.yaw + Math.PI; // She rows with her back to the bow.
       if (boarding) {
         boarding.t = Math.min(1, boarding.t + dt / .6);
         const s = boarding.t * boarding.t * (3 - 2 * boarding.t);
-        p.set(THREE.MathUtils.lerp(boarding.from.x, p.x, s), THREE.MathUtils.lerp(boarding.from.y, p.y, s) + .35 * Math.sin(Math.PI * s), THREE.MathUtils.lerp(boarding.from.z, p.z, s));
+        if (rising) boarding.from.copy(boat.seat(boarding.from)); // The boat is still moving under her.
+        p.set(THREE.MathUtils.lerp(boarding.from.x, p.x, s), THREE.MathUtils.lerp(boarding.from.y, p.y, s) + (rising ? 0 : .35 * Math.sin(Math.PI * s)), THREE.MathUtils.lerp(boarding.from.z, p.z, s));
         this.playerYaw = boarding.yaw + Math.atan2(Math.sin(facing - boarding.yaw), Math.cos(facing - boarding.yaw)) * s;
-        if (boarding.t >= 1) this.boarding = null;
+        if (boarding.t >= 1) {
+          this.boarding = null;
+          if (rising) { this.aboard = null; this.fromBoat = this.grounded = true; }
+        }
       } else {
         this.playerYaw = facing;
         // The view comes round with the boat, and settles behind the bow once she is under way.
         const behind = boat.yaw + Math.PI, off = Math.atan2(Math.sin(behind - this.camYaw), Math.cos(behind - this.camYaw));
         this.camYaw += boat.turn * dt + (this.input.hasLookInput ? 0 : off * Math.min(1, dt * .55 * Math.min(1, Math.abs(boat.speed))));
         if (!(this.elapsedTime - this._landingAt < .2)) { this._landingAt = this.elapsedTime; this._landing = boat.landing(); }
-        this.interactionTarget = this._landing ? { promptText: 'Step ashore' } : null;
-        if (this._landing && this.input.interactPressed) this._stepAshore(this._landing);
-        else if (this.input.jumpPressed) this._leapFrom(boat);
+        // She can get up whenever she likes. It is only mentioned once she has stopped rowing.
+        this._rested = boat.stroke.working ? 0 : (this._rested || 0) + dt;
+        const getUp = this._rested > .6 ? 'Stand up' : null;
+        this.interactionTarget = this._landing ? { promptText: 'Step ashore', jumpText: getUp } : getUp && { promptText: getUp };
+        const { interactPressed, jumpPressed } = this.input, heading = Math.hypot(this.input.moveX, this.input.moveZ) > .2;
+        if (this._landing && interactPressed) this._stepAshore(this._landing);
+        else if (jumpPressed && heading) this._leapFrom(boat);
+        else if (interactPressed || jumpPressed) this._standUp();
         else if (this.input.respawnPressed) { this.aboard = null; this._triggerRespawn(); return; }
       }
-      boat.update(dt, true);
+      boat.update(dt, !!this.aboard && !rising);
       this._syncAdaVisuals(dt);
       if (this.aboard) this._notice();
     }
@@ -1714,15 +1727,22 @@
       this.sound.playStep('wood');
     }
 
-    // Out over the side, or only up on her feet if she isn't heading anywhere. Unless she makes land, the boat is
-    // where she ends up.
+    // Up from the oars and on to her feet, free to move about. The boat glides on under her.
+    _standUp() {
+      this.boarding = { t: 0, from: this.playerPos.clone(), yaw: this.playerYaw, up: true };
+      this.interactionTarget = null;
+      this.playerVel.set(0, 0, 0);
+      this.sound.playStep('wood');
+    }
+
+    // Out over the side. Unless she makes land, the boat is where she ends up.
     _leapFrom(boat) {
-      const m = Math.hypot(this.input.moveX, this.input.moveZ), going = m > .2, yaw = this.camYaw + (going ? Math.atan2(-this.input.moveX, -this.input.moveZ) : 0);
+      const yaw = this.camYaw + Math.atan2(-this.input.moveX, -this.input.moveZ);
       this.aboard = this.interactionTarget = null;
       this.fromBoat = true;
       this.playerPos.y = boat.lake.level + .55;
-      this.playerVel.set(going ? -Math.sin(yaw) * 5.5 : 0, QA.Moves.jump, going ? -Math.cos(yaw) * 5.5 : 0);
-      if (going) this.playerYaw = yaw + Math.PI;
+      this.playerVel.set(-Math.sin(yaw) * 5.5, QA.Moves.jump, -Math.cos(yaw) * 5.5);
+      this.playerYaw = yaw + Math.PI;
       this.grounded = false;
       this.coyoteTimer = this.jumpBufferTimer = 0;
       QA.Lake.drop(boat.x, boat.z, 1.2);
@@ -2295,7 +2315,7 @@
       s.sliding = this.isSliding;
       s.longJumping = this.isLongJumping;
       s.clambering = !!this.clamberState;
-      s.sitBlend = this.benchState ? this.benchState.sitBlend : this.aboard ? (this.boarding ? this.boarding.t : 1) : 0;
+      s.sitBlend = this.benchState ? this.benchState.sitBlend : this.aboard ? (!this.boarding ? 1 : this.boarding.up ? 1 - this.boarding.t : this.boarding.t) : 0;
       this.ada.updateAnimation(dt, s);
       if (this.aboard && !this.boarding) this.ada.row(this.aboard.stroke);
 

@@ -94,7 +94,7 @@
   // Ada faces the stern to row, as anyone does. `yaw` is the way the bow points.
   class Rowboat {
     constructor(world, level, mooring) {
-      Object.assign(this, { world, level, lake: world.graph.lakes[0], mooring, type: 'boat', id: 'rowboat', promptText: 'Take the boat out', radius: STEP + .2 });
+      Object.assign(this, { world, level, lake: world.graph.lakes[0], mooring, type: 'boat', id: 'rowboat', radius: STEP + .2 });
       this.position = new V(); this.phase = 0; this.oar = [0, 0]; this.time = 0; this.trod = { at: -99, by: 0 };
       // What she can stand on: the floor, a length at a time as the hull narrows, and the thwarts.
       const deck = (v, top, halfW, halfD, lip) => ({ type: 'box', position: new V(), halfW, halfD, height: .3, surface: 'wood', boat: this, v, top, lip });
@@ -104,6 +104,7 @@
       this.home();
     }
     home() { const { x, z, yaw } = this.mooring; Object.assign(this, { x, z, yaw, speed: 0, turn: 0, wake: 0 }); this.sit(); }
+    get promptText() { return this.moored ? 'Take the boat out' : 'Take the oars'; }
     get moored() { return Math.hypot(this.x - this.mooring.x, this.z - this.mooring.z) < .5; }
     sit() { this.position.set(this.x, this.lake.level + .2, this.z); hull.set(this.x, this.z, this.yaw); this.float(); }
     // The decks go wherever the boat does, and rise and fall with it.
@@ -180,12 +181,21 @@
 
     // Where Ada sits, and where she looks.
     seat(out) { const [x, z] = this.hull(0, -.1); return out.set(x, this.lake.level + this.bob + .02, z); }
+    // Where she gets up to: the floor at her feet, between her thwart and the one behind it.
+    stand(out) { const [x, z] = this.hull(0, (THWARTS[0][0] + THWARTS[1][0]) / 2); return out.set(x, this.lake.level + this.bob + FLOOR, z); }
     // It sits a little on the water, and dips when she lands in it.
     get bob() { const t = this.time - this.trod.at; return .018 * Math.sin(this.time * 1.3) + .012 * Math.sin(this.time * 2.1) - (t < 2 ? .09 * this.trod.by * Math.exp(-3 * t) * Math.sin(7 * t) : 0); }
 
+    // With nobody at the oars it glides on until the way comes off it, and sooner with nobody in it.
+    glide(dt, carrying) {
+      if (Math.abs(this.speed) + Math.abs(this.turn) < .01) { this.speed = this.turn = 0; return; }
+      if (!carrying) { const k = Math.exp(-1.3 * dt); this.speed *= k; this.turn *= k; }
+      this.row(dt);
+    }
+
+    // `aboard` while she is at the oars.
     update(dt, aboard) {
       this.time += dt;
-      if (!aboard && !this.moored) { this.speed *= Math.exp(-1.6 * dt); this._settle(this.x + Math.sin(this.yaw) * this.speed * dt, this.z + Math.cos(this.yaw) * this.speed * dt, this.yaw); this.sit(); }
       this.float();
       const { model } = this; if (!model) return;
       model.group.position.set(this.x, this.lake.level + this.bob, this.z);

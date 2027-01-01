@@ -763,6 +763,47 @@ const verbose = given.includes('verbose');
     go(2, to(ox, oz), 'jump');
     if (!t.respawning || t.recoveryPos?.distanceTo(boat.seat(new Vector3())) > .5) errors.push('Going in off the boat did not bring her back to it ' + where);
   }
+  // Out on the lake she can stop, stand up, walk about while it glides, and take the oars again, as often as she likes.
+  for (const fps of [30, 60, 120, 144, 240]) for (const press of ['interactPressed', 'jumpPressed']) for (const lean of [-.6, 0, .6]) {
+    boat.home();
+    const where = `at ${fps} Hz, ${press}, turning ${lean}`;
+    const t = Object.assign(Object.create(game), {
+      playerPos: new Vector3(pier.end.x, pier.y, pier.end.z), safeGround: null, playerVel: new Vector3(), grounded: true, currentCamp: level.campsites[1],
+      _checkCampsitesAndInteractables: QA.QuietAscentGame.prototype._checkCampsitesAndInteractables, _notice() {},
+      aboard: null, boarding: null, fromBoat: false, playerYaw: 0, camYaw: 0, coyoteTimer: .1, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0,
+      input: {}, ada: { group: { position: new Vector3() }, triggerSquash() {}, updateAnimation() {}, updateTrail() {}, updateDropShadow() {}, row() {} },
+    }), p = t.playerPos;
+    const go = (seconds, input = {}, key) => { for (let i = 0; i < fps * seconds; i++) { t.input = { moveX: 0, moveZ: 0, ...input, ...!i && key ? { [key]: true } : {} }; t._updatePlayer(1 / fps); t._updateLake(1 / fps); } };
+    const within = () => !t.aboard && !t.respawning && t.fromBoat && boat.dry(p) && p.y < boat.lake.level + .4, standing = () => within() && t.grounded; // Stepping off a thwart she is in the air a moment
+    t._board(boat); go(1);
+    for (let round = 0; round < 3; round++) {
+      // Out to open water, then away at the oars
+      if (!round) Object.assign(boat, { x: -214, z: -630, yaw: 2.6 });
+      go(5, { moveZ: -1, moveX: lean });
+      const speed = boat.speed;
+      if (boat.landing()) { errors.push('Not in open water ' + where); break; }
+      go(1, {}, press);
+      if (!standing()) { errors.push(`She could not stand up out on the lake ${where}, round ${round}`); break; }
+      const from = [boat.x, boat.z]; go(1);
+      if (!(speed > 1 && Math.hypot(boat.x - from[0], boat.z - from[1]) > .5)) errors.push('The boat stopped dead when she stood up ' + where);
+      let out = false, far = 0;
+      const [u0, v0] = boat.local(p.x, p.z);
+      for (let a = 0; a < 8; a++) for (let i = 0; i < 12; i++) {
+        go(.05, { moveX: Math.sin(a * Math.PI / 4), moveZ: Math.cos(a * Math.PI / 4) });
+        out ||= !within(); const [u, v] = boat.local(p.x, p.z); far = Math.max(far, Math.hypot(u - u0, v - v0));
+      }
+      if (out) { errors.push(`She went out of the boat walking about in it ${where}, round ${round}`); break; }
+      if (far < .7) errors.push('She could hardly move in the boat ' + where);
+      if (t.interactionTarget !== boat || boat.promptText !== 'Take the oars') errors.push('Nothing to press to row again ' + where);
+      go(1, {}, 'interactPressed');
+      if (t.aboard !== boat || t.boarding) { errors.push(`She could not take the oars again ${where}, round ${round}`); break; }
+    }
+    if (t.aboard !== boat) continue;
+    go(.1, {}, 'interactPressed'); go(20);
+    const still = [boat.x, boat.z]; go(1);
+    if (!standing()) errors.push('She did not stay in the boat at rest ' + where);
+    if (Math.hypot(boat.x - still[0], boat.z - still[1]) > .02) errors.push('The boat never comes to rest ' + where);
+  }
   boat.home();
 
   // ---------------------------------------------------------------- RETRIES
