@@ -109,13 +109,13 @@
     for (const line of trace(graph)) {
       const path = rail(graph, line);
       if (path.length < 3) continue;
-      const big = masses(rand, 3.6, 3.4, 1.15), small = masses(rand, 1.35, 1.2, .5);
+      const big = masses(rand, 4.6, 4.2, 1.3), small = masses(rand, 2.1, 1.8, .42);
       // Joints: where the wall is split from foot to crest, and how high each part stands.
       const joints = [];
       for (let u = 0; u < path.length; u += 2 + 6.5 * rand() ** 1.3) joints.push({ u, lean: (rand() - .5) * .3, deep: .35 + rand() * .75, wide: .25 + rand() * .3, crown: rand() < .4 ? .5 + 1.2 * rand() : .35 * rand(), push: .5 * rand() });
 
       const columns = [];
-      for (let u = 0, k = 0; u <= path.length; u += .42) {
+      for (let u = 0, k = 0; u <= path.length; u += .7) {
         while (k + 1 < joints.length && joints[k + 1].u < u) k++;
         columns.push(column(path, u, joints[k], joints[k + 1] || joints[k], big, small));
       }
@@ -138,7 +138,7 @@
       const reach = y => { const i = bank.findIndex(h => h >= y); return i < 0 ? far : Math.max(0, i - 1) * STEP; };
       const [mx, mz] = path.at(u, 1), size = Math.min(1, rise / 5);
       const dip = DIP[0] * mx + DIP[1] * mz + 1.3 * noise(u * .09, 3) + .5 * noise(u * .4, 9);
-      const lip = crest + joint.crown * size, n = Math.max(3, Math.round((lip - foot + .7) / .42)), points = [];
+      const lip = crest + joint.crown * size, n = Math.max(3, Math.round((lip - foot + .7) / .7)), points = [];
       for (let r = 0; r <= n; r++) {
         const inner = r > 0 && r < n, y = foot - .7 + (lip - foot + .7) * (r + (inner ? (rand() - .5) * .35 : 0)) / n;
         // Between ledges a bed stands upright, over the foot of its own stretch of slope.
@@ -177,7 +177,7 @@
 
     // Sew neighbouring columns together, a cell-sized sheet at a time.
     function weave(columns) {
-      const LONG = 90;
+      const LONG = 60;
       for (let from = 0; from < columns.length - 1; from += LONG) {
         const part = columns.slice(from, from + LONG + 1), sheet = { xyz: [], ink: [], st: [], index: [] }, starts = [];
         part.forEach((c, i) => {
@@ -209,6 +209,8 @@
             else { sheet.index.push(starts[i] + p, starts[i + 1] + q, starts[i + 1] + q + 1); q++; }
           }
         }
+        // The last column is the next sheet's first, so their light can be made to agree.
+        sheet.head = from ? starts[1] : 0; sheet.tail = starts[starts.length - 1];
         if (sheet.index.length) sheets.push(sheet);
       }
     }

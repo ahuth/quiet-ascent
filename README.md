@@ -25,6 +25,17 @@ See design principles in DESIGN.md.
 
 [Terrain](js/terrain.js) has the geometry these use. [Basin](js/landforms.js) composes them into one height grid that rendering, physics and planting all read. [Cliffs](js/cliffs.js) stands rock along every line Ada cannot cross. [Features](js/features.js) builds everything that stands on it, taking heights from the ground, a trail or the water. [MountainWorld](js/world.js) paints and plants.
 
+### How it is drawn
+
+Everything is painted in code. There are no image files, so the game still opens straight from disk.
+
+- [Paint](js/paint.js) holds the inks, the brush edge, one low sun and the layered air. Every natural surface uses it, which is what keeps the country looking like one picture. Shadows are cast once, when the level stands.
+- [Horizon](js/horizon.js) makes the land past the edge of the ground. Ranges are raised where the plan wants them and rivers then cut them down, so ridges and valleys drain the way real ones do. It also paints the sky.
+- [Flora](js/flora.js) builds the trees from layered boughs. Trees in the level are always solid and those past its edge are always flat cards. No tree ever changes from one to the other, so none can pop.
+- [Strata](js/strata.js) wears steep ground into beds and ledges. It only ever cuts back behind the ground that physics uses, and never where anyone can stand.
+
+Each area has one ground colour and one main plant. `planting` in the landscape data places the few things meant to stand out: aspen groves, lone trees and drifts of flowers. Leave the ground between them empty. `vistas` in the landscape data are lines that only trees keep clear. On a machine that cannot keep up, the game lowers its resolution before its frame rate.
+
 [Journal](js/journal.js) holds the words on each page and where it is met, taken from the plan. [Sketches](js/sketches.js) are the drawings, made with the pencil in [Sketch](js/sketch.js). A new landmark needs a page, a place and a drawing.
 
 Change the geography first, then check `views`, then adjust trails and obstacles.

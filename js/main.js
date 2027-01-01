@@ -38,14 +38,14 @@
       // Cap DPR at 1.25 for crisp visuals with much lower Retina pixel fill-rate & heat
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
-      // Shadows are baked into the world shade/region maps; no Three.js light casts shadow maps.
+      // js/paint.js casts the sun once when the level stands; no Three.js light casts shadow maps.
       this.renderer.shadowMap.enabled = false;
       this.renderer.outputEncoding = THREE.sRGBEncoding;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.08;
 
       this.scene = new THREE.Scene();
-      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 1100);
+      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 6000);
 
       // Core non-world modules
       this.sound = new QA.SoundManager();
@@ -701,6 +701,7 @@
 
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
+      QA.paint.castShadows(this.renderer, this.scene, this.world, [this.ada.group, this.hikers.group].filter(Boolean));
     }
 
     _startStagedInit() {
@@ -2502,18 +2503,24 @@
       this._step(dt, true);
 
       // Lightweight adaptive high-refresh pacing: if a >60Hz device can't sustain smooth
-      // high refresh (juddering between 10.5–15.2ms or >7.2ms JS/render work), lock cleanly
-      // to 60fps; unlock back to native refresh if work drops comfortably below 4.2ms.
+      // high refresh (juddering between 10.5–15.2ms or >7.2ms JS/render work), lower the
+      // resolution first, then lock cleanly to 60fps; unlock back to native refresh if work drops comfortably below 4.2ms.
       if (!this._forcedFpsCap && elapsedMs < 50) {
         const workMs = performance.now() - now;
         this._avgFrameIntervalMs = this._avgFrameIntervalMs * 0.92 + elapsedMs * 0.08;
         this._avgFrameWorkMs = this._avgFrameWorkMs * 0.92 + workMs * 0.08;
 
+        // A 60 Hz screen that keeps missing frames gives up a little sharpness too.
+        this._missedFrames = this._avgFrameIntervalMs > 18.5 ? (this._missedFrames || 0) + 1 : 0;
+        if (this._missedFrames > 90) { this._missedFrames = 0; this._softenPicture(); }
+
         if (!this._adaptiveCap60) {
           const judderingHighHz = this._avgFrameIntervalMs > 10.5 && this._avgFrameIntervalMs < 15.2;
           if (judderingHighHz || this._avgFrameWorkMs > 7.2) {
             this._slowHighRefreshFrames++;
-            if (this._slowHighRefreshFrames > 90) {
+            if (this._slowHighRefreshFrames > 90 && this._softenPicture()) {
+              this._slowHighRefreshFrames = 0;
+            } else if (this._slowHighRefreshFrames > 90) {
               this._adaptiveCap60 = true;
               this._slowHighRefreshFrames = 0;
               this._fastCappedFrames = 0;
@@ -2533,6 +2540,14 @@
           }
         }
       }
+    }
+
+    // Trade sharpness for speed. Returns false once there is none left to give.
+    _softenPicture() {
+      const ratio = this.renderer.getPixelRatio();
+      if (ratio <= 1) return false;
+      this.renderer.setPixelRatio(Math.max(1, ratio - .25));
+      return true;
     }
 
     _showValidationBanner(errors) {

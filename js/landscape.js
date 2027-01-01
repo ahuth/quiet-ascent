@@ -147,6 +147,9 @@ window.QuietAscent.landscape = {
     campMountain: { from: [63, -152, 36.4], to: [85, -230, 49.3], near: 12, far: 34 },
     benchTower: { from: [-8, 146, 55], to: [-88, 6, 46], near: 5, far: 10 },
   },
+  // Lines kept open by the trees alone. The ground is not touched. The trail walks west
+  // off Hemlock Point with the lake at the end of the valley in front of it.
+  vistas: [{ from: [0, 145, 54.5], to: [-700, 150, -6], near: 9, far: 190 }],
 
   // Regions [x, z, radius] with ragged edges. They drive colour, light and planting.
   biomes: {
@@ -154,6 +157,40 @@ window.QuietAscent.landscape = {
     meadow: [[-75, 25, 48], [-90, -20, 42], [-55, -20, 34], [-105, -48, 30], [-40, 60, 24], [4, 76, 14], [-95, -122, 26]],
     canyon: [[90, 60, 34], [120, 25, 44], [70, 15, 36], [105, -25, 46], [75, -30, 28], [118, -80, 46], [95, -112, 26], [130, -115, 40]],
     alpine: [[30, -160, 46], [72, -155, 36], [-10, -170, 40]],
+  },
+
+  // ---------------------------------------------------------------- PLANTING
+  // Each area keeps to one kind of tree and one plant underfoot, chosen by its biome.
+  // Everything that should catch the eye is listed here instead, and nowhere else.
+  planting: {
+    // Golden trees [x, z, radius, count]. They mark water and the turning points.
+    groves: [
+      [-42, 55, 13, 9],     // Over the creek from the fork, where the way to Radio Ridge climbs
+      [-118, 34, 13, 8],    // Where that trail bends up on to the shoulder
+      [-60, -128, 12, 8],   // Halfway home from the bridge
+      [4, -152, 11, 8],     // Across the tarn from camp
+      [16, 62, 7, 2],       // The creek route's way in
+      [98, -79, 3, 1],      // The only tree on the canyon floor, by the falls
+    ],
+    // Trees with a story, each alone [x, z, height, kind]
+    lone: [
+      [62, 29, 11, 'pine'],       // On the Anvil
+      [-147, -58, 13, 'snag'],    // Before the rope bridge
+      [50, -186, 14, 'pine'],     // Left of the mountain, from the seat at camp
+    ],
+    // Flowers and colour, one kind to a place [kind, x, z, radius, count]
+    drifts: [
+      ['fern', 24, 229, 4, 9], ['fern', 36, 224, 4, 9], ['fern', 14, 208, 5, 10], // Framing the first steps
+      ['fern', 11, 138, 4, 8],           // The brow of Hemlock Point
+      ['huckleberry', 27, 166, 7, 26],   // The last of the woods before the view
+      ['parsley', 14, 68, 7, 24],        // The fork
+      ['lupine', -72, -10, 11, 70],      // Below the tower
+      ['lupine', -98, 16, 7, 30],
+      ['heather', 84, -166, 12, 60],     // Camp
+      ['heather', 52, -172, 8, 30],
+      ['rushes', 9, -160, 9, 34],        // The tarn
+      ['rushes', 44, -146, 8, 26],
+    ],
   },
 
   // ---------------------------------------------------------------- FEATURES
