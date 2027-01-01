@@ -177,12 +177,13 @@
     walked(key) { this.strokes.add(key); }
     clear() { this.sheets.clear(); this.fresh.clear(); this.strokes.clear(); this.picked = null; this.shown = []; this.at = 0; }
 
-    // Always opens at the map, with a hand on the first new note if there is one.
-    show() {
+    // Opens at the page asked for, or at the map with a hand on the first new note if there is one.
+    show(page = null) {
       const found = this.entries().slice(2);
-      if (this.fresh.size) this.picked = found.find(key => this.fresh.has(key));
+      if (page) this.picked = page;
+      else if (this.fresh.size) this.picked = found.find(key => this.fresh.has(key));
       else if (!found.includes(this.picked)) this.picked = found[found.length - 1] || null;
-      this.at = this.leafOf('chart');
+      this.at = this.leafOf(page || 'chart');
       this.modal.classList.replace('hidden', 'visible');
       this.open = true;
       this.held = true;

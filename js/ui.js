@@ -108,16 +108,18 @@
     }
 
     openJournal() {
+      // Answering a message about a page opens that page. Any other time it's the map.
+      const page = this.toast?.left > 0 ? this.toast.page : null;
       this.btnJournal.classList.remove('written');
       this.dropToasts(toast => toast.key);
-      this.journal.show();
+      this.journal.show(page);
       this._releasePointerLock();
     }
 
     // Messages take turns, so none is lost behind another. A key in place of the star says
-    // what to press, and means there is something new in the journal.
-    showToast(message, durationMs = 3600, key = '') {
-      this.toasts.push({ message, key, left: durationMs / 1000 });
+    // what to press, and means there is something new in the journal, on `page`.
+    showToast(message, durationMs = 3600, key = '', page = null) {
+      this.toasts.push({ message, key, page, left: durationMs / 1000 });
     }
 
     // Called only while the world is moving, so a message waits for a note or a page to be put away.

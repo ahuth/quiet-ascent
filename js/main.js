@@ -260,7 +260,7 @@
       if (!isNew && !told) return;
       this.sound.playPencil();
       const opens = { touch: '📖', gamepad: 'D-Pad ↑' }[this.input.lastInputMode] || 'J';
-      this.ui.showToast(!isNew ? 'Written in your journal' : QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', 3200, opens);
+      this.ui.showToast(!isNew ? 'Written in your journal' : QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', 5000, opens, key);
     }
 
     _clearSave() {
