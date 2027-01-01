@@ -143,6 +143,33 @@
       this.footbridges = this._findFootbridges();
       this.ropeBridge = this._ropeBridge();
       this.spans = [...this.footbridges, this.ropeBridge];
+      // Precompute fast bounds & constants for hot sculpt() queries.
+      this._rills = plan.rills.map(([ax, az, bx, bz, half, deep]) => {
+        const dx = bx - ax, dz = bz - az, pad = half + 1.6;
+        return { ax, az, dx, dz, invLen2: 1 / (dx * dx + dz * dz), half, deep,
+          minX: Math.min(ax, bx) - pad, maxX: Math.max(ax, bx) + pad,
+          minZ: Math.min(az, bz) - pad, maxZ: Math.max(az, bz) + pad };
+      });
+      this._pads = [plan.fork, plan.overlook, plan.tower, plan.camp].map(p => ({
+        x: p.x, z: p.z, r: p.r, y: p.y, maxR2: (p.r + 7.5) ** 2,
+      }));
+      this._spanBounds = this.spans.map(sp => {
+        const pad = Math.max(sp.half + 5, 16);
+        return {
+          minX: Math.min(sp.a.x, sp.b.x) - pad, maxX: Math.max(sp.a.x, sp.b.x) + pad,
+          minZ: Math.min(sp.a.z, sp.b.z) - pad, maxZ: Math.max(sp.a.z, sp.b.z) + pad,
+        };
+      });
+      this._poolsCos = this.pools.map(p => Math.cos(p.yaw));
+      this._poolsSin = this.pools.map(p => Math.sin(p.yaw));
+      this._poolsInvRx = this.pools.map(p => 1 / p.rx);
+      this._poolsInvRz = this.pools.map(p => 1 / p.rz);
+      this._tarnMaxR2 = (Math.max(this.pools[0].rx, this.pools[0].rz) * 1.85) ** 2;
+      this._hit = new T.LineHit(null, 0, 0, 0, 1, 0);
+      this._spineHit = { dist: 99, y: 0, width: 1.6, kind: 'dirt' };
+      this._hollowHit = { face: 0, tread: 0, depth: -20 };
+      this._bedH = new Float64Array(16);
+      this._bedT = new Float64Array(16);
       this.bake();
     }
 
@@ -275,16 +302,30 @@
     // Distance outside the nearest standing or running water (negative within).
     shore(x, z) {
       let d = 30;
-      for (const c of this.courses) {
-        const n = c.line.nearest(x, z);
-        if (n) d = Math.min(d, n.d - n.v(3));
+      const hit = this._hit;
+      for (let i = 0; i < this.courses.length; i++) {
+        const n = this.courses[i].line.nearest(x, z, hit);
+        if (n) { const nd = n.d - n.v(3); if (nd < d) d = nd; }
       }
-      for (const p of this.pools) d = Math.min(d, (this._poolRadius(p, x, z) - 1) * Math.min(p.rx, p.rz));
+      for (let i = 0; i < this.pools.length; i++) {
+        const p = this.pools[i];
+        const minR = p.rx < p.rz ? p.rx : p.rz;
+        const maxR = p.rx > p.rz ? p.rx : p.rz;
+        const dx = x - p.x, dz = z - p.z;
+        if (dx * dx + dz * dz > (maxR + d + 4) * (maxR + d + 4)) continue;
+        const nd = (this._poolRadius(p, x, z, i) - 1) * minR;
+        if (nd < d) d = nd;
+      }
       return d;
     }
-    _poolRadius(p, x, z) {
-      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), dx = x - p.x, dz = z - p.z;
-      return Math.hypot((dx * c - dz * s) / p.rx, (dx * s + dz * c) / p.rz) + .07 * QA.Terrain.noise(x * .16, z * .16);
+    _poolRadius(p, x, z, idx = -1) {
+      const c = idx >= 0 ? this._poolsCos[idx] : Math.cos(p.yaw);
+      const s = idx >= 0 ? this._poolsSin[idx] : Math.sin(p.yaw);
+      const irx = idx >= 0 ? this._poolsInvRx[idx] : 1 / p.rx;
+      const irz = idx >= 0 ? this._poolsInvRz[idx] : 1 / p.rz;
+      const dx = x - p.x, dz = z - p.z;
+      const u = (dx * c - dz * s) * irx, v = (dx * s + dz * c) * irz;
+      return Math.sqrt(u * u + v * v) + .07 * QA.Terrain.noise(x * .16, z * .16);
     }
 
     // Trees and shoulders must stay under this height.
@@ -304,7 +345,7 @@
       return y;
     }
 
-    sampleSpine(x, z) {
+    sampleSpine(x, z, out = null) {
       let best = Infinity, y = 0, width = 1.6, wSum = 0, ySum = 0, sSum = 0;
       const cellKey = Math.floor(x * 0.0625) * 4096 + Math.floor(z * 0.0625);
       const trails = this._trailsList;
@@ -312,41 +353,46 @@
         const line = trails[ti];
         const list = line.cells.get(cellKey);
         if (!list) continue;
-        const pts = line.points;
+        const pts = line.points, axA = line.ax, azA = line.az, vxA = line.vx, vzA = line.vz, invA = line.invLen2;
         for (let idx = 0; idx < list.length; idx++) {
           const i = list[idx];
-          const a = pts[i], b = pts[i + 1], vx = b[0] - a[0], vz = b[1] - a[1];
-          let t = ((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz);
+          const rx = x - axA[i], rz = z - azA[i];
+          const vx = vxA[i], vz = vzA[i];
+          let t = (rx * vx + rz * vz) * invA[i];
           if (t < 0) t = 0; else if (t > 1) t = 1;
-          const dx = x - a[0] - vx * t, dz = z - a[1] - vz * t;
+          const dx = rx - vx * t, dz = rz - vz * t;
           const d = Math.sqrt(dx * dx + dz * dz);
           const dp1 = d + 1, dp2 = dp1 * dp1, w = 1 / (dp2 * dp2 * dp2);
+          const a = pts[i], b = pts[i + 1];
           wSum += w; ySum += w * (a[2] + (b[2] - a[2]) * t); sSum += w * (a[3] + (b[3] - a[3]) * t);
           if (d < best) best = d;
         }
       }
       if (wSum) { y = ySum / wSum; width = sSum / wSum; }
-      return { dist: best < 99 ? best : 99, y, width, kind: 'dirt' };
+      const dist = best < 99 ? best : 99;
+      if (out) { out.dist = dist; out.y = y; out.width = width; return out; }
+      return { dist, y, width, kind: 'dirt' };
     }
 
     sculpt(x, z, surveyH = undefined, cacheOut = null, cacheIdx = 0) {
-      const { smoothstep: s, lerp, clamp } = MU, { noise } = QA.Terrain, plan = this.plan;
+      const { smoothstep: s, lerp, clamp } = MU, { noise } = QA.Terrain, plan = this.plan, hit = this._hit;
       const canyon = this.biome('canyon', x, z), woods = this.biome('woods', x, z);
       const relief = (1.7 * noise(x * .036, z * .036) + .9 * noise(x * .085 + 9, z * .085)) * (1 + .55 * woods)
         + .28 * noise(x * .24, z * .24 + 5);
       let h = (surveyH !== undefined ? surveyH : this.survey.at(x, z)) + relief;
 
       let rock = canyon;
-      for (const g of this.scarps) {
-        const n = g.line.nearest(x, z);
+      for (let i = 0; i < this.scarps.length; i++) {
+        const g = this.scarps[i];
+        const n = g.line.nearest(x, z, hit);
         if (!n) continue;
         const q = n.d * n.side * g.up + 1.6 * noise(x * .13, z * .13);
         const ends = s(Math.min(n.s, g.line.length - n.s), 0, 9);
         h += ends * g.drop * (s(q, -1.6, 1.6) - s(q, -g.reach, g.reach));
         rock = Math.max(rock, ends * (1 - s(Math.abs(q), 3, 9)));
       }
-      for (const line of this.gorges) {
-        const n = line.nearest(x, z);
+      for (let i = 0; i < this.gorges.length; i++) {
+        const n = this.gorges[i].nearest(x, z, hit);
         if (!n) continue;
         const floor = n.v(2), w = n.v(3) + 1.5 * noise(x * .07, z * .07);
         if (h <= floor) continue;
@@ -364,10 +410,13 @@
       if (h > ceiling) h = ceiling + Math.min(.5, (h - ceiling) * .05);
 
       // The point breaks off in a cliff below the bench.
-      const lip = plan.overlook.z - 5.5 - z + 1.5 * noise(x * .2, z * .2);
-      h -= 9 * s(lip, 0, 5) * (1 - s(lip, 9, 24)) * (1 - s(Math.abs(x - plan.overlook.x), 8, 17));
+      const ox = Math.abs(x - plan.overlook.x);
+      if (ox < 17) {
+        const lip = plan.overlook.z - 5.5 - z + 1.5 * noise(x * .2, z * .2);
+        if (lip > 0 && lip < 24) h -= 9 * s(lip, 0, 5) * (1 - s(lip, 9, 24)) * (1 - s(ox, 8, 17));
+      }
 
-      const trail = this.sampleSpine(x, z);
+      const trail = this.sampleSpine(x, z, this._spineHit);
       if (cacheOut) {
         cacheOut.trailDist[cacheIdx] = trail.dist;
         cacheOut.trailWidth[cacheIdx] = trail.width;
@@ -375,50 +424,73 @@
       }
       if (trail.dist < 29) {
         let hold = 1;
-        for (const [wx, wz, r] of plan.washouts) hold *= s(Math.hypot(x - wx, z - wz), r - 1.4, r);
+        const washouts = plan.washouts;
+        for (let i = 0; i < washouts.length; i++) {
+          const w0 = washouts[i], dx = x - w0[0], dz = z - w0[1], r = w0[2];
+          if (dx * dx + dz * dz < r * r) hold *= s(Math.sqrt(dx * dx + dz * dz), r - 1.4, r);
+        }
         const run = clamp(Math.abs(h - trail.y) * lerp(1.15, .3, rock), 2.4, 13);
         const w = trail.width + .35 + .35 * noise(x * .3, z * .3);
         h = lerp(h, lerp(trail.y + .09 * noise(x * .5, z * .5), h, s(trail.dist, w, w + run)), hold);
       }
       // Banks stand clear of the tread even where the hillside falls away behind them.
-      const bank = this.hollow(x, z);
-      if (bank?.face) h += bank.face * (Math.max(0, bank.tread - h) + 6.5 + 2 * noise(x * .06, z * .06 + 7));
+      const bank = this.hollow(x, z, this._hollowHit);
+      if (bank && bank.face) h += bank.face * (Math.max(0, bank.tread - h) + 6.5 + 2 * noise(x * .06, z * .06 + 7));
       // Rills cut the tread after rain. They taper, so there is always a way to walk out.
-      for (const [ax, az, bx, bz, half, deep] of plan.rills) {
-        const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-        const d = Math.hypot(x - ax - dx * t, z - az - dz * t) + .5 * noise(x * .4, z * .4);
-        h -= deep * (1 - s(d, half * .35, half + 1)) * s(t, 0, .22) * (1 - s(t, .8, 1));
+      const rills = this._rills;
+      for (let i = 0; i < rills.length; i++) {
+        const rl = rills[i];
+        if (x < rl.minX || x > rl.maxX || z < rl.minZ || z > rl.maxZ) continue;
+        const t = clamp(((x - rl.ax) * rl.dx + (z - rl.az) * rl.dz) * rl.invLen2, 0, 1);
+        const ex = x - rl.ax - rl.dx * t, ez = z - rl.az - rl.dz * t;
+        const d = Math.sqrt(ex * ex + ez * ez) + .5 * noise(x * .4, z * .4);
+        if (d < rl.half + 1) h -= rl.deep * (1 - s(d, rl.half * .35, rl.half + 1)) * s(t, 0, .22) * (1 - s(t, .8, 1));
       }
-      const pad = (p, r, y, run = 6) => { h = lerp(y, h, s(Math.hypot(x - p.x, z - p.z) + 1.2 * noise(x * .15, z * .15), r, r + run)); };
-      for (const p of [plan.fork, plan.overlook, plan.tower, plan.camp]) pad(p, p.r, p.y);
+      const pads = this._pads;
+      for (let i = 0; i < pads.length; i++) {
+        const p = pads[i], dx = x - p.x, dz = z - p.z, d2 = dx * dx + dz * dz;
+        if (d2 < p.maxR2) h = lerp(p.y, h, s(Math.sqrt(d2) + 1.2 * noise(x * .15, z * .15), p.r, p.r + 6));
+      }
       // Before the water, so a creek leaves through its own notch and fills it.
       h = this._raiseRim(x, z, h);
       // Raise every bank before cutting any bed, so a side stream cannot dam the creek.
-      const beds = [];
-      for (const { line, depth } of this.courses) {
-        const n = line.nearest(x, z);
+      let nBeds = 0;
+      const bedH = this._bedH, bedT = this._bedT;
+      for (let ci = 0; ci < this.courses.length; ci++) {
+        const course = this.courses[ci], line = course.line, depth = course.depth;
+        const n = line.nearest(x, z, hit);
         if (!n) continue;
         const w = n.v(3) + .75 * noise(x * .22, z * .22), wall = n.v(2) + n.v(4) * s(n.d, w, w + 2.1);
         h = Math.max(h, lerp(wall, h, s(n.d, w + 3, w + 15)));
         let bed = wall - depth * (1 - s(n.d, w - 1.7, w));
-        if (line === this.creek) for (const b of this.bars) {
-          const dx = x - b.x, dz = z - b.z, along = (dx * b.tx + dz * b.tz) / b.long, across = (dz * b.tx - dx * b.tz) / b.half;
-          const e = Math.hypot(along, across) + .16 * noise(x * .5, z * .5);
-          bed = Math.max(bed, lerp(b.y + .5 + .12 * noise(x * .7, z * .7), bed, s(e, .7, 1.2)));
+        if (line === this.creek) for (let bi = 0; bi < this.bars.length; bi++) {
+          const b = this.bars[bi], dx = x - b.x, dz = z - b.z;
+          const along = (dx * b.tx + dz * b.tz) / b.long, across = (dz * b.tx - dx * b.tz) / b.half;
+          const e2 = along * along + across * across;
+          if (e2 < 1.96) {
+            const e = Math.sqrt(e2) + .16 * noise(x * .5, z * .5);
+            bed = Math.max(bed, lerp(b.y + .5 + .12 * noise(x * .7, z * .7), bed, s(e, .7, 1.2)));
+          }
         }
-        beds.push([bed, s(n.d, w + .2, w + 2.3)]);
+        bedH[nBeds] = bed; bedT[nBeds] = s(n.d, w + .2, w + 2.3); nBeds++;
       }
-      const tarn = this.pools[0], e = this._poolRadius(tarn, x, z);
-      if (e < 1.7) {
-        const beach = tarn.level + 1.1 * s(e, 1, 1.35);
-        h = Math.max(h, lerp(beach, h, s(e, 1.25, 1.7)));
-        beds.push([beach - tarn.depth * (1 - s(e, .55, 1)), s(e, 1, 1.3)]);
+      const tarn = this.pools[0], tdx = x - tarn.x, tdz = z - tarn.z;
+      if (tdx * tdx + tdz * tdz < this._tarnMaxR2) {
+        const e = this._poolRadius(tarn, x, z, 0);
+        if (e < 1.7) {
+          const beach = tarn.level + 1.1 * s(e, 1, 1.35);
+          h = Math.max(h, lerp(beach, h, s(e, 1.25, 1.7)));
+          bedH[nBeds] = beach - tarn.depth * (1 - s(e, .55, 1)); bedT[nBeds] = s(e, 1, 1.3); nBeds++;
+        }
       }
       const banks = h;
-      for (const [bed, t] of beds) h = Math.min(h, lerp(bed, banks, t));
+      for (let i = 0; i < nBeds; i++) h = Math.min(h, lerp(bedH[i], banks, bedT[i]));
       h = this._sculptFalls(x, z, h);
 
-      for (const span of this.spans) h = this._seatSpan(span, x, z, h);
+      for (let i = 0; i < this.spans.length; i++) {
+        const sb = this._spanBounds[i];
+        if (x >= sb.minX && x <= sb.maxX && z >= sb.minZ && z <= sb.maxZ) h = this._seatSpan(this.spans[i], x, z, h);
+      }
 
       return h;
     }
@@ -432,7 +504,10 @@
     // Metres past the line where Ada is stopped, or negative in the open. Two things
     // stop her: the crag that closes the country in, and the banks of the hollow.
     // js/cliffs.js stands rock along the same line.
-    wallDepth(x, z) { return Math.max(this._rimDepth(x, z), this.hollow(x, z)?.depth ?? -20); }
+    wallDepth(x, z) {
+      const h = this.hollow(x, z, this._hollowHit);
+      return Math.max(this._rimDepth(x, z), h ? h.depth : -20);
+    }
     barred(x, z) { return this.wallDepth(x, z) > 0; }
 
     _rimDepth(x, z) {
@@ -443,14 +518,19 @@
 
     // How far up the bank of the hollow a point is. The floor runs level under the
     // rock, which needs the room to stand out, and beyond the crest the ground eases back to the woods.
-    hollow(x, z) {
-      const { trail, end, half } = this.plan.hollow, n = this.trails[trail].nearest(x, z);
+    hollow(x, z, outObj = null) {
+      const { trail, end, half } = this.plan.hollow, n = this.trails[trail].nearest(x, z, this._hit);
       if (!n || n.s > end) return null;
-      const { smoothstep: s, lerp } = MU, i = Math.max(1, half.findIndex(([at]) => at >= n.s));
-      const [s0, w0] = half[i - 1], [s1, w1] = half[i];
+      const { smoothstep: s, lerp } = MU;
+      let i = 1;
+      while (i < half.length - 1 && half[i][0] < n.s) i++;
+      const s0 = half[i - 1][0], w0 = half[i - 1][1], s1 = half[i][0], w1 = half[i][1];
       const out = n.d - lerp(w0, w1, (n.s - s0) / (s1 - s0)) - 1.1 * QA.Terrain.noise(x * .11, z * .11) - .5 * QA.Terrain.noise(x * .31, z * .31);
       const fade = 1 - s(n.s, end - 16, end);
-      return { face: s(out, 2.4, 4.6) * (1 - s(n.d, 17, 29.5)) * fade, tread: n.v(2), depth: Math.min(out, 17 - n.d, end - 5 - n.s) };
+      const face = s(out, 2.4, 4.6) * (1 - s(n.d, 17, 29.5)) * fade;
+      const tread = n.v(2), depth = Math.min(out, 17 - n.d, end - 5 - n.s);
+      if (outObj) { outObj.face = face; outObj.tread = tread; outObj.depth = depth; return outObj; }
+      return { face, tread, depth };
     }
 
     // The crag keeps under the views that look past it.

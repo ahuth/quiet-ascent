@@ -41,9 +41,12 @@
     float edge(float v,float at,float soft){ return smoothstep(at-soft,at+soft,v); }
     #endif
     // 1 in sun, 0 in shade. Slow clouds darken whole hillsides.
-    float sunlight(vec3 p,vec3 n,float soft){
+    float cloudLight(vec3 p){
       float cloud=noise(p.xz*.0042-vec2(time*.007,time*.003))*.7+noise(p.xz*.013-vec2(time*.012,0.))*.3;
-      float lit=1.-.50*edge(cloud,.68,.045);
+      return 1.-.50*edge(cloud,.68,.045);
+    }
+    float sunlight(vec3 p,vec3 n,float soft){
+      float lit=cloudLight(p);
       if(shadowOn<.5) return lit;
       vec3 s=(sunMatrix*vec4(p+n*.14+SUN*.08,1.)).xyz;
       if(any(greaterThan(abs(s-.5),vec3(.499)))) return lit;
@@ -62,6 +65,17 @@
       vec3 shade=mix(mix(vec3(.60,.69,.80),vec3(.76,.70,.72),area.b),vec3(.78,.64,.70),area.g)*(.90+.16*n.y)*mix(.66,1.,hollow);
       return c*mix(shade,mix(vec3(.97,.94,.90),vec3(1.10,1.04,.92),high)*mix(.86,1.,hollow),lit);
     }
+    // Same as cel(c, n, sunlight(p, n, soft), hollow, area), skipping shadow & cloud reads on faces turned away from the sun.
+    vec3 celSun(vec3 c,vec3 n,vec3 p,float soft,float hollow,vec4 area){
+      float ndl=dot(n,SUN);
+      #ifdef BRUSH
+      ndl+=.16*(noise(vec2(p.x+.4*p.y,p.z-.7*p.y)*1.5)-.5);
+      #endif
+      float lit=edge(ndl,.06,.07), high=edge(ndl,.66,.08);
+      if(lit>.001){ float beam=sunlight(p,n,soft); lit*=beam; high*=beam; }
+      vec3 shade=mix(mix(vec3(.60,.69,.80),vec3(.76,.70,.72),area.b),vec3(.78,.64,.70),area.g)*(.90+.16*n.y)*mix(.66,1.,hollow);
+      return c*mix(shade,mix(vec3(.97,.94,.90),vec3(1.10,1.04,.92),high)*mix(.86,1.,hollow),lit);
+    }
     // The sky where it meets the land: gold towards the sun, rose and lilac away from it.
     vec3 horizonInk(vec3 v){
       float s=dot(normalize(v.xz+1e-5),normalize(SUN.xz))*.5+.5;
@@ -69,15 +83,18 @@
     }
     // Air gathers in the valleys, so each ridge stands clear of the one behind it.
     vec3 air(vec3 c,vec3 p){
-      vec3 v=p-cameraPosition; float d=length(v);
+      vec3 v=p-cameraPosition; float d2=dot(v,v);
+      if(d2<=900.) return c;
+      float d=sqrt(d2);
       float low=exp(-max(p.y-8.,0.)*.011);
-      float a=1.-exp(-max(d-30.,0.)*(.00036+.00205*low*exp(-d*.0006)));
+      float a=1.-exp(-(d-30.)*(.00036+.00205*low*exp(-d*.0006)));
       vec3 haze=mix(vec3(.47,.64,.73),vec3(.60,.64,.79),smoothstep(60.,600.,d));
       haze=mix(haze,horizonInk(v),smoothstep(260.,2600.,d)*.92);
       return mix(c,haze,a);
     }
     // Lantern light in the cave, which is otherwise dark.
     vec3 lamp(vec3 c,vec3 p,float open){
+      if(open>.999) return c;
       vec3 q=p-vec3(${LAMP}); float in_=(1.-smoothstep(9.,13.,length(q.xz)))*(1.-smoothstep(3.,6.,q.y))*(1.-open);
       return c*mix(vec3(1.),vec3(.42,.46,.66)+vec3(2.3,1.55,.85)*exp(-dot(q,q)*.045),in_);
     }
@@ -118,13 +135,18 @@
     gl_FragColor=vec4(air(c,p),1.);
   `;
 
+  const vertCommon = `
+    uniform float time;
+    float hash(vec2 a){ vec3 q=fract(vec3(a.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+  `;
+
   // `vertex` may move p. `early` runs before anything costly, to discard or to finish.
   function paint(body, { declare = '', vertex = '', head = '', early = '', finish = tail, ...options } = {}) {
     return new THREE.ShaderMaterial({
       uniforms, vertexColors: true, side: THREE.DoubleSide, ...options,
       vertexShader: `
         varying vec3 p, ink, bed; varying vec2 st;
-        ${common}${declare}
+        ${vertCommon}${declare}
         void main(){
           p=(modelMatrix*vec4(position,1.)).xyz; bed=mat3(modelMatrix)*normal; ink=color; st=uv;
           ${vertex}
@@ -176,23 +198,33 @@
     comparing(renderer, none.depthTexture);
     uniforms.sunMap.value = none.depthTexture;
   }
-  // Draw the whole level once from the sun. `skip` names what moves.
+  // Draw the whole level once from the sun using lightweight depth-only shaders. `skip` names what moves.
   function castShadows(renderer, scene, world, skip) {
     const centre = new THREE.Vector3((plan.minX + plan.maxX) / 2, 30, (plan.minZ + plan.maxZ) / 2), depth = 900;
-    const cam = new THREE.OrthographicCamera(-270, 270, 215, -215, 1, depth), hidden = [], moves = new Set();
+    const cam = new THREE.OrthographicCamera(-270, 270, 215, -215, 1, depth), hidden = [], swapped = [], moves = new Set();
     for (const root of skip) root.traverse(o => moves.add(o));
     cam.position.copy(centre).addScaledVector(SUN, depth / 2); cam.lookAt(centre); cam.updateMatrixWorld();
     scene.updateMatrixWorld(true);
+    const depthOpaque = new THREE.ShaderMaterial({
+      colorWrite: false, side: THREE.DoubleSide,
+      vertexShader: `void main(){ vec4 p=vec4(position,1.);
+        #ifdef USE_INSTANCING
+        p=instanceMatrix*p;
+        #endif
+        gl_Position=projectionMatrix*modelViewMatrix*p; }`,
+      fragmentShader: 'void main(){}',
+    });
     scene.traverse(o => {
       if (!(o.isMesh || o.isSprite || o.isLine || o.isPoints) || !o.visible) return;
       const m = [].concat(o.material)[0];
       if (o.isSprite || moves.has(o) || o.userData.noShadow || m.transparent || m.opacity < 1) { hidden.push(o); o.visible = false; }
+      else if (o.isMesh) { swapped.push([o, o.material]); o.material = o.userData.shadowMaterial || depthOpaque; }
     });
-    world.flora.standForShadows(true);
     const target = depthTarget(SIZE);
     renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
-    world.flora.standForShadows(false);
+    for (const [o, m] of swapped) o.material = m;
     for (const o of hidden) o.visible = true;
+    depthOpaque.dispose();
     comparing(renderer, target.depthTexture);
     uniforms.sunMatrix.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     uniforms.sunMap.value = target.depthTexture; uniforms.shadowOn.value = 1;

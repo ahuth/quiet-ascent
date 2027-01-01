@@ -23,44 +23,76 @@
 
   // A smoothed line indexed by cell. `nearest` returns the distance, the side,
   // the arc length and the interpolated authored values, or null out of reach.
+  class LineHit {
+    constructor(pts, at, bt, d, side, s) {
+      this._pts = pts; this._at = at; this._bt = bt;
+      this.d = d; this.side = side; this.s = s;
+    }
+    v(k) {
+      const a = this._pts[this._at][k];
+      return a + (this._pts[this._at + 1][k] - a) * this._bt;
+    }
+  }
+
   class Line {
     constructor(points, reach, step) {
       this.points = spline(points, step);
       this.reach = reach;
-      this.arc = [0];
+      this.reach2 = reach * reach;
+      const segs = this.points.length - 1;
+      this.arc = new Float64Array(segs + 1);
+      this.ax = new Float64Array(segs);
+      this.az = new Float64Array(segs);
+      this.vx = new Float64Array(segs);
+      this.vz = new Float64Array(segs);
+      this.invLen2 = new Float64Array(segs);
       this.cells = new Map();
-      for (let i = 0; i + 1 < this.points.length; i++) {
+      for (let i = 0; i < segs; i++) {
         const a = this.points[i], b = this.points[i + 1];
-        this.arc.push(this.arc[i] + Math.hypot(b[0] - a[0], b[1] - a[1]));
-        const cell = v => Math.floor(v / 16);
-        for (let x = cell(Math.min(a[0], b[0]) - reach); x <= cell(Math.max(a[0], b[0]) + reach); x++)
-          for (let z = cell(Math.min(a[1], b[1]) - reach); z <= cell(Math.max(a[1], b[1]) + reach); z++) {
+        const vx = b[0] - a[0], vz = b[1] - a[1], len2 = vx * vx + vz * vz;
+        this.ax[i] = a[0]; this.az[i] = a[1];
+        this.vx[i] = vx; this.vz[i] = vz;
+        this.invLen2[i] = 1 / (len2 || 1);
+        this.arc[i + 1] = this.arc[i] + Math.sqrt(len2);
+        const x0 = Math.floor((Math.min(a[0], b[0]) - reach) * 0.0625);
+        const x1 = Math.floor((Math.max(a[0], b[0]) + reach) * 0.0625);
+        const z0 = Math.floor((Math.min(a[1], b[1]) - reach) * 0.0625);
+        const z1 = Math.floor((Math.max(a[1], b[1]) + reach) * 0.0625);
+        for (let x = x0; x <= x1; x++)
+          for (let z = z0; z <= z1; z++) {
             const key = x * 4096 + z;
-            if (!this.cells.has(key)) this.cells.set(key, []);
-            this.cells.get(key).push(i);
+            let bucket = this.cells.get(key);
+            if (!bucket) this.cells.set(key, bucket = []);
+            bucket.push(i);
           }
       }
-      this.length = this.arc[this.arc.length - 1];
+      this.length = this.arc[segs];
     }
 
-    nearest(x, z) {
+    nearest(x, z, out = null) {
       const list = this.cells.get(Math.floor(x * 0.0625) * 4096 + Math.floor(z * 0.0625));
       if (!list) return null;
-      const pts = this.points;
-      let best = this.reach * this.reach, at = -1, bt = 0;
+      const ax = this.ax, az = this.az, vxA = this.vx, vzA = this.vz, invA = this.invLen2;
+      let best = this.reach2, at = -1, bt = 0;
       for (let idx = 0; idx < list.length; idx++) {
         const i = list[idx];
-        const a = pts[i], b = pts[i + 1];
-        const vx = b[0] - a[0], vz = b[1] - a[1];
-        let t = ((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz || 1);
+        const rx = x - ax[i], rz = z - az[i];
+        const vx = vxA[i], vz = vzA[i];
+        let t = (rx * vx + rz * vz) * invA[i];
         if (t < 0) t = 0; else if (t > 1) t = 1;
-        const dx = x - a[0] - vx * t, dz = z - a[1] - vz * t, d = dx * dx + dz * dz;
+        const dx = rx - vx * t, dz = rz - vz * t, d = dx * dx + dz * dz;
         if (d < best) { best = d; at = i; bt = t; }
       }
       if (at < 0) return null;
-      const a = pts[at], b = pts[at + 1];
-      const side = Math.sign((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) || 1;
-      return { d: Math.sqrt(best), side, s: this.arc[at] + (this.arc[at + 1] - this.arc[at]) * bt, v: k => a[k] + (b[k] - a[k]) * bt };
+      const cross = vxA[at] * (z - az[at]) - vzA[at] * (x - ax[at]);
+      const side = cross > 0 ? 1 : cross < 0 ? -1 : 1;
+      const s = this.arc[at] + (this.arc[at + 1] - this.arc[at]) * bt;
+      if (out) {
+        out._pts = this.points; out._at = at; out._bt = bt;
+        out.d = Math.sqrt(best); out.side = side; out.s = s;
+        return out;
+      }
+      return new LineHit(this.points, at, bt, Math.sqrt(best), side, s);
     }
 
     // Which side of the line a point is on, however far away.
@@ -123,17 +155,19 @@
     }
   }
 
-  function hash(x, z) {
-    let h = Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  }
-  // Value noise in [-1, 1].
+  // Value noise in [-1, 1]. Inlined hash and bilinear blend for hot terrain loops.
   function noise(x, z) {
     const i = Math.floor(x), j = Math.floor(z);
     let u = x - i, v = z - j;
     u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
-    return 2 * lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v) - 1;
+    const ix0 = Math.imul(i, 374761393), ix1 = (ix0 + 374761393) | 0;
+    const jz0 = Math.imul(j, 668265263), jz1 = (jz0 + 668265263) | 0;
+    let h = (ix0 + jz0) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); const a = ((h ^ (h >>> 16)) >>> 0);
+    h = (ix1 + jz0) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); const b = ((h ^ (h >>> 16)) >>> 0);
+    h = (ix0 + jz1) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); const c = ((h ^ (h >>> 16)) >>> 0);
+    h = (ix1 + jz1) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); const d = ((h ^ (h >>> 16)) >>> 0);
+    const r0 = a + (b - a) * u, r1 = c + (d - c) * u;
+    return (r0 + (r1 - r0) * v) * 4.656612873077393e-10 - 1;
   }
 
   // Ceiling over a point for one line of sight. It opens like a funnel, so
@@ -151,8 +185,9 @@
   function regionWeight(blobs, x, z) {
     let d2 = Infinity;
     for (let i = 0; i < blobs.length; i++) {
-      const b = blobs[i], dx = x - b[0], dz = z - b[1], r = b[2];
-      const q = (dx * dx + dz * dz) / (r * r);
+      const b = blobs[i], dx = x - b[0], dz = z - b[1];
+      const invR2 = b[3] || (b[3] = 1 / (b[2] * b[2]));
+      const q = (dx * dx + dz * dz) * invR2;
       if (q < d2) d2 = q;
     }
     // Max noise shift is ±0.22, so outside [0.50, 1.34] the smoothstep(0.72, 1.12) is constant.
@@ -161,5 +196,5 @@
     return 1 - smoothstep(Math.sqrt(d2) + .16 * noise(x * .06, z * .06) + .06 * noise(x * .21, z * .21), .72, 1.12);
   }
 
-  QA.Terrain = { spline, Line, Survey, noise, sightCeiling, regionWeight };
+  QA.Terrain = { spline, Line, LineHit, Survey, noise, sightCeiling, regionWeight };
 })(window.QuietAscent);

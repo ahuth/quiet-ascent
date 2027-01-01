@@ -21,18 +21,24 @@
     c=turf(a,area);
     // The trail is one clear pale ribbon, with a darker lip where the turf stops.
     float off=ink.x*8.-4.+(mark-.5)*.7, worn=1.-edge(off,0.,.10);
-    vec3 earth=mix(vec3(.80,.58,.40),vec3(1.,.86,.66),warm); earth*=1.-.09*edge(noise(a*.5+noise(a)*.6),.60,.05);
-    // A few pebbles and dents, most of them along the edges where boots kick them. Nothing
-    // fades them in: they only shrink with distance, softened by edge() to the size of a pixel.
-    float fleck=noise(a*7.), kicked=.05*edge(off,-2.2,1.6);
-    earth*=1.+.12*edge(fleck,.945-kicked,.03)-.13*(1.-edge(fleck,.03+kicked,.03));
-    c=mix(c*mix(.86,1.,edge(off,.42,.14)),earth,worn);
-    float wash=edge(ink.y+.4*(mark-.5),.52,.08);
-    c=mix(c,mix(vec3(.63,.61,.60),rock(p,n,warm),max(warm,1.-smoothstep(.5,.8,n.y))),wash);
+    float lip=mix(.86,1.,edge(off,.42,.14));
+    if(worn>.001){
+      vec3 earth=mix(vec3(.80,.58,.40),vec3(1.,.86,.66),warm); earth*=1.-.09*edge(noise(a*.5+noise(a)*.6),.60,.05);
+      // A few pebbles and dents, most of them along the edges where boots kick them. Nothing
+      // fades them in: they only shrink with distance, softened by edge() to the size of a pixel.
+      float fleck=noise(a*7.), kicked=.05*edge(off,-2.2,1.6);
+      earth*=1.+.12*edge(fleck,.945-kicked,.03)-.13*(1.-edge(fleck,.03+kicked,.03));
+      c=mix(c*lip,earth,worn);
+    } else c*=lip;
+    float wash=ink.y>.001 ? edge(ink.y+.4*(mark-.5),.52,.08) : 0.;
     // Steep ground sheds its soil in whole faces.
     float bare=1.-edge(n.y+.10*(mark-.5),mix(mix(.60,.72,warm),.78,edge(ink.z,.4,.2)),.02);
-    c=mix(c,rock(p,n,warm),bare);
-    c=cel(c,n,sunlight(p,n,1.3),1.,area);
+    if(wash>.001 || bare>.001){
+      vec3 rk=rock(p,n,warm);
+      if(wash>.001) c=mix(c,mix(vec3(.63,.61,.60),rk,max(warm,1.-smoothstep(.5,.8,n.y))),wash);
+      if(bare>.001) c=mix(c,rk,bare);
+    }
+    c=celSun(c,n,p,1.3,1.,area);
   `;
   // st carries metres across the current and seconds along it. ink: steepness, edge, flow.
   const stream = `
@@ -211,7 +217,7 @@
       if (textures) {
         paint.prepare(textures.renderer);
         uniforms.region.value = this._regions(); uniforms.plants.value = nursery();
-        const moved = 'c=cel(c,n,sunlight(p,n,2.),1.,area);';
+        const moved = 'c=celSun(c,n,p,2.,1.,area);';
         this.barkMaterial = paint(`${face(.6)}
           float along=noise(p.xz*1.1+p.y*.8), grain=noise(vec2(dot(p,vec3(.9,5.,.7)),dot(p.xz,vec2(.6,.5))));
           c=mix(vec3(.41,.29,.25),vec3(.52,.37,.29),edge(grain,.5,.08)); c=mix(c,moss(p.xz),edge(n.y+.4*along,.95,.06)*(1.-warm)*(1.-area.b*.6)); ${moved}`);
@@ -234,7 +240,7 @@
           // Moss and soil settle on ledges and creep up from the ground.
           float grown=max(edge(n.y+.30*(damp-.5),.60,.05),1.-edge(st.y+1.3*(damp-.5),.55,.14))*(1.-.9*warm);
           c=mix(c,moss(p.xz+p.y*.4),grown);
-          c=cel(c,n,sunlight(p,n,2.),mix(.62,1.,open),area);`);
+          c=celSun(c,n,p,2.,mix(.62,1.,open),area);`);
         scene.fog = new THREE.FogExp2(0xa9b3c6, .0019);
         scene.add(new THREE.HemisphereLight(0xfff1cf, 0x6b7f9a, .92));
         const sun = new THREE.DirectionalLight(0xffe1ac, 1.55);
@@ -314,7 +320,7 @@
       if (!this.textures) return;
       geo.computeVertexNormals();
       geo.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
-      const soilMat = paint(soil);
+      const soilMat = paint(soil, { side: THREE.FrontSide });
       const { taken, wall, walls } = window.QuietAscent.Strata.weather(graph, pos, ink, this.shoreline);
       for (const g of walls) { const mesh = new THREE.Mesh(g, soilMat); mesh.matrixAutoUpdate = false; this.scene.add(mesh); }
       const drawn = new THREE.BufferAttribute(Float32Array.from(pos.array), 3);
@@ -547,7 +553,7 @@
         put(tree, woods && !young ? 'hemlock' : 'spruce', 8.2, young ? 5 + 3 * rand() : woods ? 17 + 9 * rand() : 11 + 7 * rand());
       }
       if (!this.textures) return;
-      const r = rand, wood = new Batch(96), ground = new Batch(48);
+      const r = rand, wood = new Batch(96), ground = new Batch(96);
       const GREEN = [.66, .92, .66]; // Grass in the woods, where sedge would be gold.
       const spray = (batch, x, y, z, w, h, k, angle, tint) => {
         const u = Math.cos(angle) * w * .5, v = Math.sin(angle) * w * .5;
@@ -627,11 +633,17 @@
       }
       rubble.draw(this.scene, this.stoneMaterial);
       wood.draw(this.scene, this.barkMaterial);
-      ground.draw(this.scene, paint(`
+      const groundShadow = new THREE.ShaderMaterial({
+        uniforms: { plants: uniforms.plants }, side: THREE.DoubleSide, colorWrite: false,
+        vertexShader: 'varying vec2 st; void main(){ st=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+        fragmentShader: 'uniform sampler2D plants; varying vec2 st; void main(){ if(texture2D(plants,st).a<.39) discard; }',
+      });
+      const groundMeshes = ground.draw(this.scene, paint(`
         c*=leaf.rgb; float beam=sunlight(p,vec3(0.,2.5,0.),3.);
         c*=mix(mix(vec3(.52,.62,.80),vec3(.62,.54,.72),warm),vec3(1.10,1.04,.94),beam)*(.80+.26*st.y);
       `, { vertex: 'float bend=uv.y*uv.y*.05; p.x+=bend*sin(time*1.4+p.x*.35+p.z*.22); p.z+=bend*.6*cos(time*1.1+p.z*.3);',
         early: 'vec4 leaf=texture2D(plants,st); if(leaf.a<.39) discard; leaf.rgb/=leaf.a;' }));
+      for (const m of groundMeshes) m.userData.shadowMaterial = groundShadow;
     }
 
     ridgeExposure(pos) {

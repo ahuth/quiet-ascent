@@ -15,7 +15,22 @@
     canvas.width = S * 4; canvas.height = S * 2;
     const ctx = canvas.getContext('2d');
     ctx.lineCap = 'round';
-    const line = (x0, y0, x1, y1, w, k) => { const v = Math.round(255 * k); ctx.strokeStyle = `rgb(${v},${v},${v})`; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+    const buckets = new Map();
+    const line = (x0, y0, x1, y1, w, k) => {
+      const v = Math.round(255 * k), rw = Math.round(w * 2) / 2, key = v * 256 + rw;
+      let b = buckets.get(key);
+      if (!b) buckets.set(key, b = { v, w: rw, pts: [] });
+      b.pts.push(x0, y0, x1, y1);
+    };
+    const flush = () => {
+      for (const { v, w, pts } of buckets.values()) {
+        ctx.strokeStyle = `rgb(${v},${v},${v})`; ctx.lineWidth = w;
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i += 4) { ctx.moveTo(pts[i], pts[i + 1]); ctx.lineTo(pts[i + 2], pts[i + 3]); }
+        ctx.stroke();
+      }
+      buckets.clear();
+    };
     for (let cell = 0; cell < 8; cell++) {
       ctx.save(); ctx.translate(cell % 4 * S, (cell >> 2) * S); ctx.beginPath(); ctx.rect(10, 10, S - 20, S - 20); ctx.clip();
       const kind = cell >> 1;
@@ -26,17 +41,21 @@
           const x1 = S / 2 + side * len, y1 = y - len * (.46 + .25 * t) + r() * 8, mx = S / 2 + side * len * .5, my = y - len * .12;
           line(S / 2, y, mx, my, w, k); line(mx, my, x1, y1, w * .7, k);
         }
+        flush();
       }
       if (kind === 1) for (let i = 0; i < 80; i++) {
         const a = r() * 6.283, d = Math.sqrt(r()) * (82 + 24 * Math.sin(a * 3 + cell)), x = S / 2 + Math.cos(a) * d, y = S * .47 + Math.sin(a) * d * .98, size = 17 + r() * 9;
         const k = i < 48 ? .34 : .66, v = Math.round(255 * k);
         ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.beginPath(); ctx.ellipse(x, y, size, size * .78, r() * 3, 0, 6.283); ctx.fill();
       }
-      if (kind === 2) for (let i = 0; i < 26; i++) {
-        const a = r() * 6.283, d = Math.sqrt(r()) * 74, x = S / 2 + Math.cos(a) * d, y = S * .5 + Math.sin(a) * d * .7, k = i < 15 ? .30 : .62;
-        for (let j = 0; j < 9; j++) { const t = j / 9 * 6.283 + r() * .3, len = 30 + r() * 20; line(x, y, x + Math.cos(t) * len, y + Math.sin(t) * len * .8 - 8, 12, k); }
+      if (kind === 2) {
+        for (let i = 0; i < 26; i++) {
+          const a = r() * 6.283, d = Math.sqrt(r()) * 74, x = S / 2 + Math.cos(a) * d, y = S * .5 + Math.sin(a) * d * .7, k = i < 15 ? .30 : .62;
+          for (let j = 0; j < 9; j++) { const t = j / 9 * 6.283 + r() * .3, len = 30 + r() * 20; line(x, y, x + Math.cos(t) * len, y + Math.sin(t) * len * .8 - 8, 12, k); }
+        }
+        flush();
       }
-      if (kind === 3) { line(S / 2, S, S / 2 + 8, 70, 5, .1); for (let i = 0; i < 12; i++) { const y = S - 30 - i * 15, side = i % 2 ? 1 : -1, len = 90 * (1 - i / 16) * (.6 + .5 * r()); line(S / 2, y, S / 2 + side * len, y - len * .6, 3.4, .12 + .1 * r()); } }
+      if (kind === 3) { line(S / 2, S, S / 2 + 8, 70, 5, .1); for (let i = 0; i < 12; i++) { const y = S - 30 - i * 15, side = i % 2 ? 1 : -1, len = 90 * (1 - i / 16) * (.6 + .5 * r()); line(S / 2, y, S / 2 + side * len, y - len * .6, 3.4, .12 + .1 * r()); } flush(); }
       ctx.restore();
     }
     const t = new THREE.CanvasTexture(canvas);
@@ -180,15 +199,30 @@
           p+=bed*color.y*(1.-color.z)*sin(time*(2.6+look.z)+position.x*40.+position.y*31.)*.02;`,
         head: `flat varying vec4 own; flat varying float thin; varying vec3 self; uniform vec3 ada; ${skin}`,
         early: `float cover=1., tone=0., bark=0.;
-                    if(shadowOn<.5 && ink.z<.5 && thin>.50) discard;
           if(ink.z<.5){ vec4 t=texture2D(leaves,st); cover=t.a; tone=t.r/max(t.a,.01); cover*=1.+.18*min(3.,log2(max(fwidth(st.x)*1024.,1.))); ${cut} }
           else { float g=noise(vec2(st.x*13.,self.y*own.z*9.)); bark=.02+.16*g; if(own.w>.5) bark=.17-.15*edge(noise(vec2(st.x*3.,self.y*46.)),.70,.05); }
           // No bough crosses the lens, or comes between the eye and Ada.
-          if(ink.z<.5 && shadowOn>.5){ vec3 v=p-cameraPosition, to=ada-cameraPosition; float len=length(to), along=dot(v,to)/len; cover*=smoothstep(2.4,4.6,length(v)); if(along<len-.6) cover*=smoothstep(.6,1.7,length(v-to/len*along)); }`,
+          if(ink.z<.5){ vec3 v=p-cameraPosition; float d2=dot(v,v); if(d2<144.){ vec3 to=ada-cameraPosition; float len=length(to), along=dot(v,to)/len; cover*=smoothstep(2.4,4.6,sqrt(d2)); if(along<len-.6) cover*=smoothstep(.6,1.7,length(v-to/len*along)); } }`,
         finish: done,
       });
+      // Depth-only shadow material for castShadows: avoids running the full foliage shader or recompiling this.near.
+      this.nearShadow = new THREE.ShaderMaterial({
+        uniforms: { leaves: uniforms.leaves }, vertexColors: true, side: THREE.DoubleSide, colorWrite: false,
+        vertexShader: `
+          attribute vec4 seat, look; varying vec2 st; flat varying float thin, isBark;
+          float hash(vec2 a){ vec3 q=fract(vec3(a.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+          void main(){
+            float co=cos(look.x),si=sin(look.x); mat3 turn=mat3(co,0.,si,0.,1.,0.,-si,0.,co);
+            thin=hash(vec2(float(gl_VertexID/6),look.x)); isBark=color.z; st=uv;
+            vec3 p=turn*position*seat.w+seat.xyz;
+            gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+          }`,
+        fragmentShader: `
+          uniform sampler2D leaves; varying vec2 st; flat varying float thin, isBark;
+          void main(){ if(isBark<.5 && (thin>.50 || texture2D(leaves,st).a<.45)) discard; }`,
+      });
       // Pictures turn to face the eye. look.x picks which one.
-      this.far = stand => paint(`float beam=sunlight(p,own4*${stand ? '30.' : '20.'},8.); vec3 m=vec3(turn.x*q.x-turn.y*q.z,q.y,turn.y*q.x+turn.x*q.z); leafOrBark(normalize(m),v,beam,area);`, {
+      this.far = stand => paint(`float beam=${stand ? 'cloudLight(p)' : 'sunlight(p,own4*20.,8.)'}; vec3 m=vec3(turn.x*q.x-turn.y*q.z,q.y,turn.y*q.x+turn.x*q.z); leafOrBark(normalize(m),v,beam,area);`, {
         alphaToCoverage: true, uniforms: { ...uniforms, portrait: { value: this.portrait.texture } },
         declare: 'attribute vec4 seat, look; flat varying vec4 own; flat varying vec2 turn; varying vec2 at; varying vec3 own4;',
         vertex: `
@@ -252,7 +286,11 @@
       for (const kind of this.kinds) {
         const cells = new Map();
         for (const d of kind.list) { const key = Math.floor(d[0] / 80) * 64 + Math.floor(d[2] / 80); if (!cells.has(key)) cells.set(key, []); cells.get(key).push(d); }
-        for (const list of cells.values()) this._batch(list, kind.model, this.near).renderOrder = 1;
+        for (const list of cells.values()) {
+          const mesh = this._batch(list, kind.model, this.near);
+          mesh.renderOrder = 1;
+          mesh.userData.shadowMaterial = this.nearShadow;
+        }
       }
     }
 
