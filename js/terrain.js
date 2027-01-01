@@ -155,6 +155,125 @@
     }
   }
 
+  // The ground is one or more surveyed rectangles that overlap where they join. This is the
+  // edge of them all together: what is inside, how far in, and where the country opens.
+  class Outline {
+    constructor(rects) {
+      this.rects = rects;
+      const least = k => Math.min(...rects.map(r => r[k])), most = k => Math.max(...rects.map(r => r[k]));
+      this.bounds = { minX: least('minX'), maxX: most('maxX'), minZ: least('minZ'), maxZ: most('maxZ'), cell: rects[0].cell };
+      // Every side of every rectangle, less whatever lies inside another.
+      this.sides = [];
+      for (const r of rects) for (const [fixed, from, to, upright, nx, nz] of [
+        [r.minX, r.minZ, r.maxZ, true, -1, 0], [r.maxX, r.minZ, r.maxZ, true, 1, 0],
+        [r.minZ, r.minX, r.maxX, false, 0, -1], [r.maxZ, r.minX, r.maxX, false, 0, 1],
+      ]) {
+        let spans = [[from, to]];
+        for (const o of rects) {
+          if (o === r) continue;
+          const [lo, hi, a, b] = upright ? [o.minX, o.maxX, o.minZ, o.maxZ] : [o.minZ, o.maxZ, o.minX, o.maxX];
+          if (fixed > lo && fixed < hi) spans = spans.flatMap(([p, q]) => [[p, Math.min(q, a)], [Math.max(p, b), q]].filter(([u, v]) => v > u));
+        }
+        for (const [a, b] of spans) this.sides.push(upright ? { ax: fixed, az: a, bx: fixed, bz: b, nx, nz } : { ax: a, az: fixed, bx: b, bz: fixed, nx, nz });
+      }
+      // The middle of what the rectangles share. All of the edge can be seen from there.
+      const inner = { minX: most('minX'), maxX: least('maxX'), minZ: most('minZ'), maxZ: least('maxZ') };
+      if (!(inner.minX < inner.maxX && inner.minZ < inner.maxZ)) throw new Error('Regions must all overlap in one place');
+      this.centre = [(inner.minX + inner.maxX) / 2, (inner.minZ + inner.maxZ) / 2];
+      // Ground that belongs to one region alone.
+      this.own = rects.map(r => rects.reduce((parts, o) => o === r ? parts : parts.flatMap(p => without(p, o)), [r]));
+    }
+    inside(x, z) {
+      for (const r of this.rects) if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
+      return false;
+    }
+    // Metres in from the edge, exact up to `far`, or negative outside.
+    depth(x, z, far = 20) {
+      let deep = -Infinity;
+      for (const r of this.rects) deep = Math.max(deep, Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z));
+      if (deep > far) return deep;
+      const d = this.nearest(x, z).d;
+      return deep >= 0 ? d : -d;
+    }
+    // The closest point of the edge.
+    nearest(x, z) {
+      let d2 = Infinity, px = 0, pz = 0;
+      for (const { ax, az, bx, bz } of this.sides) {
+        const u = clamp(x, ax, bx), v = clamp(z, az, bz), e = (x - u) ** 2 + (z - v) ** 2;
+        if (e < d2) { d2 = e; px = u; pz = v; }
+      }
+      return { x: px, z: pz, d: Math.sqrt(d2) };
+    }
+    // The same point, brought just inside if it is out.
+    within(x, z, inset = 0) {
+      if (this.inside(x, z)) return [x, z];
+      const at = this.nearest(x, z);
+      for (const r of this.rects) if (at.x >= r.minX && at.x <= r.maxX && at.z >= r.minZ && at.z <= r.maxZ)
+        return [clamp(at.x, r.minX + inset, r.maxX - inset), clamp(at.z, r.minZ + inset, r.maxZ - inset)];
+    }
+    // How far a region's own survey counts here, 0 to 1. Together they make 1.
+    share(i, x, z) {
+      if (this.rects.length < 2) return 1;
+      let sum = 0, mine = 0;
+      for (let k = 0; k < this.own.length; k++) {
+        let d = Infinity;
+        for (const r of this.own[k]) d = Math.min(d, Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ)));
+        if (d < 1e-6) return k === i ? 1 : 0;
+        sum += 1 / d;
+        if (k === i) mine = 1 / d;
+      }
+      return smoothstep(mine / sum, 0, 1);
+    }
+    // How far the edge is from the centre along a bearing.
+    reach(dx, dz) {
+      const [cx, cz] = this.centre;
+      let far = Infinity;
+      for (const { ax, az, bx, bz, nx } of this.sides) {
+        const t = nx ? (ax - cx) / dx : (az - cz) / dz, at = nx ? cz + dz * t : cx + dx * t;
+        if (t > 0 && at >= (nx ? az : ax) - 1e-6 && at <= (nx ? bz : bx) + 1e-6) far = Math.min(far, t);
+      }
+      return far;
+    }
+  }
+  function without(a, b) {
+    const x0 = Math.max(a.minX, b.minX), x1 = Math.min(a.maxX, b.maxX), z0 = Math.max(a.minZ, b.minZ), z1 = Math.min(a.maxZ, b.maxZ);
+    if (x0 >= x1 || z0 >= z1) return [a];
+    return [{ ...a, maxZ: z0 }, { ...a, minZ: z1 }, { ...a, minZ: z0, maxZ: z1, maxX: x0 }, { ...a, minZ: z0, maxZ: z1, minX: x1 }]
+      .filter(r => r.maxX > r.minX && r.maxZ > r.minZ);
+  }
+
+  // Still water of any shape, from a ring of points on its shore.
+  class Lake {
+    constructor({ level, pts, depth, island }, reach = 30) {
+      this.level = level; this.depth = depth; this.island = island; this.reach = reach;
+      const n = pts.length, loop = [pts[n - 1], ...pts, pts[0], pts[1]], ring = spline(loop.map(([x, z]) => [x, z]), 6);
+      // Drop the run-in at both ends, which only gives the curve its direction.
+      const at = ([x, z], from) => { for (let i = from; i < ring.length; i++) if (Math.hypot(ring[i][0] - x, ring[i][1] - z) < 1e-6) return i; };
+      const first = at(pts[0], 0);
+      this.ring = ring.slice(first, at(pts[0], first + 1) + 1);
+      this.line = new Line(this.ring, reach, 1e6);
+      const xs = ring.map(p => p[0]), zs = ring.map(p => p[1]);
+      this.minX = Math.min(...xs); this.maxX = Math.max(...xs); this.minZ = Math.min(...zs); this.maxZ = Math.max(...zs);
+      this._hit = new LineHit(null, 0, 0, 0, 1, 0);
+    }
+    contains(x, z) {
+      if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return false;
+      let inside = false;
+      for (let i = 1; i < this.ring.length; i++) {
+        const [ax, az] = this.ring[i - 1], [bx, bz] = this.ring[i];
+        if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside;
+      }
+      return inside;
+    }
+    // Metres from the shore, negative on the water, and never more than `reach` either way.
+    shore(x, z) {
+      const r = this.reach;
+      if (x < this.minX - r || x > this.maxX + r || z < this.minZ - r || z > this.maxZ + r) return r;
+      const n = this.line.nearest(x, z, this._hit), d = n ? n.d : r;
+      return this.contains(x, z) ? -d : d;
+    }
+  }
+
   // Value noise in [-1, 1]. Inlined hash and bilinear blend for hot terrain loops.
   function noise(x, z) {
     const i = Math.floor(x), j = Math.floor(z);
@@ -207,5 +326,5 @@
   Moves.longReach = Moves.longRun * airtime(Moves.longJump);
   QA.Moves = Moves;
 
-  QA.Terrain = { spline, Line, LineHit, Survey, noise, sightCeiling, regionWeight };
+  QA.Terrain = { spline, Line, LineHit, Survey, Outline, Lake, noise, sightCeiling, regionWeight };
 })(window.QuietAscent);

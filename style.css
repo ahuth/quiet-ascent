@@ -848,6 +848,10 @@ html, body {
   margin-bottom: 18px;
 }
 
+.note-picture { display: block; width: 100%; max-height: 56vh; object-fit: contain; margin-bottom: 12px; filter: drop-shadow(0 3px 8px rgba(40, 28, 16, .35)); }
+.pictured .note-paper { width: min(720px, 94vw); max-height: 96dvh; overflow-y: auto; }
+.pictured .note-title { margin-bottom: 14px; }
+
 .note-key {
   display: inline-block;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -1448,7 +1452,11 @@ html, body {
 .journal-person .journal-art { width: 70%; margin: -5cqw auto 1cqw 17%; }
 .journal-person p { font-size: 6cqw; }
 .journal-person .journal-told p { margin-top: 1cqw; }
+.journal-full .journal-art { width: 56%; margin: -3cqw auto 0 22%; }
+.journal-full p { font-size: 5.6cqw; }
+.journal-full .journal-told p { margin-top: .6cqw; }
 .journal-found { display: block; width: 100%; margin: 9cqw 0 8cqw; transform: rotate(-2.2deg); filter: drop-shadow(0 2px 3px rgba(60, 40, 20, .25)); }
+.journal-photo { width: 104%; margin: 6cqw -2% 7cqw; transform: rotate(-1.4deg); filter: drop-shadow(0 3px 5px rgba(60, 40, 20, .35)); }
 .journal-words p { margin: 25cqw 5cqw 0; font-size: 9cqw; line-height: 1.15; transform: rotate(-1deg); }
 .journal-map { cursor: default; }
 .journal-map h2 { font-size: 7.6cqw; }

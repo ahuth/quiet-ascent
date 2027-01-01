@@ -22,10 +22,39 @@
         ['Why is this tower still on?', 'It’s an old fire-lookout relay. There’s a rain gauge that reports in once an hour, and nobody ever came back up to switch it off.', 'rowan-tower'],
       ],
     },
+    {
+      // By his aunt's porch, with the new boards
+      name:'Tomas', stand:level=>{const s=level.sites.aunts,p=s.at(2.5,0,5.5);return [p.x,p.z,s.yaw+Math.PI+.35];}, style:'walker',
+      skin:0xb97a56, hair:0x2b2322, coat:0x8a4f3a, trim:0x53614a,
+      thoughts:['That one’s gone soft too.','Measure it again…','It was dry when I bought it.'],
+      greeting:'Mind the gap. I’ve had that board out twice this week. It’s my aunt’s place. I told her the porch would be done by summer, and I didn’t say which one.',
+      replies:[
+        ['How’s it going?', 'I put a new board in and the one beside it goes. Everything up here’s on its way back to being woods. I’m only slowing it down.', 'tomas-porch'],
+        ['Does anyone live in the others?', 'Not any more. One’s shut up, and one’s just a chimney. The one with its door off has been open for years. Go in if you like, but don’t lean on the porch.', 'tomas-cabins'],
+        ['What’s further up?', 'The ranger station. There’s nobody in it, but they never lock it. Then it’s a long climb, and a bench at the top. You can see this roof from there.', 'tomas-trail'],
+      ],
+    },
+    {
+      // On the shore beside the dock, looking out
+      name:'Ines', stand:level=>{const {start,yaw}=level.pier,s=Math.sin(yaw),c=Math.cos(yaw);return [start.x+c*5.2-s*.4,start.z-s*5.2-c*.4,yaw+.15];}, style:'quiet',
+      skin:0xd9a07c, hair:0x8d8a90, coat:0x54758c, trim:0xc9913f,
+      thoughts:['Not a breath.','There, a fish.','It won’t last.'],
+      greeting:'Oh, hello. You’ve come at the right time. It goes flat like this for an hour or so, before the wind gets up.',
+      replies:[
+        ['Is that your boat?', 'It’s anybody’s. Take it out, if you like. You only have to bring it back.', 'ines-boat'],
+        ['Is there anything on the island?', 'Trees, mostly. There’s one round the far side that’s bent nearly double. You can’t see it from here.', 'ines-island'],
+        ['What are you up to?', 'This. I used to bring a book.', 'ines-quiet'],
+      ],
+    },
   ];
 
   function conversation(spec, knowledge) {
     const replies = spec.replies.slice();
+    if (spec.name === 'Ines' && knowledge) {
+      if (knowledge.box) replies[1] = ['I found a tin box out on the island.', 'Did you? And you put it back how it was? Good.'];
+      else if (knowledge.map) replies[1] = ['I’ve seen a map with an X on that island.', 'Have you? There’s not much out there. There’s a pine round the far side that’s bent nearly double. You can’t see it from here.', 'ines-island'];
+    }
+    if (spec.name === 'Tomas' && knowledge?.station) replies[2] = ['I’ve been up to the ranger station.', 'Anybody about? No. There hasn’t been for a while. I borrow a hammer off them now and then. I always write it down.', 'tomas-station'];
     if (spec.style === 'artist' && knowledge && knowledge.cave) {
       replies[0] = knowledge.map
         ? ['I found the cave. And the map.', 'You kept it dry! Did you see the line running on past Cinder Ridge? Whatever that X is, it’s over the pass, in the next valley.']
@@ -57,8 +86,11 @@
     const boots=0x442b25, ink=0x211c22;
     const legs=[],arms=[];
     part(body,coat,0,.85,0,.267,.36,.19);
-    part(body,trim,0,.89,-.205,.235,.29,.134,box);
-    part(body,0xc49156,0,.83,-.339,.16,.096,.025,box);
+    const pack=spec.pack!==false && style!=='quiet';
+    if(pack){
+      part(body,trim,0,.89,-.205,.235,.29,.134,box);
+      part(body,0xc49156,0,.83,-.339,.16,.096,.025,box);
+    }
     part(body,trim,0,1.115,0,.245,.084,.205);
     part(head,skin,0,0,0,.293,.306,.265);
     part(head,hair,0,.107,-.068,.314,.274,.247);
@@ -77,9 +109,14 @@
       part(leg,boots,0,-.516,.046,.112,.093,.168);
       part(arm,coat,0,-.153,0,.094,.236,.098);
       part(arm,skin,0,-.36,0,.076,.095,.076);
-      part(body,trim,side*.155,.889,.143,.028,.203,.023,box);
+      if(pack)part(body,trim,side*.155,.889,.143,.028,.203,.023,box);
     }
-    if(style==='walker'){
+    if(style==='hat'){
+      part(head,hair,0,.1,-.07,.305,.24,.24);
+      part(head,0x8a7650,0,.2,0,.42,.036,.42);
+      part(head,0x94805a,0,.3,0,.27,.19,.262);
+      part(head,ink,0,.235,0,.29,.045,.28);
+    }else if(style==='walker'){
       const rim=new THREE.TorusGeometry(.084,.011,6,24);
       for(const side of [-1,1]){
         part(head,ink,side*.104,.008,.27,1,1,1,rim);
@@ -100,6 +137,19 @@
         part(body,ink,side*.065,.844,.233,.06,.116,.066);
         part(body,0x539492,side*.065,.79,.282,.04,.037,.019);
       }
+    }else if(style==='quiet'){
+      // Grey hair in a knot, a long coat, a scarf, and a cup that has gone cold
+      part(head,hair,0,.15,-.05,.318,.235,.27);
+      part(head,hair,0,.33,-.2,.13,.12,.12);
+      for(const side of [-1,1])part(head,hair,side*.272,.01,-.03,.062,.17,.15);
+      part(body,coat,0,.62,0,.262,.2,.196);
+      part(body,trim,0,1.13,.03,.262,.1,.222);
+      part(body,trim,.12,.93,.19,.062,.19,.03,box).rotation.z=.1;
+      arms[1].rotation.x=-1.05;
+      part(arms[1],0xf0e6d2,0,-.45,.03,.055,.06,.055,new THREE.CylinderGeometry(1,.85,2,12));
+    }else if(style==='plain'){
+      part(head,hair,0,.16,-.04,.316,.225,.272);
+      for(const side of [-1,1])part(head,hair,side*.265,.05,-.03,.056,.13,.14);
     }else{
       part(head,trim,0,.241,0,.334,.22,.31);
       part(head,0x74b9f2,0,.152,0,.349,.089,.326);
@@ -117,6 +167,14 @@
     root.add(shadow);
     return {root,body,head,legs,arms,shadow};
   }
+
+  const placed=(spec,level)=>{
+    if(!spec.stand)return spec;
+    const [x,z,yaw]=spec.stand(level);
+    return {...spec,start:[x,z],yaw};
+  };
+
+  QA.makeHiker=makeHiker;
 
   class Hikers {
     constructor(game){
@@ -139,6 +197,7 @@
         }
       });
       this.people=hikers.map(spec=>{
+        spec=placed(spec,game.level);
         const model=makeHiker(spec);
         const bubble=document.createElement('div');
         bubble.className='hiker-thought';
@@ -188,6 +247,18 @@
       this.stickHeld=true;
     }
 
+    // The same dialog, for choosing between things that aren't people. A row is [text, what happens].
+    ask(title,line,rows,done){
+      this.active={done};
+      this.game.interactionTarget=null;
+      this.game.playerVel.set(0,0,0);
+      this.dialog.querySelector('h2').textContent=title;
+      this.line.textContent=line;
+      if(!this.dialog.open)this.dialog.showModal();
+      this.responses(rows);
+      this.stickHeld=true;
+    }
+
     responses(rows){
       this.options.replaceChildren();
       for(const [i,[text,reply,fact]] of rows.entries()){
@@ -199,6 +270,7 @@
         button.setAttribute('aria-keyshortcuts',i+1);
         button.onclick=()=>{
           if(!reply) return this.close();
+          if(typeof reply==='function'){this.active=null;this.dialog.close();return reply();}
           this.line.textContent=reply;
           if(fact && !this.game.knowledge[fact]) this.game.knowledge[fact]=this.told=true;
           this.responses([['See you on the trail.']]);
@@ -225,7 +297,8 @@
 
     close(){
       if(!this.active)return;
-      const {spec}=this.active;
+      const {spec,done}=this.active;
+      if(!spec){this.active=null;this.dialog.close();return done?.();}
       this.active.timer=10;
       this.active=null;
       this.dialog.close();
@@ -307,5 +380,7 @@
       }
     }
   }
+  // Where everyone will be, for the planting to leave them in the open.
+  Hikers.spots=level=>hikers.map(spec=>placed(spec,level).start);
   QA.Hikers=Hikers;
 })(window.QuietAscent);

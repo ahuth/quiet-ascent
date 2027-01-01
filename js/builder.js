@@ -975,9 +975,8 @@
       const xs=triangle.map(p=>p.x), zs=triangle.map(p=>p.z);
       const left=Math.min(...xs), right=Math.max(...xs);
       const near=Math.min(...zs), far=Math.max(...zs);
-      // PlaneGeometry stores two indexed triangles per cell in row order.
-      // Use the rendered heights, including the actual diagonal of each cell.
-      const p=this.terrain.attributes.position, index=this.terrain.index.array;
+      // Two triangles per cell, split along the same diagonal as the drawn ground.
+      const p=this.terrain.attributes.position;
       const w=this.columns-1, h=p.count/this.columns-1;
       const dx=w/(p.getX(w)-p.getX(0)), dz=h/(p.getZ(p.count-1)-p.getZ(0));
       const x0=Math.max(0,Math.floor((left-p.getX(0))*dx)-1);
@@ -985,9 +984,8 @@
       const z0=Math.max(0,Math.floor((near-p.getZ(0))*dz)-1);
       const z1=Math.min(h,Math.ceil((far-p.getZ(0))*dz)+1);
       for (let z=z0;z<z1;z++) for (let x=x0;x<x1;x++) {
-        const offset=(z*w+x)*6;
-        for (let f=offset;f<offset+6;f+=3) {
-          const ids=[index[f],index[f+1],index[f+2]];
+        const a=z*(w+1)+x, b=a+w+1;
+        for (const ids of [[a,b,a+1],[b,b+1,a+1]]) {
           if (ids.every(i=>p.getY(i)<height-contact)) continue;
           const bed=ids.map(i=>({x:p.getX(i),y:p.getY(i),z:p.getZ(i)}));
           const mask=clipPolygon(bed,v=>v.y-height+contact);

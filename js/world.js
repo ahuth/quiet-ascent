@@ -12,7 +12,7 @@
     };
   }
 
-  const { paint } = window.QuietAscent, { SUN, SPAN, CENTER, uniforms, face } = paint;
+  const { paint } = window.QuietAscent, { SUN, SPAN, CENTER, CELLS, uniforms, face } = paint;
   const rgb = n => [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255);
 
   // Ground. ink.x: metres from the tread. ink.y: gravel and bare rock. ink.z: cut rock.
@@ -207,6 +207,7 @@
       this.scene = scene;
       this.textures = textures;
       this.rand = mulberry32(7562);
+      this.solids = new window.QuietAscent.Solids(); this.faces = new window.QuietAscent.Faces();
       this.wallColliders = []; this.cameraOccluders = []; this.placedFoliage = [];
       this.waterLevel = 0;
       this.matBark = new THREE.MeshToonMaterial({ color: 0x4c3426 });
@@ -222,7 +223,7 @@
           float along=noise(p.xz*1.1+p.y*.8), grain=noise(vec2(dot(p,vec3(.9,5.,.7)),dot(p.xz,vec2(.6,.5))));
           c=mix(vec3(.41,.29,.25),vec3(.52,.37,.29),edge(grain,.5,.08)); c=mix(c,moss(p.xz),edge(n.y+.4*along,.95,.06)*(1.-warm)*(1.-area.b*.6)); ${moved}`);
         this.earthMaterial = paint(`${face(.5)} float clod=noise(p.xy*4.+p.z*3.)*.7+.3*noise(p.zy*11.);
-          c=mix(vec3(.28,.19,.17),vec3(.47,.32,.23),edge(clod,.5,.08)); ${moved}`);
+          c=mix(vec3(.35,.245,.20),vec3(.44,.305,.23),edge(clod,.5,.12)); ${moved}`);
         // Boulders, outcrops and steps. st.x: height over the water, where there is any.
         const stone = wet => `${face(.72)} c=rock(p,n,warm); float blot=noise(p.xz*.8); ${wet ? 'float dry=edge(st.x+.10*(blot-.5),.20,.07);' : 'float dry=1.;'}
           c=mix(c,moss(p.xz),edge(n.y*.6+blot*.5,.88,.05)*(1.-warm)*dry); c*=mix(vec3(.52,.63,.68),vec3(1.),dry); ${moved}`;
@@ -257,12 +258,17 @@
     // Is this point inside standing rock? The camera must never be.
     inCliff(x, y, z) {
       if (!this.cliffTop || !(this.graph.wallDepth(x, z) > window.QuietAscent.Cliffs.FRONT - .15)) return false;
-      const { minX, minZ, cell } = this.graph.plan.bounds;
+      const { minX, minZ, cell } = this.graph.outline.bounds;
       return this.cliffTop[Math.round((z - minZ) / cell) * this.graph.grid.cols + Math.round((x - minX) / cell)] > y - .2;
     }
 
     getGrottoGroundHeight(x, z) { return this.graph.getGroundHeight(x, z); }
-    getHazardWaterLevel(x, z, groundY) { return this.graph.getWaterLevel(x, z, groundY, 'hazard'); }
+    getHazardWaterLevel(x, z, groundY = this.graph.getGroundHeight(x, z)) {
+      const level = this.graph.getWaterLevel(x, z, groundY, 'hazard');
+      // The edge of a lake shelves slowly enough to wade.
+      if (level !== null && groundY !== null && groundY > level - window.QuietAscent.Lake.WADE) for (const lake of this.graph.lakes) if (level === lake.level && lake.shore(x, z) < 6) return null;
+      return level;
+    }
     getWaterLevel(x, z, precomputedGroundY) { return this.graph.getWaterLevel(x, z, precomputedGroundY); }
 
     getTerrainGradient(x, z, eps = 0.65) {
@@ -278,14 +284,14 @@
 
     // Open sky, canyon, meadow and deep woods, sampled over the whole map.
     _regions() {
-      const n = 256, data = new Uint8Array(n * n * 4), g = this.graph, { smoothstep: s } = THREE.MathUtils, { minX, maxX, minZ, maxZ } = g.plan.bounds;
+      const n = CELLS, data = new Uint8Array(n * n * 4), g = this.graph, { smoothstep: s } = THREE.MathUtils;
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         // Country past the rim takes after the nearest ground inside it.
-        const x = THREE.MathUtils.clamp(CENTER[0] + ((i + .5) / n - .5) * SPAN, minX, maxX), z = THREE.MathUtils.clamp(CENTER[1] + ((j + .5) / n - .5) * SPAN, minZ, maxZ), k = (j * n + i) * 4;
+        const [x, z] = g.outline.within(CENTER[0] + ((i + .5) / n - .5) * SPAN, CENTER[1] + ((j + .5) / n - .5) * SPAN), k = (j * n + i) * 4;
         const { u, v } = g.fallsFrame(x, z); // Only the cave has no sky.
         data[k] = Math.abs(v) < 6 && u <= 24 ? 255 * (1 - s(u, 6, 10)) : 255;
         const own = name => 255 * s(g.biome(name, x, z), .30, .62); // Each area is plainly itself, with a short border.
-        data[k + 1] = 255 * s(g.biome('canyon', x, z), .10, .32); data[k + 2] = own('meadow'); data[k + 3] = own('woods');
+        data[k + 1] = 255 * s(Math.max(g.biome('canyon', x, z), g.redrock(CENTER[0] + ((i + .5) / n - .5) * SPAN, CENTER[1] + ((j + .5) / n - .5) * SPAN)), .10, .32); data[k + 2] = own('meadow'); data[k + 3] = own('woods');
       }
       const texture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
       texture.magFilter = texture.minFilter = THREE.LinearFilter;
@@ -295,18 +301,17 @@
 
     _terrain() {
       const graph = this.graph, b = graph.computeTerrainBounds(), { smoothstep: s, clamp } = THREE.MathUtils;
-      const { cols, rows, h, trailDist, trailWidth, canyon } = graph.grid;
-      const geo = new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - b.minZ, cols - 1, rows - 1);
-      geo.rotateX(-Math.PI / 2);
-      geo.translate((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
+      const { cols, rows, h, trailDist, trailWidth, canyon, faint, live } = graph.grid;
+      const geo = new THREE.BufferGeometry(), at = new Float32Array(cols * rows * 3);
+      for (let i = 0, o = 0; i < cols * rows; i++) { at[o++] = b.minX + i % cols * b.cell; at[o++] = h[i]; at[o++] = b.minZ + (i / cols | 0) * b.cell; }
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
       const pos = geo.attributes.position, ink = new Float32Array(pos.count * 3);
       this.shoreline = new Float32Array(pos.count);
       for (let i = 0; i < pos.count; i++) {
-        pos.setY(i, h[i]);
-        if (!this.textures) continue;
+        if (!this.textures) break;
         const x = pos.getX(i), z = pos.getZ(i);
         const tDist = trailDist[i], tWidth = trailWidth[i], shore = this.shoreline[i] = graph.shore(x, z);
-        ink[i * 3] = clamp(.5 + (tDist - tWidth * .72) / 8, 0, 1);
+        ink[i * 3] = faint[i] ? 1 : clamp(.5 + (tDist - tWidth * .72) / 8, 0, 1);
         const cWeight = canyon[i];
         ink[i * 3 + 1] = Math.max(
           shore < 2.8 ? 1 - s(shore, .3, 1.5 + 1.2 * this._clump(x, z, .3)) : 0,
@@ -314,20 +319,20 @@
         );
       }
       this.builder.setTerrain(geo, cols);
-      this._buildTerrainPerimeterSkirts(pos, cols - 1, rows - 1);
+      this._buildTerrainPerimeterSkirts();
       const water = graph.waterSurfaces();
       if (!this.textures) return;
-      geo.computeVertexNormals();
+      geo.setAttribute('normal', new THREE.BufferAttribute(this._gridNormals(graph.grid), 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
       const soilMat = paint(soil, { side: THREE.FrontSide });
       const { taken, wall, walls } = window.QuietAscent.Strata.weather(graph, pos, ink, this.shoreline);
       for (const g of walls) { const mesh = new THREE.Mesh(g, soilMat); mesh.matrixAutoUpdate = false; this.scene.add(mesh); }
       const drawn = new THREE.BufferAttribute(Float32Array.from(pos.array), 3);
       for (let i = 0; i < wall.length; i++) drawn.setY(i, wall[i]);
-      // Tile terrain index buffers into 6x8 spatial chunks sharing the same GPU vertex attributes
+      // Tile terrain index buffers into spatial chunks of about 60 m sharing the same GPU vertex attributes
       // so Three.js frustum culling skips ~65-75% of terrain triangles every frame.
-      const tilesX = 6, tilesZ = 8;
       const wSegs = cols - 1, dSegs = rows - 1;
+      const tilesX = Math.round(wSegs / 64), tilesZ = Math.round(dSegs / 60);
       for (let tz = 0; tz < tilesZ; tz++) {
         const r0 = Math.floor(tz * dSegs / tilesZ), r1 = Math.floor((tz + 1) * dSegs / tilesZ);
         for (let tx = 0; tx < tilesX; tx++) {
@@ -338,12 +343,13 @@
           for (let r = r0; r < r1; r++) {
             const row = r * cols, next = row + cols;
             for (let c = c0; c < c1; c++) {
-              if (taken[row + c]) continue;
+              if (taken[row + c] || !live[row + c]) continue;
               const a = row + c, b1 = next + c, d = row + c + 1, e = next + c + 1;
               idx[o++] = a; idx[o++] = b1; idx[o++] = d;
               idx[o++] = b1; idx[o++] = e; idx[o++] = d;
             }
           }
+          if (!o) continue; // No ground here
           for (let r = r0; r <= r1; r++) {
             const row = r * cols;
             for (let c = c0; c <= c1; c++) {
@@ -368,7 +374,26 @@
         }
       }
       const flow = paint(stream);
-      for (const surface of water) this.scene.add(new THREE.Mesh(surface, flow));
+      for (const surface of water) this.scene.add(surface.lake ? window.QuietAscent.Lake.surfaceMesh(this, surface) : new THREE.Mesh(surface, flow));
+    }
+
+    // The normal at each corner of the grid, weighing its six triangles by their size.
+    _gridNormals({ cols, rows, h }) {
+      const out = new Float32Array(cols * rows * 3);
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        const k = j * cols + i, c = h[k], l = i ? 1 : 0, r = i < cols - 1 ? 1 : 0, u = j ? 1 : 0, d = j < rows - 1 ? 1 : 0;
+        const W = l ? c - h[k - 1] : 0, E = r ? h[k + 1] - c : 0, N = u ? c - h[k - cols] : 0, S = d ? h[k + cols] - c : 0;
+        const ne = r && u ? h[k + 1 - cols] : 0, sw = l && d ? h[k - 1 + cols] : 0;
+        // Slopes across and along, summed over the triangles that meet here.
+        let gx = 0, gz = 0, n = 0;
+        if (r && d) { gx += E; gz += S; n++; }
+        if (l && u) { gx += W; gz += N; n++; }
+        if (r && u) { gx += ne - h[k - cols] + E; gz += N + h[k + 1] - ne; n += 2; }
+        if (l && d) { gx += W + h[k + cols] - sw; gz += sw - h[k - 1] + S; n += 2; }
+        const len = Math.hypot(gx, gz, n) || 1, o = k * 3;
+        out[o] = -gx / len; out[o + 1] = n / len; out[o + 2] = -gz / len;
+      }
+      return out;
     }
 
     // How high a tree may stand without closing a vista. It holds past the rim too.
@@ -385,8 +410,9 @@
     // Smooth 0..1 patchiness, so plants gather and leave gaps.
     _clump(x, z, scale) { return .5 + .5 * window.QuietAscent.Terrain.noise(x * scale + 31, z * scale - 17); }
 
-    _buildTerrainPerimeterSkirts(terrainPos, wSegs, dSegs) {
-      const colsPerRow = wSegs + 1;
+    // One skirt hangs from each straight side of the edge.
+    _buildTerrainPerimeterSkirts() {
+      const { outline } = this.graph;
       const cTop = new THREE.Color(0x63768a);
       const cMid = new THREE.Color(0x4b5c6f);
       const cBot = new THREE.Color(0x344354);
@@ -404,12 +430,15 @@
         else indices.push(a, c, b);
       };
 
-      const buildRim = (side, rimIndices, outX, outZ, startCorner, endCorner) => {
+      const buildRim = ({ ax, az, bx, bz, nx: outX, nz: outZ }) => {
+        const side = outX > 0 ? 'east' : outX < 0 ? 'west' : outZ < 0 ? 'north' : 'south';
         const positions = [], colors = [], indices = [];
-        const last = rimIndices.length - 1;
+        const last = Math.round(Math.hypot(bx - ax, bz - az)), tx = (bx - ax) / last, tz = (bz - az) / last;
+        // Only a corner that points outward is splayed. In a corner that points in, two skirts would cross.
+        const splay = (x, z, along) => outline.inside(x + tx * along * .5, z + tz * along * .5) || outline.inside(x + tx * along * .5 + outX * .5, z + tz * along * .5 + outZ * .5) ? [outX, outZ] : [outX + tx * along, outZ + tz * along];
+        const startCorner = splay(ax, az, -1), endCorner = splay(bx, bz, 1);
         for (let i = 0; i <= last; i++) {
-          const idx = rimIndices[i];
-          const x = terrainPos.getX(idx), y = terrainPos.getY(idx), z = terrainPos.getZ(idx);
+          const x = ax + tx * i, z = az + tz * i, y = this.graph.getGroundHeight(x, z);
           const isCorner = i === 0 || i === last;
           const dirX = i === 0 ? startCorner[0] : i === last ? endCorner[0] : outX;
           const dirZ = i === 0 ? startCorner[1] : i === last ? endCorner[1] : outZ;
@@ -441,21 +470,38 @@
         return { side, outward: { x: outX, z: outZ }, mesh: skirt };
       };
 
-      const eastRim = [], westRim = [], northRim = [], southRim = [];
-      for (let r = 0; r <= dSegs; r++) { eastRim.push(r * colsPerRow + wSegs); westRim.push(r * colsPerRow); }
-      for (let c = 0; c <= wSegs; c++) { northRim.push(c); southRim.push(dSegs * colsPerRow + c); }
-      this.terrainSkirts = [
-        buildRim('east', eastRim, 1, 0, [1, -1], [1, 1]),
-        buildRim('west', westRim, -1, 0, [-1, -1], [-1, 1]),
-        buildRim('north', northRim, 0, -1, [-1, -1], [1, -1]),
-        buildRim('south', southRim, 0, 1, [-1, 1], [1, 1]),
-      ];
+      this.terrainSkirts = outline.sides.map(buildRim);
+    }
+
+    _scree(rubble, graph) {
+      // Scree gathers where rock sheds it: stream margins, gorge floors, scarp feet.
+      const r = mulberry32(4409), mine = (all, group) => all.filter((_, i) => i < Object.keys(graph.regions[0][group]).length), sources = [...mine(graph.courses, 'water').map(c => [c.line, 7, .5]), ...mine(graph.gorges, 'gorges').map(l => [l, 12, .6]), ...graph.scarps.map(c => [c.line, 8, 1]), ...(graph.gorge.ravine ? [[graph.gorge.ravine, 11, .9]] : [])];
+      for (const [line, reach, density] of sources) for (let i = 0; i < line.length * density; i++) {
+        const q = line.at(r() * line.length), off = (r() - .5) * 2 * reach, x = q.x - q.tz * off, z = q.z + q.tx * off;
+        if (graph.shore(x, z) < -.6 || this.distanceToTrail(x, z) < 1.7 || !(this.getTerrainGradient(x, z)?.slope < 1.2)) continue;
+        if (this.builder.isBlockedForFoliage(x, z, .3)) continue;
+        const y = this.getGrottoGroundHeight(x, z), radius = .22 + .75 * r() ** 2.5;
+        this.solids.round(x, z, radius * .8, y - radius, y + radius * .55);
+        const a = r() * 6.28;
+        if (!rubble) continue;
+        const top = [], foot = [], white = [1, 1, 1];
+        for (let j = 0; j < 5; j++) {
+          const t = a + j * 1.257, dx = radius * Math.cos(t), dz = radius * .77 * Math.sin(t);
+          top.push([x + dx * .71, y + radius * .44 + .34 * dx, z + dz * .71]);
+          foot.push([x + dx, y - radius, z + dz]);
+        }
+        for (let j = 0; j < 5; j++) rubble.quad(foot[j], foot[(j + 1) % 5], top[(j + 1) % 5], top[j], white);
+        rubble.quad(top[0], top[1], top[2], top[3], white);
+        rubble.quad(top[0], top[3], top[4], top[4], white);
+      }
     }
 
     _deadwood(wood) {
       const random = mulberry32(378);
-      const ground = (x, z) => this.getGrottoGroundHeight(x, z);
+      const ground = (x, z) => this.getGrottoGroundHeight(x, z), { solids } = this;
       function limb(a, b, r0, r1, bark, sides = 6, cap = true) {
+        solids.limb(a, b, r0, r1);
+        if (!wood) return;
         const axis = b.clone().sub(a).normalize();
         const across = new THREE.Vector3(-axis.z, 0, axis.x).normalize();
         const up = axis.clone().cross(across);
@@ -473,8 +519,10 @@
         }
       }
       const V = THREE.Vector3;
-      for (const { x, y, z, scale } of this.placedFoliage) {
-        if (this.distanceToTrail(x, z) > 22) continue; // Nobody gets close enough to see these.
+      for (const tree of this.placedFoliage) {
+        const { x, y, z, scale, kind } = tree;
+        if (kind === 'cedar' || this.distanceToTrail(x, z) > (kind === 'giant' ? 40 : 22)) continue; // Nobody gets close enough to see these.
+        if (kind === 'giant') { window.QuietAscent.OldForest.roots(this, tree, limb, random); continue; }
         const bark = rgb(0x624233);
         const base = new V(x, y + .24 * scale, z);
         for (let i = 0; i < 4; i++) {
@@ -516,8 +564,36 @@
       }
     }
 
-    finalizeFoliage() {
-      const graph = this.graph, plan = this.landscape.plan, b = plan.bounds, rand = this.rand;
+    // Light coming down between the crowns. Each shaft asks the cast shadows whether the sun gets through there
+    // with shade either side, and shows only if it does.
+    _shafts(region, r) {
+      const { graph } = this, batch = new Batch(96), { x: sx, y: sy, z: sz } = SUN;
+      for (const [id, line] of Object.entries(graph.trails)) if (id in region.trails && !line.faint) for (let u = 3; u < line.length; u += 2.6) {
+        const q = line.at(u), off = (r() - .5) * 34, x = q.x - q.tz * off, z = q.z + q.tx * off, y = this.getGrottoGroundHeight(x, z), long = 20 + 12 * r(), width = 1 + 1.8 * r();
+        if (y === null || graph.biome('woods', x, z) < .6) continue;
+        const foot = [x, y - .5, z], head = [x + sx * long, y + sy * long, z + sz * long];
+        batch.quad(foot, foot, head, head, [width, r(), 0]);
+      }
+      const meshes = batch.draw(this.scene, paint(`
+        vec3 wide=normalize(cross(SUN,cameraPosition-p)); float across=abs(st.x-.5)*2., far=distance(cameraPosition,p);
+        float k=(1.-smoothstep(.1,1.,across))*smoothstep(0.,.12,st.y)*(1.-smoothstep(.45,1.,st.y))*smoothstep(5.,13.,far)*(1.-smoothstep(60.,95.,far));
+        if(k<.01) discard;
+        k*=sunlight(p,vec3(0.),2.)*(1.-.5*sunlight(p+wide*3.2,vec3(0.),3.)-.5*sunlight(p-wide*3.2,vec3(0.),3.));
+        k*=.8+.2*noise(vec2(st.x*3.+ink.y*9.,time*.12));
+        c=vec3(1.,.86,.56)*k*.34;
+      `, {
+        vertex: 'vec3 sun=vec3(' + SUN.toArray().map(v => v.toFixed(5)).join(',') + '); if(distance(cameraPosition,p)<130.) p+=normalize(cross(sun,cameraPosition-p))*color.r*(uv.x-.5)*2.;',
+        finish: 'gl_FragColor=vec4(c,1.);', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      }));
+      for (const m of meshes) { m.userData.noShadow = true; m.renderOrder = 3; m.geometry.computeBoundingSphere(); m.geometry.boundingSphere.radius += 3; }
+      this.shafts = meshes;
+    }
+
+    finalizeFoliage(level) {
+      // Only Woodland 1 is planted so far.
+      const joined = this.graph, region = joined.regions[0], plan = { ...this.landscape.plan, planting: region.planting }, b = region.bounds, rand = this.rand;
+      let graph = joined;
+      const mine = (all, group) => all.filter((_, i) => i < Object.keys(region[group]).length); // Lines are kept in the order of the regions.
       const { smoothstep: s } = THREE.MathUtils, P = window.QuietAscent.Placement;
       const sample = r => [b.minX + 3 + r() * (b.maxX - b.minX - 6), b.minZ + 3 + r() * (b.maxZ - b.minZ - 6)];
       const clearings = [[plan.start, 4.5], [plan.camp, 11], [plan.tower, 12], [plan.overlook, 7], [plan.fork, 8], [plan.falls, 14],
@@ -543,16 +619,25 @@
         for (const tree of P.scatterInHabitat(this, 'broadleafTree', within, count, rand, { minSpacing: 4.2, maxAttempts: 400, exclude: (x, z, y) => !open(x, z, 3) || room(x, z, y) < 5 })) put(tree, 'aspen', 9.2, 9 + 6 * rand());
       }
       const special = [...plan.planting.groves.map(([x, z, r]) => [x, z, r + 3]), ...plan.planting.lone.map(([x, z]) => [x, z, 9]), ...plan.planting.drifts.map(([, x, z, r]) => [x, z, r * .8])];
-      const trees = P.scatterInHabitat(this, 'pineTree', sample, 900, rand, {
+      // The forest is chosen on this region's own ground, then thinned where joining another changed it.
+      const grow = () => P.scatterInHabitat(this, 'pineTree', sample, 900, rand, {
         minSpacing: 4.4, maxAttempts: 12000,
         exclude: (x, z, y) => rand() > forest(x, z) || !open(x, z, 3.6) || room(x, z, y) < 5 || special.some(([a, b, r]) => Math.hypot(x - a, z - b) < r),
       });
-      for (const tree of trees) {
-        const woods = graph.biome('woods', tree.x, tree.z) > .45, young = rand() < .14;
-        put(tree, woods && !young ? 'hemlock' : 'spruce', 8.2, young ? 5 + 3 * rand() : woods ? 17 + 9 * rand() : 11 + 7 * rand());
+      graph = this.graph = joined.alone();
+      const trees = grow();
+      const woody = trees.map(({ x, z }) => graph.biome('woods', x, z) > .45);
+      graph = this.graph = joined;
+      for (const [i, tree] of trees.entries()) {
+        const woods = woody[i], young = rand() < .14;
+        const kind = woods && !young ? 'hemlock' : 'spruce', size = young ? 5 + 3 * rand() : woods ? 17 + 9 * rand() : 11 + 7 * rand();
+        if (P.checkHabitat(this, 'pineTree', tree.x, tree.z, { minSpacing: 0, exclude: (x, z, y) => !open(x, z, 3.6) || room(x, z, tree.y = y) < 5 }).ok) put(tree, kind, 8.2, size);
       }
-      if (!this.textures) return;
-      const r = rand, wood = new Batch(96), ground = new Batch(96);
+      const beyond = joined.regions[1];
+      if (beyond) window.QuietAscent.OldForest.plant(this, { ...beyond, southOf: b.minZ + 14 });
+      if (!this.textures) { this._deadwood(); this._scree(null, graph); return; } // What she can walk into is there whether or not it is drawn.
+      // Small growth has its own run of chance, so changing the trees or the rock leaves it alone.
+      let r = mulberry32(7562 + Math.imul(28648, 0x6d2b79f5)), leafy = mulberry32(91), wood = new Batch(96), ground = new Batch(96);
       const GREEN = [.66, .92, .66]; // Grass in the woods, where sedge would be gold.
       const spray = (batch, x, y, z, w, h, k, angle, tint) => {
         const u = Math.cos(angle) * w * .5, v = Math.sin(angle) * w * .5;
@@ -563,8 +648,8 @@
       this._deadwood(wood);
       const cliffs = window.QuietAscent.Cliffs.build(graph, mulberry32(88), (x, y, z, soil) => {
         const woods = graph.biome('woods', x, z) > .4;
-        if (r() > (woods ? .75 : .3)) return;
-        const fern = soil && woods, h = fern ? .5 + r() * .6 : .25 + r() * .4, turn = r() * 3;
+        if (leafy() > (woods ? .75 : .3)) return;
+        const fern = soil && woods, h = fern ? .5 + leafy() * .6 : .25 + leafy() * .4, turn = leafy() * 3;
         for (let j = 0; j < 2; j++) spray(ground, x, y - h * .1, z, h * (fern ? 2.3 : 2), h, fern ? 6 : 4, turn + j * 1.57, woods && !fern ? GREEN : [.9, .95, .85]);
       });
       this.cliffTop = cliffs.top;
@@ -590,10 +675,22 @@
       // in the woods, sedge in the meadow. Colour comes only from the drifts in the plan.
       const KIND = { huckleberry: 0, parsley: 1, rushes: 2, heather: 3, sedge: 4, shrub: 5, fern: 6, lupine: 7 };
       const tall = [.7, .9, 1, .42, .62, 1.1, .7, .75], wide = [2, 1.5, 1.3, 2.3, 2.04, 2.04, 2.3, 2.04];
+      // People can be seen from the trail: nothing grows where they stand, or between them and the way to them.
+      const people = window.QuietAscent.Hikers.spots(level).map(([x, z]) => {
+        let way = { x, z, d: Infinity };
+        for (const line of Object.values(graph.trails)) if (!line.faint) for (let u = 0; u <= line.length; u++) { const q = line.at(u), d = Math.hypot(q.x - x, q.z - z); if (d < way.d) way = { x: q.x, z: q.z, d }; }
+        return { x, z, dx: way.x - x, dz: way.z - z };
+      });
+      if (level.keepsake) { const { x, z } = level.keepsake.position; people.push({ x, z, dx: 0, dz: 0 }); } // Nor over the flat stone
+      const hides = (x, z, pad) => people.some(p => {
+        const t = THREE.MathUtils.clamp(((x - p.x) * p.dx + (z - p.z) * p.dz) / (p.dx * p.dx + p.dz * p.dz || 1), 0, 1);
+        return Math.hypot(x - p.x - p.dx * t, z - p.z - p.dz * t) < 1.9 + pad || Math.hypot(x - p.x, z - p.z) < 3 + pad;
+      });
       const plant = (kind, x, z, tint) => {
         const k = KIND[kind], t = graph.sampleSpine(x, z), shore = graph.shore(x, z), bulky = k === 5 || k === 0;
-        if (t.dist < t.width + (bulky ? 1.3 : .5) || shore < .5 || (k === 2 && shore > 3.5) || this.getTerrainGradient(x, z)?.slope > (k === 6 ? 1.15 : .9) || this.builder.isBlockedForFoliage(x, z, bulky ? 1.2 : .35) || (bulky && clear(x, z))) return;
+        if (!t.faint && t.dist < t.width + (bulky ? 1.3 : .5) || shore < .5 || (k === 2 && shore > 3.5) || this.getTerrainGradient(x, z)?.slope > (k === 6 ? 1.15 : .9) || this.builder.isBlockedForFoliage(x, z, bulky ? 1.2 : .35) || (bulky && clear(x, z))) return;
         const y = this.getGrottoGroundHeight(x, z), h = Math.min(tall[k] * (.75 + .5 * r()), Math.max(.4, graph.sightCeiling(x, z) + .5 - y)), turn = r() * 3, v = .96 + r() * .08;
+        if (hides(x, z, bulky || k === 2 ? 2 : 0)) return; // After the dice, so that everything else stays where it was
         for (let j = 0; j < 2; j++) spray(ground, x, y - h * (k === 6 ? .06 : .15), z, h * wide[k], h, k, turn + j * 1.57, tint || [v, v, v]);
       };
       const clump = (kind, cx, cz, radius, count) => { for (let i = 0; i < count; i++) { const a = r() * 6.283, d = radius * Math.sqrt(r()); plant(kind, cx + Math.cos(a) * d * 1.3, cz + Math.sin(a) * d * .8); } };
@@ -605,7 +702,7 @@
         clump(kind, x, z, kind === 'shrub' ? 2 : 1.6 + 2.2 * r(), kind === 'shrub' ? 3 : 5 + 7 * r() | 0);
       }
       // The trail has a hem of small growth, in tufts with gaps between. Beyond it the hills stay bare.
-      for (const line of Object.values(graph.trails)) for (let u = 3; u < line.length; u += .5) {
+      for (const line of mine(Object.values(graph.trails), 'trails')) for (let u = 3; u < line.length; u += .5) {
         const q = line.at(u), side = r() < .5 ? -1 : 1, woods = graph.biome('woods', q.x, q.z), canyon = graph.biome('canyon', q.x, q.z), meadow = graph.biome('meadow', q.x, q.z);
         if (r() > (canyon > .4 ? .18 : meadow > .45 ? .6 : .9) * s(this._clump(q.x + side * 40, q.z, .16), .34, .56)) continue;
         const roll = r(), kind = canyon > .4 || meadow > .45 ? 'sedge' : roll < .12 ? 'shrub' : roll < (woods > .45 ? .68 : .4) ? 'fern' : 'sedge';
@@ -613,23 +710,38 @@
         plant(kind, q.x - q.tz * off, q.z + q.tx * off, kind === 'sedge' && meadow <= .45 && canyon <= .4 ? GREEN : kind === 'fern' ? [1.12, 1.14, 1] : null);
       }
 
-      // Scree gathers where rock sheds it: stream margins, gorge floors, scarp feet.
-      const rubble = new Batch(96), sources = [...graph.courses.map(c => [c.line, 7, .5]), ...graph.gorges.map(l => [l, 12, .6]), ...graph.scarps.map(c => [c.line, 8, 1])];
-      for (const [line, reach, density] of sources) for (let i = 0; i < line.length * density; i++) {
-        const q = line.at(r() * line.length), off = (r() - .5) * 2 * reach, x = q.x - q.tz * off, z = q.z + q.tx * off;
-        if (graph.shore(x, z) < -.6 || this.distanceToTrail(x, z) < 1.7 || !(this.getTerrainGradient(x, z)?.slope < 1.2)) continue;
-        if (this.builder.isBlockedForFoliage(x, z, .3)) continue;
-        const y = this.getGrottoGroundHeight(x, z), radius = .22 + .75 * r() ** 2.5;
-        const a = r() * 6.28, top = [], foot = [], white = [1, 1, 1];
-        for (let j = 0; j < 5; j++) {
-          const t = a + j * 1.257, dx = radius * Math.cos(t), dz = radius * .77 * Math.sin(t);
-          top.push([x + dx * .71, y + radius * .44 + .34 * dx, z + dz * .71]);
-          foot.push([x + dx, y - radius, z + dz]);
+      if (beyond) {
+        // The same again over the pass, with the forest floor deeper: fern and huckleberry under the big trees, moss
+        // where little else grows, and sedge where the country opens towards the canyon.
+        r = mulberry32(6031);
+        const o = beyond.bounds, lines = Object.entries(graph.trails).filter(([id]) => id in beyond.trails).map(([, line]) => line);
+        for (const [kind, x, z, radius, count] of beyond.planting.drifts) clump(kind, x, z, radius, count);
+        for (let i = 0; i < 11500; i++) {
+          const x = o.minX + 3 + r() * (o.maxX - o.minX - 6), z = o.minZ + 3 + r() * (b.minZ - o.minZ), woods = graph.biome('woods', x, z), red = graph.redrock(x, z), patch = s(this._clump(x, z, .05), .36, .58);
+          const roll = r(), kind = red > .3 ? 'sedge' : woods > .4 ? roll < .84 ? 'fern' : 'shrub' : roll < .55 ? 'sedge' : roll < .8 ? 'shrub' : 'heather';
+          if (r() > (woods > .4 ? .95 : red > .3 ? .12 : .4) * patch || graph.wallDepth(x, z) > 2 || graph.inChasm(x, z)) continue;
+          clump(kind, x, z, kind === 'shrub' ? 1.8 : 1.6 + 2.4 * r(), kind === 'shrub' ? 2 + 2 * r() | 0 : 5 + 7 * r() | 0);
         }
-        for (let j = 0; j < 5; j++) rubble.quad(foot[j], foot[(j + 1) % 5], top[(j + 1) % 5], top[j], white);
-        rubble.quad(top[0], top[1], top[2], top[3], white);
-        rubble.quad(top[0], top[3], top[4], top[4], white);
+        // Where Ada walks, the wood closes in: whole beds of fern a few steps back from the tread.
+        for (const line of lines) for (let u = 2; u < line.length; u += .8) {
+          const q = line.at(u), off = (r() < .5 ? -1 : 1) * (q.w + 2.5 + 15 * r()), x = q.x - q.tz * off, z = q.z + q.tx * off;
+          if (r() > graph.biome('woods', x, z) * s(this._clump(x, z, .09), .30, .50) || graph.wallDepth(x, z) > 2 || graph.inChasm(x, z)) continue;
+          const shrub = r() < .2;
+          clump(shrub ? r() < .5 ? 'huckleberry' : 'shrub' : 'fern', x, z, shrub ? 1.6 : 1.4 + 1.8 * r(), shrub ? 3 : 6 + 6 * r() | 0);
+        }
+        for (const line of lines) for (let u = 2; u < line.length; u += .42) {
+          const q = line.at(u), side = r() < .5 ? -1 : 1, woods = graph.biome('woods', q.x, q.z), red = graph.redrock(q.x, q.z);
+          if (r() > (red > .3 ? .2 : .92) * s(this._clump(q.x + side * 40, q.z, .15), .30, .54)) continue;
+          const roll = r(), kind = red > .3 ? 'sedge' : roll < .14 ? 'shrub' : roll < (woods > .4 ? .82 : .35) ? 'fern' : 'sedge';
+          const off = side * (line.faint ? 2.6 * r() : q.w + (kind === 'shrub' ? 1.7 + 1.8 * r() : .55 + 2.3 * r() ** 1.5));
+          plant(kind, q.x - q.tz * off, q.z + q.tx * off, kind === 'sedge' && red <= .3 ? GREEN : kind === 'fern' ? [1.08, 1.12, 1] : null);
+        }
       }
+
+      if (beyond) this._shafts(beyond, mulberry32(877));
+
+      const rubble = new Batch(96);
+      this._scree(rubble, graph);
       rubble.draw(this.scene, this.stoneMaterial);
       wood.draw(this.scene, this.barkMaterial);
       const groundShadow = new THREE.ShaderMaterial({
@@ -643,6 +755,7 @@
       `, { vertex: 'float bend=uv.y*uv.y*.05; p.x+=bend*sin(time*1.4+p.x*.35+p.z*.22); p.z+=bend*.6*cos(time*1.1+p.z*.3);',
         early: 'vec4 leaf=texture2D(plants,st); if(leaf.a<.39) discard; leaf.rgb/=leaf.a;' }));
       for (const m of groundMeshes) m.userData.shadowMaterial = groundShadow;
+      this.underfoot = groundMeshes; // Left out of the lake's reflection.
     }
 
     ridgeExposure(pos) {
@@ -653,7 +766,10 @@
     }
 
     update(dt, time, pos, sound, underwater, camera) {
+      this.flora.update(camera.position);
+      this.hidden?.update(camera.position, dt === 0);
       this.sky.position.copy(camera.position);
+      window.QuietAscent.Lake.tick(time);
       uniforms.time.value = time; uniforms.ada.value.copy(pos).y += 1;
     }
   }

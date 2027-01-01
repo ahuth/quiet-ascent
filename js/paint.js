@@ -6,8 +6,10 @@
 (function (QA) {
   const SUN = new THREE.Vector3(-.78, .62, -.42).normalize();
   const f = v => Number(v).toFixed(4);
-  const plan = QA.landscape.bounds;
-  const SPAN = 490, CENTER = [2.5, 35]; // The square that the region map covers.
+  const { regions, bounds: plan } = QA.landscape;
+  // The square that the region map covers, a little past the ground on every side.
+  const TEXEL = 490 / 256, CELLS = Math.ceil((Math.max(plan.maxX - plan.minX, plan.maxZ - plan.minZ) + 24) / TEXEL / 32) * 32;
+  const SPAN = CELLS * TEXEL, CENTER = [(plan.minX + plan.maxX) / 2, (plan.minZ + plan.maxZ) / 2];
   const falls = QA.landscape.falls;
   const LAMP = [falls.x - 18.2 * falls.out[0] + 1.5 * falls.out[1], falls.pool + .9, falls.z - 18.2 * falls.out[1] - 1.5 * falls.out[0]].map(f);
 
@@ -23,13 +25,16 @@
 
   const uniforms = {
     time: { value: 0 }, grain: { value: null }, region: { value: null }, plants: { value: null }, leaves: { value: null },
-    sunMap: { value: null }, sunMatrix: { value: null }, shadowOn: { value: 0 }, ada: { value: new THREE.Vector3() },
+    shadowOn: { value: 0 }, ada: { value: new THREE.Vector3() },
   };
+
+  // Each region has the sun cast over it separately, so none has softer shadows for the others.
+  regions.forEach((_, i) => { uniforms['sunMap' + i] = { value: null }; uniforms['sunMatrix' + i] = { value: null }; });
 
   const common = `
     precision highp sampler2DShadow;
     uniform sampler2D grain, region;
-    uniform highp sampler2DShadow sunMap; uniform mat4 sunMatrix; uniform float shadowOn, time;
+    ${regions.map((_, i) => `uniform highp sampler2DShadow sunMap${i}; uniform mat4 sunMatrix${i};`).join(' ')} uniform float shadowOn, time;
     const vec3 SUN=vec3(${SUN.toArray().map(f)});
     vec2 mapUv(vec2 a){ return (a-vec2(${CENTER.map(f)}))/${f(SPAN)}+.5; }
     float hash(vec2 a){ vec3 q=fract(vec3(a.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -48,11 +53,10 @@
     float sunlight(vec3 p,vec3 n,float soft){
       float lit=cloudLight(p);
       if(shadowOn<.5) return lit;
-      vec3 s=(sunMatrix*vec4(p+n*.14+SUN*.08,1.)).xyz;
-      if(any(greaterThan(abs(s-.5),vec3(.499)))) return lit;
-      float k=soft/4096.;
-      float beam=(texture(sunMap,s+vec3(-.7,-.35,0)*k)+texture(sunMap,s+vec3(.35,-.75,0)*k)+texture(sunMap,s+vec3(.75,.35,0)*k)+texture(sunMap,s+vec3(-.35,.75,0)*k))*.25;
-      return lit*smoothstep(.22,.78,beam);
+      vec4 at=vec4(p+n*.14+SUN*.08,1.); vec3 s; float k=soft/4096.;
+      ${regions.map((_, i) => `s=(sunMatrix${i}*at).xyz;
+      if(all(lessThan(abs(s-.5),vec3(.499)))) return lit*smoothstep(.22,.78,(texture(sunMap${i},s+vec3(-.7,-.35,0)*k)+texture(sunMap${i},s+vec3(.35,-.75,0)*k)+texture(sunMap${i},s+vec3(.75,.35,0)*k)+texture(sunMap${i},s+vec3(-.35,.75,0)*k))*.25);`).join('\n      ')}
+      return lit;
     }
     // Two flat tones and a thin warm one where the sun strikes square. Shade is blue
     // under the trees and plum in the canyon, and never black.
@@ -106,6 +110,13 @@
       vec3 open=mix(vec3(.40,.54,.30),vec3(.47,.60,.33),t), high=mix(vec3(.50,.61,.42),vec3(.57,.67,.46),t);
       vec3 wood=mix(vec3(.31,.50,.31),vec3(.38,.57,.33),t), gold=mix(vec3(.75,.65,.34),vec3(.83,.72,.39),t), sand=mix(vec3(.91,.64,.43),vec3(.96,.72,.49),t);
       open=mix(open,high,1.-smoothstep(-132.,-100.,a.y));
+      // Over the pass the forest floor is old: cushions of moss, and needles lying where little grows.
+      float old=area.a*(1.-smoothstep(-250.,-215.,a.y));
+      if(old>.01){
+        float litter=edge(noise(w*.085+17.)*.75+noise(a*.6)*.25,.60,.05), cushion=edge(noise(a*.28+71.)*.7+noise(a*1.3)*.3,.60,.05);
+        wood=mix(wood,mix(wood,vec3(.47,.66,.32),.75),cushion*old);
+        wood=mix(wood,mix(vec3(.47,.41,.30),vec3(.55,.46,.32),edge(noise(a*2.2),.55,.08)),litter*(1.-cushion)*.62*old);
+      }
       return mix(mix(mix(open,wood,area.a),gold,area.b),sand,area.g);
     }
     // Bedded rock: slate in the woods, red sandstone in the canyon. A few broad beds run
@@ -192,18 +203,31 @@
   }
   // Until the sun has been cast, a blank map keeps the sampler valid.
   function prepare(renderer) {
-    uniforms.grain.value = grain(); uniforms.sunMatrix.value = new THREE.Matrix4(); uniforms.shadowOn.value = 0;
+    uniforms.grain.value = grain(); uniforms.shadowOn.value = 0;
     const none = depthTarget(1);
     renderer.setRenderTarget(none); renderer.clear(); renderer.setRenderTarget(null);
     comparing(renderer, none.depthTexture);
-    uniforms.sunMap.value = none.depthTexture;
+    regions.forEach((_, i) => { uniforms['sunMatrix' + i].value = new THREE.Matrix4(); uniforms['sunMap' + i].value = none.depthTexture; });
+  }
+  // A view from the sun that just holds a region, from its lowest ground to its highest.
+  function sunOver({ minX, maxX, minZ, maxZ }) {
+    const centre = new THREE.Vector3((minX + maxX) / 2, 30, (minZ + maxZ) / 2), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10);
+    cam.position.copy(centre).addScaledVector(SUN, 10); cam.lookAt(centre); cam.updateMatrixWorld();
+    const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const half = [0, 0, 0];
+    for (const x of [minX, maxX]) for (const z of [minZ, maxZ]) for (const y of [-22, 82]) {
+      const v = new THREE.Vector3(x, y, z).sub(centre);
+      [right, up, SUN].forEach((axis, i) => { half[i] = Math.max(half[i], Math.abs(v.dot(axis))); });
+    }
+    const depth = half[2] + 90;
+    cam.left = -half[0]; cam.right = half[0]; cam.top = half[1]; cam.bottom = -half[1]; cam.far = depth * 2;
+    cam.position.copy(centre).addScaledVector(SUN, depth); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    return cam;
   }
   // Draw the whole level once from the sun using lightweight depth-only shaders. `skip` names what moves.
   function castShadows(renderer, scene, world, skip) {
-    const centre = new THREE.Vector3((plan.minX + plan.maxX) / 2, 30, (plan.minZ + plan.maxZ) / 2), depth = 900;
-    const cam = new THREE.OrthographicCamera(-270, 270, 215, -215, 1, depth), hidden = [], swapped = [], moves = new Set();
+    const hidden = [], swapped = [], moves = new Set();
     for (const root of skip) root.traverse(o => moves.add(o));
-    cam.position.copy(centre).addScaledVector(SUN, depth / 2); cam.lookAt(centre); cam.updateMatrixWorld();
     scene.updateMatrixWorld(true);
     const depthOpaque = new THREE.ShaderMaterial({
       colorWrite: false, side: THREE.DoubleSide,
@@ -220,15 +244,18 @@
       if (o.isSprite || moves.has(o) || o.userData.noShadow || m.transparent || m.opacity < 1) { hidden.push(o); o.visible = false; }
       else if (o.isMesh) { swapped.push([o, o.material]); o.material = o.userData.shadowMaterial || depthOpaque; }
     });
-    const target = depthTarget(SIZE);
-    renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
+    regions.forEach(({ bounds: b }, i) => {
+      const cam = sunOver(b), target = depthTarget(SIZE);
+      renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
+      comparing(renderer, target.depthTexture);
+      uniforms['sunMatrix' + i].value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+      uniforms['sunMap' + i].value = target.depthTexture;
+    });
+    uniforms.shadowOn.value = 1;
     for (const [o, m] of swapped) o.material = m;
     for (const o of hidden) o.visible = true;
     depthOpaque.dispose();
-    comparing(renderer, target.depthTexture);
-    uniforms.sunMatrix.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    uniforms.sunMap.value = target.depthTexture; uniforms.shadowOn.value = 1;
   }
 
-  QA.paint = Object.assign(paint, { SUN, SPAN, CENTER, uniforms, common, face, prepare, castShadows });
+  QA.paint = Object.assign(paint, { SUN, SPAN, CENTER, CELLS, uniforms, common, face, prepare, castShadows });
 })(window.QuietAscent);

@@ -384,6 +384,20 @@
     }
 
     // Crisp water entry / exit splash
+    // A blade going into still water, and the knock of the oar against the boat.
+    playOar(level = .2) {
+      if (!this.initialized || this.muted) return;
+      const now = this.ctx.currentTime, src = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
+      src.buffer = this._createNoiseBuffer(.6); filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, now); filter.frequency.linearRampToValueAtTime(980, now + .16); filter.frequency.exponentialRampToValueAtTime(300, now + .55);
+      gain.gain.setValueAtTime(.0001, now); gain.gain.exponentialRampToValueAtTime(.34 * level, now + .09); gain.gain.exponentialRampToValueAtTime(.0008, now + .56);
+      src.connect(filter); filter.connect(gain); gain.connect(this.master); src.start(now); src.stop(now + .6);
+      const knock = this.ctx.createOscillator(), soft = this.ctx.createGain();
+      knock.type = 'triangle'; knock.frequency.setValueAtTime(190 + Math.random() * 30, now); knock.frequency.exponentialRampToValueAtTime(95, now + .07);
+      soft.gain.setValueAtTime(.12 * level, now); soft.gain.exponentialRampToValueAtTime(.0008, now + .09);
+      knock.connect(soft); soft.connect(this.master); knock.start(now); knock.stop(now + .1);
+    }
+
     playSplash(intensity = 0.7) {
       if (!this.initialized || this.muted) return;
       const now = this.ctx.currentTime;

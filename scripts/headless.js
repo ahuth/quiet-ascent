@@ -327,17 +327,14 @@
   // Load landscape data with THREE hidden to guarantee level definitions stay pure data.
   const savedThree = globalThis.THREE;
   globalThis.THREE = undefined;
-  if (typeof load === 'function') {
-    load('js/landscape.js');
-  } else {
-    const fs = require('fs');
-    const vm = require('vm');
-    vm.runInThisContext(fs.readFileSync('js/landscape.js', 'utf8'), { filename: 'js/landscape.js' });
+  for (const file of ['js/landscape.js', 'js/woodland-2.js', 'js/country.js']) {
+    if (typeof load === 'function') load(file);
+    else require('vm').runInThisContext(require('fs').readFileSync(file, 'utf8'), { filename: file });
   }
   globalThis.THREE = savedThree;
 
   // Load the remaining modules in the order index.html gives, minus the browser-only ones.
-  const files = ['placement', 'terrain', 'builder', 'landforms', 'cliffs', 'journal-map', 'journal', 'sketch', 'sketches', 'features', 'paint', 'world', 'level', 'ui', 'main'].map(f => `js/${f}.js`);
+  const files = ['placement', 'solids', 'faces', 'terrain', 'builder', 'landforms', 'cliffs', 'journal-map', 'journal', 'sketch', 'sketches', 'sketches-2', 'features', 'ravine', 'old-forest', 'buildings', 'lake', 'finds', 'paint', 'horizon', 'world', 'level', 'ui', 'main'].map(f => `js/${f}.js`);
   if (typeof load === 'function') files.forEach(f => load(f));
   else for (const file of files) require('vm').runInThisContext(require('fs').readFileSync(file, 'utf8'), { filename: file });
 

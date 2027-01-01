@@ -3,6 +3,11 @@
 // flat pictures of the same trees. Nothing is ever swapped, so nothing can pop.
 (function (QA) {
   const { paint } = QA, { SUN, uniforms, common } = paint, V = THREE.Vector3;
+  // The one change a tree makes: far enough from the eye it becomes a picture of itself. Woodland 1 never
+  // shows it, as the distance there is wider than the country. It closes in once Ada is over the pass.
+  const BORDER = QA.landscape.regions[0].bounds.minZ;
+  const SWAP = `uniform vec2 swap; float swapAt(vec4 seat){ return seat.z>${BORDER.toFixed(1)} ? swap.x : swap.y; }`;
+  uniforms.swap = { value: new THREE.Vector2(1e4, 165) };
   const CELL = i => [i % 4 / 4 + .010, ((i >> 2) + 1) / 2 - .020, .230, -.460]; // u, v at the foot, width, height
 
   function rng(seed) { let a = seed; return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -71,24 +76,29 @@
     { name: 'pine', gold: 0, seed: 23, old: true },
     { name: 'aspen', gold: 1, seed: 5, limbs: 8, from: .38, wide: .165, clusters: 30 },
     { name: 'snag', gold: 0, seed: 31, dead: true },
+    // The old forest. `giant` marks the bark as well: thick, ribbed and mossy at the foot.
+    { name: 'giant', gold: .25, seed: 83, start: .40, bulk: .105, tiers: 15, power: .5, pitch: -.30, droop: -.30, girth: .034, fluted: true },
+    { name: 'cedar', gold: .25, seed: 19, start: .24, bulk: .23, tiers: 9, power: .42, pitch: -.12, droop: -.26, girth: .05, fluted: true },
   ];
   // One tree, a metre tall. ink: openness inside the crown, how freely it moves, bark or leaf.
   function model(k) {
     const r = rng(k.seed), xyz = [], nor = [], uv = [], ink = [], idx = [];
     const vert = (p, n, u, v, a, b, c) => { xyz.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(u, v); ink.push(a, b, c); return xyz.length / 3 - 1; };
-    const bend = k.gold || k.old ? .014 : .004, lean = [(r() - .5) * .07, (r() - .5) * .07], girth = k.old ? .027 : k.gold ? .017 : .0225;
+    const bend = k.gold > .5 || k.old ? .014 : .004, lean = [(r() - .5) * .07, (r() - .5) * .07], girth = k.girth || (k.old ? .027 : k.gold ? .017 : .0225);
     const stem = t => new V(lean[0] * t * t + bend * Math.sin(t * 8 + k.seed), t, lean[1] * t * t + bend * Math.cos(t * 7 + k.seed));
-    const tube = (at, wide, rings, sides) => {
+    const tube = (at, wide, rings, sides, flute = 0) => {
       const start = xyz.length / 3;
       for (let j = 0; j <= rings; j++) for (let i = 0; i <= sides; i++) {
         const t = j / rings, a = i / sides * Math.PI * 2, n = new V(Math.cos(a), 0, Math.sin(a));
-        vert(at(t).addScaledVector(n, wide(t)), n, i / sides, t, 1, 0, 1);
+        vert(at(t).addScaledVector(n, wide(t) * (1 + flute * Math.exp(-t * 15) * (.5 + .5 * Math.cos(a * 7 + 1.3 * Math.sin(a * 2 + k.seed))))), n, i / sides, t, 1, 0, 1);
       }
       for (let j = 0; j < rings; j++) for (let i = 0; i < sides; i++) { const a = start + j * (sides + 1) + i, b = a + sides + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
     };
     // The flare of the roots sinks into the ground, so no slope shows its foot.
     const top = k.dead ? .62 : 1;
-    tube(t => { const y = (t * 1.12 - .12) * top, p = stem(Math.max(0, y)); p.y = y; return p; },
+    if (k.fluted) tube(t => { const y = t ** 2.2 * 1.03 - .03, p = stem(Math.max(0, y)); p.y = y; return p; },
+      t => girth * (1.02 - .97 * t ** 2.2) * (1 + .42 * Math.exp(-(t ** 2.2) * 42)), 11, 21, .5);
+    else tube(t => { const y = (t * 1.12 - .12) * top, p = stem(Math.max(0, y)); p.y = y; return p; },
       t => girth * (1.06 - t * (k.dead ? .7 : 1)) * (1 + 1.3 * Math.exp(-Math.max(0, t - .1) * 30)), 4, 7);
     const card = (cell, base, out, side, len, wide, droop, inner, outer, normal) => {
       const [u, v, w, h] = CELL(cell), flip = r() < .5, ids = [];
@@ -158,7 +168,8 @@
       gold*=mix(vec3(.97,1.01,.96),vec3(1.03,.94,.88),own.y);
       return mix(fir,gold,step(.5,own.w))*own.z;
     }
-    vec3 barkInk(float k,vec4 own){ return own.w>.5 ? mix(vec3(.46,.44,.50),vec3(.95,.89,.76),k) : mix(vec3(.27,.20,.20),vec3(.60,.42,.32),k); }
+    bool giant(vec4 own){ return own.w>.1 && own.w<.5; }
+    vec3 barkInk(float k,vec4 own){ if(giant(own)) return mix(vec3(.25,.17,.16),vec3(.60,.38,.28),k); return own.w>.5 ? mix(vec3(.46,.44,.50),vec3(.95,.89,.76),k) : mix(vec3(.27,.20,.20),vec3(.60,.42,.32),k); }
     void leafOrBark(vec3 m,float v,float beam,vec4 area){
       n=m; float ndl=dot(m,SUN), tone=clamp((v-.3)/.7,0.,1.); tone=mix(tone,.42,.75*smoothstep(25.,140.,distance(p,cameraPosition))); // Far trees are flat shapes.
       if(v<.22){ float lit=edge(ndl,.12,.10)*beam; c=barkInk(clamp(v*3.2*.55+lit*.5,0.,1.),own)*mix(vec3(.74,.80,1.02),vec3(1.),lit); }
@@ -181,26 +192,31 @@
         const kind = this.kinds.find(k => k.name === t.kind), h = t.scale * (t.type === 'pineTree' ? 8.2 : 9.2);
         kind.list.push([t.x, t.y, t.z, h, ...this._look(t.x, t.z, r, kind.gold)]);
       }
-      this._materials(); this._portraits(); this._near(); this._beyond(horizon);
+      this._materials(); this._portraits(); this._faces(); this._near(); this._beyond(horizon);
     }
     // Hue drifts from grove to grove, with a little difference from tree to tree.
     _look(x, z, r, gold) {
+      if (gold === .25) return [r() * 6.283, .35 + .4 * r(), .90 + .07 * r(), gold];
       const grove = .5 + .5 * QA.Terrain.noise(x * .021 + 9, z * .021);
       return [r() * 6.283, clamp01(grove * .95 + (r() - .5) * .12), .97 + .06 * r(), gold];
     }
 
     _materials() {
       const wind = (high) => `{ float gust=sin(time*1.1+seat.x*.21+seat.z*.17)*.6+sin(time*2.3+seat.x)*.25; float y_=${high}; p.xz+=vec2(.8,.45)*gust*y_*y_*.012*seat.w; }`;
-      this.near = paint(`float beam=sunlight(p,normalize(bed)*5.,5.); leafOrBark(normalize(bed),ink.z>.5?bark:.3+.7*clamp(tone*.72+.42*ink.x-.10+.22*(thin-.5),0.,1.),beam,area);`, {
+      this.near = paint(`float beam=sunlight(p,normalize(bed)*5.,5.); leafOrBark(normalize(bed),ink.z>.5?bark:.3+.7*clamp(tone*.72+.42*ink.x-.10+.22*(thin-.5),0.,1.),beam,area);
+      if(ink.z>.5 && giant(own)){ float up=self.y*50., shade=.5-.5*dot(normalize(bed).xz,normalize(SUN.xz));
+        // Moss is one growth from the foot, higher on the shaded side, and its edge runs up the ridges of the bark. Above it the trunk is bare.
+        float line=.3+1.9*shade*shade+1.8*noise(vec2(st.x*9.,own.x*7.))*shade+1.7*(noise(vec2(st.x*44.,up*.25))-.5)+1.3*(noise(vec2(st.x*110.,up*.5))-.5);
+        c=mix(c,mix(c,moss(p.xz+up)*mix(vec3(.55,.62,.70),vec3(.94,.92,.84),beam*edge(dot(normalize(bed),SUN),.1,.1)),.82),edge(line-up,0.,.3)); }`, {
         alphaToCoverage: true,
-        declare: 'attribute vec4 seat, look; flat varying vec4 own; flat varying float thin; varying vec3 self;',
-        vertex: `float co=cos(look.x),si=sin(look.x); mat3 turn=mat3(co,0.,si,0.,1.,0.,-si,0.,co); self=position; thin=hash(vec2(float(gl_VertexID/6),look.x));
-          p=turn*position*seat.w+seat.xyz; bed=turn*normal; own=look; ${wind('position.y')}
+        declare: 'attribute vec4 seat, look; flat varying vec4 own; flat varying float thin, kept; varying vec3 self; ' + SWAP,
+        vertex: `kept=1.-smoothstep(-4.,16.,distance(seat.xz,cameraPosition.xz)-swapAt(seat)); float co=cos(look.x),si=sin(look.x); mat3 turn=mat3(co,0.,si,0.,1.,0.,-si,0.,co); self=position; thin=hash(vec2(float(gl_VertexID/6),look.x));
+          p=turn*position*seat.w*step(.001,kept)+seat.xyz; bed=turn*normal; own=look; ${wind('position.y')}
           p+=bed*color.y*(1.-color.z)*sin(time*(2.6+look.z)+position.x*40.+position.y*31.)*.02;`,
-        head: `flat varying vec4 own; flat varying float thin; varying vec3 self; uniform vec3 ada; ${skin}`,
-        early: `float cover=1., tone=0., bark=0.;
+        head: `flat varying vec4 own; flat varying float thin, kept; varying vec3 self; uniform vec3 ada; ${skin}`,
+        early: `float cover=1., tone=0., bark=0.; if(kept<1. && (kept<=thin || ink.z>.5 && kept<.3)) discard;
           if(ink.z<.5){ vec4 t=texture2D(leaves,st); cover=t.a; tone=t.r/max(t.a,.01); cover*=1.+.18*min(3.,log2(max(fwidth(st.x)*1024.,1.))); ${cut} }
-          else { float g=noise(vec2(st.x*13.,self.y*own.z*9.)); bark=.02+.16*g; if(own.w>.5) bark=.17-.15*edge(noise(vec2(st.x*3.,self.y*46.)),.70,.05); }
+          else { float g=noise(vec2(st.x*13.,self.y*own.z*9.)); if(giant(own)) g=noise(vec2(st.x*44.+noise(vec2(st.x*9.,self.y*30.))*2.,self.y*16.)); bark=.02+.16*g; if(own.w>.5) bark=.17-.15*edge(noise(vec2(st.x*3.,self.y*46.)),.70,.05); }
           // No bough crosses the lens, or comes between the eye and Ada.
           if(ink.z<.5){ vec3 v=p-cameraPosition; float d2=dot(v,v); if(d2<144.){ vec3 to=ada-cameraPosition; float len=length(to), along=dot(v,to)/len; cover*=smoothstep(2.4,4.6,sqrt(d2)); if(along<len-.6) cover*=smoothstep(.6,1.7,length(v-to/len*along)); } }`,
         finish: done,
@@ -222,17 +238,18 @@
           void main(){ if(isBark<.5 && (thin>.50 || texture2D(leaves,st).a<.45)) discard; }`,
       });
       // Pictures turn to face the eye. look.x picks which one.
-      this.far = stand => paint(`float beam=${stand ? 'cloudLight(p)' : 'sunlight(p,own4*20.,8.)'}; vec3 m=vec3(turn.x*q.x-turn.y*q.z,q.y,turn.y*q.x+turn.x*q.z); leafOrBark(normalize(m),v,beam,area);`, {
-        alphaToCoverage: true, uniforms: { ...uniforms, portrait: { value: this.portrait.texture } },
-        declare: 'attribute vec4 seat, look; flat varying vec4 own; flat varying vec2 turn; varying vec2 at; varying vec3 own4;',
+      this.far = (stand, face = false) => paint(`float beam=${stand ? 'cloudLight(p)' : 'sunlight(p,own4*20.,8.)'}; vec3 m=vec3(turn.x*q.x-turn.y*q.z,q.y,turn.y*q.x+turn.x*q.z); leafOrBark(normalize(m),v,beam,area);`, {
+        alphaToCoverage: true, uniforms: { ...uniforms, portrait: { value: (face ? this.faces : this.portrait).texture } },
+        declare: 'attribute vec4 seat, look; flat varying vec4 own; flat varying vec2 turn; varying vec2 at; varying vec3 own4; flat varying float kept; ' + SWAP,
         vertex: `
           vec2 to=normalize(cameraPosition.xz-seat.xz); vec3 side=vec3(to.y,0.,-to.x); own=look; turn=to;
           float up=mix(.02,.98,position.y), y=mix(${FRAME[1]},${FRAME[2].toFixed(2)},up), pick=look.x;
           ${stand ? `p=seat.xyz+side*position.x*seat.w*${(FRAME[2] - FRAME[1]).toFixed(3)}+vec3(0.,y*seat.w,0.); at=vec2((mod(pick,2.)+position.x*.49+.5)*.5,(floor(pick*.5)+up)*.25);`
-          : `p=seat.xyz+side*position.x*${FRAME[0]}*seat.w+vec3(0.,y*seat.w,0.); at=vec2((pick+position.x*.49+.5)*.25,.5+up*.5);`}
+          : `p=seat.xyz+side*position.x*${FRAME[0]}*seat.w+vec3(0.,y*seat.w,0.); at=vec2((pick+position.x*.49+.5)*${face ? 1 / KINDS.length : .25},${face ? 'up' : '.5+up*.5'});`}
+          kept=${face ? 'smoothstep(-22.,0.,distance(seat.xz,cameraPosition.xz)-swapAt(seat))' : '1.'}; if(kept<=0.) p=seat.xyz;
           own4=vec3(to.x,.6,to.y)*.35; ${wind('max(y,0.)')}`,
-        head: `flat varying vec4 own; flat varying vec2 turn; varying vec2 at; varying vec3 own4; uniform sampler2D portrait; ${skin}`,
-        early: `vec4 t=texture2D(portrait,at); float cover=t.a*(1.+.16*log2(max(fwidth(at.y)*${SHEET}.,1.))); ${cut}
+        head: `flat varying vec4 own; flat varying vec2 turn; varying vec2 at; varying vec3 own4; flat varying float kept; uniform sampler2D portrait; ${skin}`,
+        early: `if(kept<1. && hash(floor(gl_FragCoord.xy*.5)+own.x)>kept) discard; vec4 t=texture2D(portrait,at); float cover=t.a*(1.+.16*log2(max(fwidth(at.y)*${SHEET}.,1.))); ${cut}
           t.rgb/=max(t.a,.01); vec3 q=vec3(t.r*2.-1.,0.,t.g*2.-1.); q.y=sqrt(max(0.,1.-dot(q,q)))*.8; float v=t.b;`,
         finish: done,
       });
@@ -245,6 +262,7 @@
         fragmentShader: `varying vec3 ink,bed; varying vec2 st; uniform sampler2D leaves;
           void main(){ float v=.12; if(ink.z<.5){ vec4 t=texture2D(leaves,st); if(t.a<.45) discard; v=.3+.7*clamp(t.r/t.a*.72+.42*ink.x-.10,0.,1.); }
             vec3 m=normalize(bed); gl_FragColor=vec4(m.xz*.5+.5,v,1.); }` });
+      this._posed = i => { scene.clear(); add(i, 0, 0, 1, i * 1.7); return scene; };
       const scene = new THREE.Scene(), old = gl.getClearColor(new THREE.Color()), alpha = gl.getClearAlpha(), auto = gl.autoClear;
       const add = (i, x = 0, z = 0, size = 1, turn = 0) => {
         const g = new THREE.BufferGeometry(), from = this.kinds[i].model;
@@ -264,7 +282,19 @@
         snap(i % 2 * 512, (i >> 1) * 256, 512, 256, head - foot);
       }
       target.viewport.set(0, 0, SHEET, SHEET); gl.setRenderTarget(null); gl.setClearColor(old, alpha); gl.autoClear = auto;
-      shot.dispose();
+    }
+
+    // One picture of every kind, for a tree too far off for its boughs to be told apart.
+    _faces() {
+      const gl = this.renderer, n = KINDS.length, target = this.faces = new THREE.WebGLRenderTarget(256 * n, 512, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
+      const old = gl.getClearColor(new THREE.Color()), alpha = gl.getClearAlpha(), auto = gl.autoClear, [half, foot, head] = FRAME;
+      gl.setClearColor(0, 0); gl.autoClear = false; gl.setRenderTarget(target); gl.clear();
+      for (let i = 0; i < n; i++) {
+        const scene = this._posed(i), cam = new THREE.OrthographicCamera(-half, half, head, foot, .1, 8);
+        cam.position.set(4, 0, 0); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+        target.viewport.set(i * 256, 0, 256, 512); gl.setRenderTarget(target); gl.render(scene, cam);
+      }
+      target.viewport.set(0, 0, 256 * n, 512); gl.setRenderTarget(null); gl.setClearColor(old, alpha); gl.autoClear = auto;
     }
 
     _card() {
@@ -290,6 +320,9 @@
           const mesh = this._batch(list, kind.model, this.near);
           mesh.renderOrder = 1;
           mesh.userData.shadowMaterial = this.nearShadow;
+          const face = this._batch(list.map(d => [...d.slice(0, 4), this.kinds.indexOf(kind), ...d.slice(5)]), this._flat ??= this._card(), this._face ??= this.far(false, true));
+          face.renderOrder = 2; face.userData.noShadow = true;
+          (this.cells ??= []).push({ mesh, face, home: list[0][2] > BORDER, x: mesh.geometry.boundingSphere.center.x, z: mesh.geometry.boundingSphere.center.z, r: mesh.geometry.boundingSphere.radius });
         }
       }
     }
@@ -300,18 +333,27 @@
       const r = rng(2024), SECTORS = 12, single = [], stands = [], card = this._card(); this.beyond = 0;
       const grow = (batches, count, near, far, stand) => {
         for (let i = 0; i < count; i++) {
-          const a = r() * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a), edge = horizon.edge(dx, dz), out = Math.sqrt(near * near + r() * (far * far - near * near)), x = dx * (edge + out), z = 35 + dz * (edge + out);
+          const u = r(), [x, z] = horizon.place(u, Math.sqrt(near * near + r() * (far * far - near * near)));
           const at = horizon.sample(x, z); if (!at || r() > at.forest) continue;
           const roof = this.world.vistaCeiling(x, z) - at.y; if (roof < 5) continue;
           // One golden hillside, across the lake valley.
           const gold = Math.hypot(x + 420, z - 330) < 95, look = this._look(x, z, r, gold ? 1 : 0), h = Math.min(roof, stand ? 15 + 7 * r() : 11 + 8 * r());
           look[0] = gold ? 3 : Math.floor(r() * 3);
-          (batches[Math.floor(a / (Math.PI * 2) * SECTORS)] ??= []).push([x, at.y - .5 - (stand ? 1 + h * .05 : 0), z, h, ...look]);
+          (batches[Math.floor(u * SECTORS)] ??= []).push([x, at.y - .5 - (stand ? 1 + h * .05 : 0), z, h, ...look]);
         }
       };
-      grow(single, 2300, 4, 230, false); grow(stands, 5200, 200, 1050, true);
+      grow(single, 4000, 4, 230, false); grow(stands, 8000, 200, 1050, true);
       for (const [batches, material] of [[single, this.far(false)], [stands, this.far(true)]]) for (const list of batches) if (list) {
         const mesh = this._batch(list, card, material); mesh.userData.noShadow = true; mesh.renderOrder = 2; this.beyond += list.length;
+      }
+    }
+
+    // Which neighbourhoods are solid, which are pictures, and which are changing over.
+    update({ x, z }) {
+      const near = uniforms.swap.value.y, home = uniforms.swap.value.x = near + Math.max(0, z - BORDER + 30) * 10;
+      for (const c of this.cells) {
+        const d = Math.hypot(c.x - x, c.z - z), at = c.home ? home : near;
+        c.mesh.visible = d - c.r < at + 16; c.face.visible = d + c.r > at - 22;
       }
     }
 

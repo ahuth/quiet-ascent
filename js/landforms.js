@@ -85,31 +85,48 @@
     }
   }
 
+  const JOIN = 40; // How far either side of a join the ground can feel it, in metres.
+
   // One height field for rendering, ground contact, slopes and planting.
   // `sculpt` composes the plan. `bake` samples it once at the mesh vertices, and
   // every later query reads those same triangles, so nothing can float or sink.
   class Basin extends QA.LevelGraph {
-    constructor(plan) {
+    // `near`, if given, is a finished Basin to copy, and the height at which to stop copying
+    // and work things out afresh. See `alone`.
+    constructor(plan, near = null) {
       super();
       this.plan = plan;
       const T = QA.Terrain;
+      this.regions = plan.regions || [plan];
+      this.outline = new T.Outline(this.regions.map(region => region.bounds));
       this.trails = {};
       for (const [id, points] of Object.entries(plan.trails)) {
         this.trails[id] = new T.Line(points, 30);
         this.addEdge({ id, waypoints: this.trails[id].points });
       }
       this._trailsList = Object.values(this.trails);
+      // A trail nobody keeps has nothing to show for itself.
+      for (const id of plan.faint || []) this.trails[id].faint = true;
+      this._fellAcross(plan.windfalls);
       this._viewsList = Object.values(plan.views).map(v => {
         const [ax, az, ay] = v.from, [bx, bz, by] = v.to;
         const dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
         return { ax, az, ay, bx, bz, by, dx, dz, invLen2: 1 / len2, invLen: 1 / Math.sqrt(len2), near: v.near, far: v.far };
       });
-      this.survey = new T.Survey(plan.spots);
-      this.gorges = Object.values(plan.gorges).map(points => new T.Line(points, 60));
+      const cut = {};
+      this.gorges = Object.entries(plan.gorges).map(([id, points]) => cut[id] = new T.Line(points, Math.max(60, 46 + Math.max(...points.map(p => p[3])))));
       // The gorge the rope bridge crosses is a fall, along its whole length.
       const { from, to } = plan.bridge, mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
       const reach = line => line.nearest(...mid)?.d ?? Infinity;
       this.chasm = this.gorges.reduce((a, b) => reach(b) < reach(a) ? b : a);
+      // `out` is how far past the floor the drop begins.
+      this.falls = [{ line: this.chasm, out: 10 }, ...(plan.falling || []).map(id => ({ line: cut[id], out: 26 }))];
+      this.sheer = (plan.sheer || []).map(id => cut[id]);
+      this.gorge = cut;
+      this.ramparts = (plan.ramparts || []).map(({ line: points, up, gaps = [] }) => {
+        const line = new T.Line(points.map(p => [...p, -99]), 40);
+        return { line, gaps, up: line.nearest(...up).side };
+      });
       this.scarps = plan.scarps.map(s => {
         const line = new T.Line(s.line, 40);
         return { ...s, line, up: line.sideOf(s.up) };
@@ -145,6 +162,10 @@
         { ...plan.tarn, wade: false },
         { x: f.x, z: f.z, level: f.pool, rx: f.radius, rz: f.radius * .86, yaw: 0, depth: .5, wade: true },
       ];
+      this.lakes = (plan.lakes || []).map(lake => new T.Lake(lake));
+      // Whatever is left on an island has a small level place to itself, a step above the water.
+      const keep = plan.keepsake?.at, host = keep && this.lakes.find(l => l.island && Math.hypot(l.island.x - keep[0], l.island.z - keep[1]) < l.island.r + 12);
+      if (host) host.island = { ...host.island, shelf: { x: keep[0], z: keep[1], y: host.level + .9 } };
       this.shorelines = [];
       this._gradeFords();
       this.footbridges = this._findFootbridges();
@@ -157,7 +178,7 @@
           minX: Math.min(ax, bx) - pad, maxX: Math.max(ax, bx) + pad,
           minZ: Math.min(az, bz) - pad, maxZ: Math.max(az, bz) + pad };
       });
-      this._pads = [plan.fork, plan.overlook, plan.tower, plan.camp].map(p => ({
+      this._pads = [plan.fork, plan.overlook, plan.tower, plan.camp, ...(plan.pads || []).map(([x, z, y, r]) => ({ x, z, y, r }))].map(p => ({
         x: p.x, z: p.z, r: p.r, y: p.y, maxR2: (p.r + 7.5) ** 2,
       }));
       this._spanBounds = this.spans.map(sp => {
@@ -177,8 +198,13 @@
       this._hollowHit = { face: 0, tread: 0, depth: -20 };
       this._bedH = new Float64Array(16);
       this._bedT = new Float64Array(16);
-      this.bake();
+      this.bake(near);
     }
+
+    // The first region as it would stand with nothing joined to it. Its forest is chosen on
+    // this ground, so adding country beyond never moves a tree that was already there. Away
+    // from the join the two are the same, so only the ground near it is worked out again.
+    alone() { return new Basin(this.regions[0], this); }
 
     // Water that only a long jump clears. Its width falls between the two jumps, and
     // the far side is a beach. `at` is any point on that beach.
@@ -189,6 +215,37 @@
       return leap;
     }
     _leapReach(leap, s) { return 1 - MU.smoothstep(Math.abs(s - leap.s), 13, 19); }
+
+    // A windfall given by the trail it lies over is put there, root and tip.
+    _fellAcross(windfalls) {
+      for (const w of windfalls) {
+        if (!w.on) continue;
+        const p = this.trails[w.on[0]].at(w.on[1]), c = Math.cos(w.turn), s = Math.sin(w.turn), dx = -p.tz * c + p.tx * s, dz = p.tx * c + p.tz * s;
+        w.root = [p.x - dx * w.span[0], p.z - dz * w.span[0]];
+        w.tip = [p.x + dx * w.span[1], p.z + dz * w.span[1]];
+      }
+    }
+
+    // Metres on to the high side of the nearest stretch of a rampart, and how high it stands there.
+    _rampart(x, z) {
+      let best = null;
+      for (const { line, gaps, up } of this.ramparts) {
+        const n = line.nearest(x, z, this._hit);
+        if (!n || best && n.d > best.d) continue;
+        let high = n.v(2), near = Infinity;
+        for (const [gx, gz, r] of gaps) { const d = Math.hypot(x - gx, z - gz); high *= MU.smoothstep(d, r - 1.4, r); near = Math.min(near, d); }
+        best = { d: n.d, q: n.d * n.side * up, high, near, foot: n.v(3) };
+      }
+      return best;
+    }
+
+    // Ground too sheer for a foothold, so nobody gets up it in hops.
+    slippery(x, z) {
+      if (this.bluffWeight(x, z) > .1) return true;
+      const r = this.ramparts.length && this._rampart(x, z);
+      if (r && r.high > 1 && Math.abs(r.q) < 4) return true;
+      return this.sheer.some(line => { const n = line.nearest(x, z, this._hit); if (!n || n.d > n.v(3) + 20) return false; const p = line.points; return n.d > n.v(3) - 1.5 || Math.abs(p[n._at + 1][2] - p[n._at][2]) > 1.5; });
+    }
 
     // On the near side of a leap. A bluff belongs to the far side and stops at the water.
     _beforeLeap(x, z) {
@@ -308,7 +365,7 @@
       return lerp(level, h, Math.max(s(across, half + 1, half + 4.5), s(-out, bearing, bearing + 1)));
     }
 
-    computeTerrainBounds() { return this.plan.bounds; }
+    computeTerrainBounds() { return this.outline.bounds; }
 
     // Falls frame: u runs back into the cliff, v across it.
     fallsFrame(x, z) {
@@ -325,7 +382,19 @@
       return u > 6.5 && u < 22 && Math.abs(v) < 4.5 && y < 28;
     }
 
-    biome(name, x, z) { return QA.Terrain.regionWeight(this.plan.biomes[name], x, z); }
+    biome(name, x, z) {
+      const k = QA.Terrain.regionWeight(this.plan.biomes[name], x, z);
+      return name === 'canyon' ? Math.max(k, this.redrock(x, z)) : k;
+    }
+    // A great gorge is red rock from its floor to a little way back from its rim.
+    redrock(x, z) {
+      let k = 0;
+      for (let i = 1; i < this.falls.length; i++) {
+        const { line, out } = this.falls[i], n = line.nearest(x, z, this._hit);
+        if (n) k = Math.max(k, 1 - MU.smoothstep(n.d + 9 * QA.Terrain.noise(x * .05, z * .05), n.v(3) + out - 4, n.v(3) + out + 22));
+      }
+      return k;
+    }
 
     // Height of the nearest running water, for wetting rocks at the waterline.
     stage(x, z) {
@@ -354,8 +423,15 @@
         const nd = (this._poolRadius(p, x, z, i) - 1) * minR;
         if (nd < d) d = nd;
       }
+      for (let i = 0; i < this.lakes.length; i++) {
+        const lake = this.lakes[i];
+        let nd = lake.shore(x, z);
+        if (nd < 0 && lake.island) nd = Math.max(nd, lake.island.r - this._offIsland(lake.island, x, z));
+        if (nd < d) d = nd;
+      }
       return d;
     }
+    _offIsland(island, x, z) { return Math.hypot(x - island.x, (z - island.z) * 1.25) + 2 * QA.Terrain.noise(x * .15, z * .15); }
     _poolRadius(p, x, z, idx = -1) {
       const c = idx >= 0 ? this._poolsCos[idx] : Math.cos(p.yaw);
       const s = idx >= 0 ? this._poolsSin[idx] : Math.sin(p.yaw);
@@ -384,7 +460,7 @@
     }
 
     sampleSpine(x, z, out = null) {
-      let best = Infinity, y = 0, width = 1.6, wSum = 0, ySum = 0, sSum = 0;
+      let best = Infinity, faint = false, y = 0, width = 1.6, wSum = 0, ySum = 0, sSum = 0;
       const cellKey = Math.floor(x * 0.0625) * 4096 + Math.floor(z * 0.0625);
       const trails = this._trailsList;
       for (let ti = 0; ti < trails.length; ti++) {
@@ -403,21 +479,21 @@
           const dp1 = d + 1, dp2 = dp1 * dp1, w = 1 / (dp2 * dp2 * dp2);
           const a = pts[i], b = pts[i + 1];
           wSum += w; ySum += w * (a[2] + (b[2] - a[2]) * t); sSum += w * (a[3] + (b[3] - a[3]) * t);
-          if (d < best) best = d;
+          if (d < best) { best = d; faint = !!line.faint; }
         }
       }
       if (wSum) { y = ySum / wSum; width = sSum / wSum; }
       const dist = best < 99 ? best : 99;
-      if (out) { out.dist = dist; out.y = y; out.width = width; return out; }
-      return { dist, y, width, kind: 'dirt' };
+      if (out) { out.dist = dist; out.y = y; out.width = width; out.faint = faint; return out; }
+      return { dist, y, width, faint, kind: 'dirt' };
     }
 
-    sculpt(x, z, surveyH = undefined, cacheOut = null, cacheIdx = 0) {
+    sculpt(x, z, surveyH, cacheOut = null, cacheIdx = 0) {
       const { smoothstep: s, lerp, clamp } = MU, { noise } = QA.Terrain, plan = this.plan, hit = this._hit;
       const canyon = this.biome('canyon', x, z), woods = this.biome('woods', x, z);
       const relief = (1.7 * noise(x * .036, z * .036) + .9 * noise(x * .085 + 9, z * .085)) * (1 + .55 * woods)
         + .28 * noise(x * .24, z * .24 + 5);
-      let h = (surveyH !== undefined ? surveyH : this.survey.at(x, z)) + relief;
+      let h = surveyH + relief;
 
       let rock = canyon;
       for (let i = 0; i < this.scarps.length; i++) {
@@ -458,6 +534,7 @@
       if (cacheOut) {
         cacheOut.trailDist[cacheIdx] = trail.dist;
         cacheOut.trailWidth[cacheIdx] = trail.width;
+        cacheOut.faint[cacheIdx] = trail.faint ? 1 : 0;
         cacheOut.canyon[cacheIdx] = canyon;
       }
       if (trail.dist < 29) {
@@ -488,6 +565,14 @@
       for (let i = 0; i < pads.length; i++) {
         const p = pads[i], dx = x - p.x, dz = z - p.z, d2 = dx * dx + dz * dz;
         if (d2 < p.maxR2) h = lerp(p.y, h, s(Math.sqrt(d2) + 1.2 * noise(x * .15, z * .15), p.r, p.r + 6));
+      }
+      if (this.ramparts.length) {
+        const r = this._rampart(x, z);
+        if (r) {
+          // It stands its full height over the ground outside it, whichever way the land falls. The way in through a gap is left alone.
+          const q = r.q + 1.1 * noise(x * .14, z * .14), way = Math.max(s(trail.dist, 1.6, 9), s(r.near, 75, 95));
+          h += way * Math.max(r.high, r.high > 1 ? r.foot + r.high - h : 0) * s(q, -.5, 1) * (1 - s(q, 4, 30));
+        }
       }
       // Before the water, so a creek leaves through its own notch and fills it.
       h = this._raiseRim(x, z, h);
@@ -534,8 +619,26 @@
           bedH[nBeds] = beach - tarn.depth * (1 - s(e, .55, 1)); bedT[nBeds] = s(e, 1, 1.3); nBeds++;
         }
       }
+      let isle = -Infinity; // Ground that stands up out of a lake
+      for (let i = 0; i < this.lakes.length; i++) {
+        const lake = this.lakes[i], d = lake.shore(x, z) + 1.6 * noise(x * .09, z * .09);
+        if (d >= 18) continue;
+        // A shore that shelves gently both ways, so there is always a way out of the water.
+        const beach = lake.level + clamp(.14 * d, 0, 1.3);
+        h = Math.max(h, lerp(beach, h, s(d, 2, 18)));
+        let bed = d > 0 ? beach : lake.level - Math.min(lake.depth, .05 - .3 * d);
+        if (lake.island) {
+          const e = this._offIsland(lake.island, x, z);
+          isle = lerp(lake.island.y, lake.level - 5, s(e, 2, lake.island.r + 12));
+          const { shelf } = lake.island, out = shelf ? Math.hypot(x - shelf.x, z - shelf.z) : 9;
+          if (out < 4.6) isle = lerp(shelf.y, isle, s(out, 1.5, 4.6));
+          bed = Math.max(bed, isle);
+        }
+        bedH[nBeds] = bed; bedT[nBeds] = s(d, 1, 18); nBeds++;
+      }
       const banks = h;
       for (let i = 0; i < nBeds; i++) h = Math.min(h, lerp(bedH[i], banks, bedT[i]));
+      h = Math.max(h, isle);
       h = this._sculptFalls(x, z, h);
 
       for (let i = 0; i < this.spans.length; i++) {
@@ -546,10 +649,9 @@
       return h;
     }
 
-    // Between the walls of the gorge under the rope bridge.
+    // Between the walls of a gorge that is a fall, such as the one under the rope bridge.
     inChasm(x, z) {
-      const n = this.chasm.nearest(x, z);
-      return !!n && n.d < n.v(3) + 10;
+      return this.falls.some(({ line, out }) => { const n = line.nearest(x, z); return !!n && n.d < n.v(3) + out; });
     }
 
     // Metres past the line where Ada is stopped, or negative in the open. Two things
@@ -562,9 +664,11 @@
     barred(x, z) { return this.wallDepth(x, z) > 0; }
 
     _rimDepth(x, z) {
-      const { noise } = QA.Terrain, b = this.plan.bounds;
-      const edge = Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
-      return edge > 20 ? -20 : 12.4 - edge - 3 * noise(x * .06, z * .06) - 1.5 * noise(x * .1, z * .1);
+      const { noise } = QA.Terrain, edge = this.outline.depth(x, z);
+      if (edge > 20) return -20;
+      // At the bottom of a fall there is nobody to stop.
+      for (let i = 1; i < this.falls.length; i++) { const n = this.falls[i].line.nearest(x, z, this._hit); if (n && n.d < n.v(3) + 12) return -20; }
+      return 12.4 - edge - 3 * noise(x * .06, z * .06) - 1.5 * noise(x * .1, z * .1);
     }
 
     // How far up the bank of the hollow a point is. The floor runs level under the
@@ -606,41 +710,71 @@
       return h - p.depth * (1 - s(this._poolRadius(p, x, z), .62, 1.04)) * (1 - s(u, 3, 6));
     }
 
-    bake() {
-      const { minX, maxX, minZ, maxZ, cell } = this.plan.bounds;
+    bake(near) {
+      const { minX, maxX, minZ, maxZ, cell } = this.outline.bounds;
       const cols = Math.round((maxX - minX) / cell) + 1, rows = Math.round((maxZ - minZ) / cell) + 1;
-      const count = cols * rows;
+      const count = cols * rows, { lerp } = MU;
+      const h = new Float32Array(count), live = new Uint8Array(count); // `live` marks cells with ground in all four corners.
+      const trailDist = new Float32Array(count).fill(99), trailWidth = new Float32Array(count), canyon = new Float32Array(count), faint = new Uint8Array(count);
+      const cache = { trailDist, trailWidth, canyon, faint }, index = (x, z) => Math.round((z - minZ) / cell) * cols + Math.round((x - minX) / cell);
+      this.grid = { cols, rows, h, trailDist, trailWidth, canyon, faint, live };
       // Thin-plate survey is smooth across 20-50m spot spacing; sample on a 4m grid and bilinearly interpolate.
       const step = 4;
-      const sCols = Math.ceil((cols - 1) / step) + 1, sRows = Math.ceil((rows - 1) / step) + 1;
-      const sGrid = new Float32Array(sCols * sRows);
-      for (let sj = 0; sj < sRows; sj++) {
-        const z = minZ + sj * step * cell;
-        for (let si = 0; si < sCols; si++) sGrid[sj * sCols + si] = this.survey.at(minX + si * step * cell, z);
+      this.surveys = this.regions.map(({ bounds: b, spots }, r) => {
+        if (near) return near.surveys[r];
+        const survey = new QA.Terrain.Survey(spots), across = Math.ceil((b.maxX - b.minX) / step) + 1, down = Math.ceil((b.maxZ - b.minZ) / step) + 1;
+        const grid = new Float32Array(across * down);
+        for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) grid[j * across + i] = survey.at(b.minX + i * step, b.minZ + j * step);
+        return { grid, across, down, minX: b.minX, minZ: b.minZ };
+      });
+      const level = (r, x, z) => {
+        const { grid, across, down, minX: x0, minZ: z0 } = this.surveys[r], u = (x - x0) / step, v = (z - z0) / step;
+        const i = Math.min(across - 2, u | 0), j = Math.min(down - 2, v | 0), fx = u - i, fz = v - j, k = j * across + i;
+        return (grid[k] * (1 - fx) + grid[k + 1] * fx) * (1 - fz) + (grid[k + across] * (1 - fx) + grid[k + across + 1] * fx) * fz;
+      };
+      // Before anything else, how high the ground outside each rampart comes.
+      if (!near) for (const { line, up } of this.ramparts) {
+        const foot = line.points.map(([x, z], i) => {
+          const a = line.points[Math.max(0, i - 1)], b = line.points[Math.min(line.points.length - 1, i + 1)], len = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / len * up, nz = (b[0] - a[0]) / len * up;
+          return Math.max(...[-1, -3, -5, -8].map(q => { const r = this.regions.length - 1, u = x + nx * q, v = z + nz * q; return this.sculpt(u, v, level(r, u, v)); }));
+        });
+        line.points.forEach((p, i) => { p[3] = Math.max(...foot.slice(Math.max(0, i - 2), i + 3)); });
       }
-      const h = new Float32Array(count);
-      const trailDist = new Float32Array(count), trailWidth = new Float32Array(count), canyon = new Float32Array(count);
-      const cache = { trailDist, trailWidth, canyon };
-      for (let j = 0; j < rows; j++) {
-        const z = minZ + j * cell;
-        const sj = Math.min(sRows - 2, (j / step) | 0), fz = (j - sj * step) / step;
-        const sRow0 = sj * sCols, sRow1 = sRow0 + sCols, rowOff = j * cols;
-        for (let i = 0; i < cols; i++) {
-          const si = Math.min(sCols - 2, (i / step) | 0), fx = (i - si * step) / step;
-          const a = sGrid[sRow0 + si], b = sGrid[sRow0 + si + 1], c = sGrid[sRow1 + si], d = sGrid[sRow1 + si + 1];
-          const surveyH = (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz;
-          const k = rowOff + i;
-          h[k] = this.sculpt(minX + i * cell, z, surveyH, cache, k);
+      this.regions.forEach(({ bounds: b }, r) => {
+        const others = this.regions.map((_, o) => o).filter(o => o !== r);
+        const reach = near && near.outline.own[r].reduce((low, o) => Math.max(low, o.minZ), -Infinity) + JOIN;
+        for (let z = b.minZ; z <= b.maxZ; z += cell) {
+          const row = index(b.minX, z);
+          // Ground the other Basin already has, away from anything joined to it.
+          if (near && z > reach) {
+            const from = Math.round((z - near.outline.bounds.minZ) / cell) * near.grid.cols + Math.round((b.minX - near.outline.bounds.minX) / cell);
+            for (const key of Object.keys(this.grid)) if (this.grid[key].length) this.grid[key].set(near.grid[key].subarray(from, from + cols), row);
+            continue;
+          }
+          for (let x = b.minX, k = row; x <= b.maxX; x += cell, k++) {
+            live[k] = live[k] || x < b.maxX && z < b.maxZ ? 1 : 0;
+            let ground = level(r, x, z);
+            const shared = others.find(o => { const q = this.regions[o].bounds; return x >= q.minX && x <= q.maxX && z >= q.minZ && z <= q.maxZ; });
+            if (shared !== undefined) {
+              if (shared < r) continue; // Already shaped with that region.
+              ground = lerp(level(shared, x, z), ground, this.outline.share(r, x, z));
+            }
+            h[k] = this.sculpt(x, z, ground, cache, k);
+          }
         }
+      });
+      // Past the edge the ground is carried out level, so nothing there counts as a cliff.
+      if (this.regions.length > 1) for (let k = 0; k < count; k++) {
+        const x = minX + k % cols * cell, z = minZ + (k / cols | 0) * cell;
+        if (!this.outline.inside(x, z)) { const [u, v] = this.outline.within(x, z); h[k] = h[index(u, v)]; }
       }
-      this.grid = { cols, rows, h, trailDist, trailWidth, canyon };
     }
 
     // The exact triangle under a point, using the diagonal of PlaneGeometry.
     getGroundHeight(x, z) {
-      const { minX, minZ, cell } = this.plan.bounds, { cols, rows, h } = this.grid;
+      const { minX, minZ, cell } = this.outline.bounds, { cols, rows, h } = this.grid;
       const u = (x - minX) / cell, v = (z - minZ) / cell;
-      if (!(u >= 0 && v >= 0 && u <= cols - 1 && v <= rows - 1)) return null;
+      if (!this.outline.inside(x, z)) return null;
       const i = Math.min(cols - 2, Math.floor(u)), j = Math.min(rows - 2, Math.floor(v)), k = j * cols + i;
       const fx = u - i, fz = v - j, b = h[k + cols], d = h[k + 1];
       if (fx + fz <= 1) return h[k] + (d - h[k]) * fx + (b - h[k]) * fz;
@@ -700,6 +834,26 @@
           index.push(0, 1 + (i + 1) % n, 1 + i);
         }
         add(xyz, uv, ink, index, p.wade ? 'marsh' : 'hazard');
+      }
+      // A lake is a net of squares reaching a little under its banks.
+      for (const lake of this.lakes) {
+        const xyz = [], uv = [], ink = [], index = [], seen = new Map(), S = 4;
+        const i0 = Math.floor(lake.minX / S) - 1, j0 = Math.floor(lake.minZ / S) - 1, i1 = Math.ceil(lake.maxX / S) + 1, j1 = Math.ceil(lake.maxZ / S) + 1;
+        const at = (i, j) => {
+          const key = i * 4096 + j;
+          if (!seen.has(key)) {
+            seen.set(key, xyz.length / 3);
+            xyz.push(i * S, lake.level, j * S); uv.push(i * S, j * S); ink.push(0, MU.smoothstep(lake.shore(i * S, j * S), -7, -.5), 0);
+          }
+          return seen.get(key);
+        };
+        for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+          if (lake.shore((i + .5) * S, (j + .5) * S) > 7) continue;
+          const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
+          index.push(a, b, d, b, c, d);
+        }
+        add(xyz, uv, ink, index, 'hazard');
+        surfaces[surfaces.length - 1].lake = lake;
       }
       return surfaces;
     }

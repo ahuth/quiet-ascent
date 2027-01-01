@@ -9,16 +9,16 @@
 
   // Lines where wallDepth crosses zero, with the wall on the left of travel.
   function trace(graph) {
-    const { minX, maxX, minZ, maxZ } = graph.plan.bounds, S = 1;
+    const { minX, maxX, minZ, maxZ } = graph.outline.bounds, S = 1;
     const cols = Math.round((maxX - minX) / S) + 1, rows = Math.round((maxZ - minZ) / S) + 1;
     const d = new Float32Array(cols * rows);
     const hollowCells = graph.trails[graph.plan.hollow.trail].cells;
     for (let j = 0; j < rows; j++) {
-      const z = minZ + j * S, row = j * cols;
-      const edgeZ = Math.min(z - minZ, maxZ - z), cz = Math.floor(z * 0.0625);
+      const z = minZ + j * S, row = j * cols, cz = Math.floor(z * 0.0625);
       for (let i = 0; i < cols; i++) {
         const x = minX + i * S;
-        const edge = Math.min(edgeZ, x - minX, maxX - x);
+        const edge = graph.outline.depth(x, z);
+        if (edge < 0) { d[row + i] = 2; continue; }
         if (edge > 20 && !hollowCells.has(Math.floor(x * 0.0625) * 4096 + cz)) {
           d[row + i] = -2;
           continue;
@@ -131,10 +131,11 @@
   // Returns the rock as meshes and `top`, the highest rock over each metre of ground, for
   // the camera. `plant(x, y, z, soil)` is offered each spot where something could root.
   function build(graph, rand, plant) {
-    const { minX, minZ, cell } = graph.plan.bounds, { cols, rows } = graph.grid, { noise } = QA.Terrain;
+    const { minX, minZ, cell } = graph.outline.bounds, { cols, rows } = graph.grid, { noise } = QA.Terrain;
     const top = new Float32Array(cols * rows).fill(-Infinity), sheets = [], bank = new Float64Array(32);
     const beds = [-40];
     while (beds[beds.length - 1] < 120) beds.push(beds[beds.length - 1] + (rand() < .3 ? .7 + rand() * .5 : 1.5 + rand() * 2.3));
+    for (let i = 0; beds[beds.length - 1] < 240; i++) beds.push(beds[beds.length - 1] + beds[i % 40 + 1] - beds[i % 40]); // Higher country repeats the lower beds.
 
     for (const line of trace(graph)) {
       const path = rail(graph, line);
@@ -154,7 +155,83 @@
         while (k + 1 < joints.length && joints[k + 1].u < u) k++;
         columns.push(column(path, u, joints[k], joints[k + 1] || joints[k], mass, near));
       }
-      weave(columns);
+      for (const run of join(columns)) { weave(run); cap(run[0]); cap(run[run.length - 1]); }
+    }
+
+    // Around the nose of a spur a slice or two can find no bank to stand against, between neighbours that are
+    // metres tall. Those are filled in from either side. A longer break is where the wall really ends.
+    function join(columns) {
+      const first = columns.find(Boolean), last = columns[columns.length - 1];
+      const near = (a, b) => Math.hypot(a.points[0].xyz[0] - b.points[0].xyz[0], a.points[0].xyz[2] - b.points[0].xyz[2]);
+      // A wall that comes all the way round is sewn to where it began.
+      const ring = columns.length > 20 && columns[0] && last && near(first, last) < 1.6 ? [...columns, first] : [...columns];
+      // A sliver with a gap either side of it is part of the gap.
+      for (let i = 1; i < ring.length; i++) if (ring[i] && !ring[i - 1]) {
+        let end = i; while (end < ring.length && ring[end]) end++;
+        if (end < ring.length && end - i < 4) ring.fill(null, i, end);
+        i = end;
+      }
+      const runs = []; let run = [], gap = 0;
+      for (const c of ring) {
+        if (!c) { gap++; continue; }
+        const before = run[run.length - 1];
+        if (gap && before) {
+          const fill = between(before, c, gap);
+          if (fill) run.push(...fill); else { runs.push(run); run = []; }
+        }
+        run.push(c); gap = 0;
+      }
+      if (run.length) runs.push(run);
+      return runs.filter(r => r.length > 1);
+    }
+    function between(a, b, count) {
+      if (count > 14) return null;
+      const A = a.points, B = b.points, n = Math.max(A.length, B.length) - 3, out = [];
+      // The same share of the way up each side. The last two points are the back of the crest.
+      const pick = (P, r) => {
+        const top = P.length - 3;
+        if (r > n) return P[top + r - n];
+        const f = top * r / n, i = Math.min(top - 1, Math.floor(f)), t = f - i, p = P[i], q = P[i + 1];
+        return { d: lerp(p.d, q.d, t), xyz: p.xyz.map((v, k) => lerp(v, q.xyz[k], t)) };
+      };
+      for (let i = 1; i <= count; i++) {
+        const t = i / (count + 1), points = [];
+        for (let r = 0; r <= n + 2; r++) {
+          const p = pick(A, r), q = pick(B, r), xyz = p.xyz.map((v, k) => lerp(v, q.xyz[k], t));
+          if (graph.wallDepth(xyz[0], xyz[2]) < .1) return null; // Across open ground
+          points.push({ d: lerp(p.d, q.d, t), y: xyz[1], xyz });
+          const k = Math.round((xyz[2] - minZ) / cell) * cols + Math.round((xyz[0] - minX) / cell);
+          for (const m of [k, k - 1, k + 1, k - cols, k + cols]) if (xyz[1] > top[m]) top[m] = xyz[1];
+        }
+        rooted(points);
+        out.push({ foot: lerp(a.foot, b.foot, t), points });
+      }
+      return out;
+    }
+
+    // The foot and the back of a wall both go down into whatever ground is there.
+    function rooted(points) {
+      for (const p of [points[0], points[points.length - 1]]) {
+        const y = graph.getGroundHeight(p.xyz[0], p.xyz[2]);
+        if (y !== null && y - .5 < p.y) p.y = p.xyz[1] = y - .5;
+      }
+    }
+
+    // Where a wall stops, a plain face closes its end, so there is no looking in behind it.
+    function cap({ foot, points }) {
+      const back = points[points.length - 1].xyz, front = points[0].xyz;
+      let low = Math.min(front[1], back[1]);
+      for (let t = .125; t < 1; t += .125) { // Its lower edge keeps under the ground all the way back.
+        const y = graph.getGroundHeight(lerp(front[0], back[0], t), lerp(front[2], back[2], t));
+        if (y !== null) low = Math.min(low, front[1] + (y - .3 - front[1]) / t);
+      }
+      const sheet = { xyz: [back[0], low, back[2]], ink: [1, 0, 0], st: [0, 0], index: [], head: 0 };
+      points.forEach(({ xyz, y }, i) => {
+        sheet.xyz.push(...xyz); sheet.ink.push(1, 0, 0); sheet.st.push(0, y - foot);
+        if (i) sheet.index.push(0, i, i + 1);
+      });
+      sheet.tail = points.length + 1;
+      sheets.push(sheet);
     }
 
     // One vertical line of the wall. Every point stands in front of the ground at its
@@ -233,6 +310,7 @@
         const p = points[pi];
         p.xyz = at(p.u, p.y, p.d);
       }
+      rooted(points);
       return { foot, points };
     }
 

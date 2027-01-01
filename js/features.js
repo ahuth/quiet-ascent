@@ -43,6 +43,7 @@
       }
       for (const meshes of groups.values()) {
         const data = { position: [], normal: [], uv: [] };
+        if (meshes[0].geometry.attributes.color) data.color = [];
         for (const mesh of meshes) {
           mesh.updateMatrix();
           const g = (mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry).applyMatrix4(mesh.matrix);
@@ -55,8 +56,9 @@
       }
     }
 
-    // A tapered round between two points.
-    limb(a, b, r0, r1, material, sides = 7) {
+    // A tapered round between two points. It stops Ada unless it is told not to, as does everything here.
+    limb(a, b, r0, r1, material, sides = 7, solid = true) {
+      if (solid) this.world.solids.limb(a, b, r0, r1);
       const d = b.clone().sub(a);
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, d.length(), sides), material);
       mesh.position.lerpVectors(a, b, .5);
@@ -67,7 +69,51 @@
     // ---------------------------------------------------------------- TIMBER
     // A tree thrown by wind. It lies wherever the ground supports it, so on a
     // slope it tilts, and over a hollow it leaves room to duck underneath.
-    windfall({ root, tip, r = .6, snapped = false }) {
+    // A sign at a fork stands in the wedge between the two ways on, as near as it can be and off both treads, and
+    // faces whoever is arriving. Each arrow points to the side its trail leaves on.
+    fork({ at: [x, z], by, ways }) {
+      const { trails } = this.graph, along = (id, d) => { const line = trails[id], q = line.at(line.nearest(x, z).s + d); return [q.x - x, q.z - z]; };
+      const unit = ([a, b]) => { const l = Math.hypot(a, b) || 1; return [a / l, b / l]; };
+      const [p, q] = Object.keys(ways).map(id => unit(along(id, 7))), out = unit([p[0] + q[0], p[1] + q[1]]), from = along(by, -10);
+      for (let d = 1.5; d < 9; d += .1) {
+        const u = x + out[0] * d, v = z + out[1] * d, t = this.graph.sampleSpine(u, v), yaw = Math.atan2(from[0] + x - u, from[1] + z - v);
+        const clear = this.plan.windfalls.every(({ root: [ax, az], tip: [bx, bz], r }) => {
+          const k = MU.clamp(((u - ax) * (bx - ax) + (v - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1);
+          return Math.hypot(u - ax - k * (bx - ax), v - az - k * (bz - az)) > r + .35;
+        });
+        if (t.dist < t.width + .45 || !clear) continue;
+        const names = Object.entries(ways).map(([id, name], i) => [[p, q][i][0] * Math.cos(yaw) - [p, q][i][1] * Math.sin(yaw), name]).sort((a, b) => a[0] - b[0]);
+        return [u, v, names[0][1], names[1][1], yaw];
+      }
+      throw new Error('No room for a sign at the fork at ' + [x, z]);
+    }
+
+    // Giants that came down long ago and lie back from the trails, wherever the ground will take their whole length.
+    fallenGiants() {
+      const { graph, level } = this, { world } = level, region = graph.regions[1], out = level.fallen = [];
+      if (!region) return;
+      const rand = seeded(53, 977), open = QA.OldForest.clearings(world, region);
+      for (const id of Object.keys(region.trails)) {
+        const line = graph.trails[id];
+        if (line.faint) continue;
+        for (let u = 6; u < line.length - 6; u += 1.5) {
+          const q = line.at(u), side = rand() < .5 ? -1 : 1, off = side * (q.w + 5 + 13 * rand()), r = .75 + .7 * rand(), half = r * (7.5 + 3 * rand()), turn = rand() * 6.283;
+          const mid = [q.x - q.tz * off, q.z + q.tx * off], end = k => [mid[0] + Math.sin(turn) * half * k, mid[1] + Math.cos(turn) * half * k], root = end(-1), tip = end(1);
+          if (out.some(o => Math.hypot(o.mid[0] - mid[0], o.mid[1] - mid[1]) < 26)) continue;
+          const y0 = this.ground(...root), y1 = this.ground(...tip);
+          let lies = y0 !== null && y1 !== null && Math.abs(y1 - y0) < half * .7;
+          for (let k = -1.1; k <= 1.1 && lies; k += .1) {
+            const [x, z] = end(k), t = graph.sampleSpine(x, z), y = this.ground(x, z);
+            lies = y !== null && Math.abs(y - MU.lerp(y0, y1, (k + 1) / 2)) < r * .7 && t.dist > t.width + r + (t.faint ? 9 : 1.8) && graph.biome('woods', x, z) > .5 && graph.shore(x, z) > 3 && graph.wallDepth(x, z) < .5
+              && !graph.inChasm(x, z) && graph.sightCeiling(x, z) > y + r * 2.4 && !open.some(([cx, cz, c]) => Math.hypot(x - cx, z - cz) < c + r) && !this.builder.isBlockedForFoliage(x, z, r + .6);
+          }
+          if (!lies) continue;
+          out.push({ root, tip, r, mid }); this.windfall({ root, tip, r });
+        }
+      }
+    }
+
+    windfall({ root, tip, r = .6, snapped = false, duck = false, hang = 0 }) {
       const rand = seeded(root[0], root[1]);
       const len = Math.hypot(tip[0] - root[0], tip[1] - root[1]);
       const n = Math.max(5, Math.round(len / .95)), radius = t => r * (1 - .42 * t);
@@ -95,7 +141,10 @@
         low = Math.min(low, gap);
         if (spine.dist < nearest) { nearest = spine.dist; middle = gap; }
       }
-      if (middle > .9 && low < 1.6) { a += 1.6 - low; b += 1.6 - low; }
+      // Unless the plan wants it low enough to slide under, or well overhead.
+      const gap = duck ? 1 : hang;
+      if (gap) { a += gap - low; b += gap - low; }
+      else if (middle > .9 && low < 1.6) { a += 1.6 - low; b += 1.6 - low; }
       const point = t => new V(...[xz(t)[0], MU.lerp(a, b, t), xz(t)[1]]);
       const yaw = Math.atan2(tip[0] - root[0], tip[1] - root[1]);
       const from = point(0), to = point(1);
@@ -106,8 +155,13 @@
           deckHeight: radius(t) * 1.85, rotY: yaw, surface: 'wood',
         });
       }
-      const trunk = this.limb(from, to, r, radius(1), this.bark, 11);
+      const trunk = this.limb(from, to, r, radius(1), this.bark, 11, false); // The spans along it are what she meets.
       this.level.cameraOccluders.push(trunk);
+      // Whatever it is held up on stands under both ends.
+      if (gap) for (const t of [.06, .9]) {
+        const p = point(t), foot = this.ground(p.x, p.z);
+        if (p.y - radius(t) > foot + .3) this.block(p.x, p.z, p.y - radius(t) * .8, r * 1.5 + .3, r * 1.3 + .2, yaw + .4);
+      }
       const axis = to.clone().sub(from).normalize(), across = new V(Math.cos(yaw), 0, -Math.sin(yaw));
       // Broken branches bristle from the crown half, clear of the walking line.
       for (let i = 0; i < 9; i++) {
@@ -129,25 +183,89 @@
         halfW: r * 1.6, halfD: len / 2 + 1, rotY: yaw, solid: false });
     }
 
+    // What a fallen tree pulls up with it: a flat, ragged plate of earth, and roots that held it. They were flat
+    // in the ground, so they keep to the plate, fork and wander, and sag where nothing holds them now.
     _rootPlate(at, axis, across, r, rand) {
-      const up = new V(0, 1, 0), earth = this.world.earthMaterial || this.level.matDarkWood;
-      const plate = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), earth);
-      plate.scale.set(r * 1.75, r * 1.8, r * .42);
-      plate.position.copy(at).addScaledVector(axis, -r * .3);
-      plate.position.y = Math.max(plate.position.y, this.ground(at.x, at.z) + r * .8);
-      plate.rotation.y = Math.atan2(axis.x, axis.z);
+      const middle = at.clone().addScaledVector(axis, -r * .3);
+      middle.y = Math.max(middle.y, this.ground(at.x, at.z) + r * .8);
+      this.builder.registry.register({ layer: 'structure', type: 'circle', cx: middle.x, cz: middle.z,
+        radius: r * 1.45, minY: middle.y - 3, maxY: middle.y + r * 2.1, solid: true });
+      const earth = this.world.earthMaterial, up = axis.clone().cross(across);
+      if (up.y < 0) up.negate();
+      const wave = [2, 3, 5, 9].map((n, i) => [n, rand() * 6.283, [.13, .11, .09, .05][i]]);
+      const rim = t => r * 1.75 * (1 + wave.reduce((sum, [n, k, high]) => sum + high * Math.sin(n * t + k), 0));
+      // A place on the plate: an angle, how far out, and how far off its face
+      const on = (t, d, off) => middle.clone().addScaledVector(across, Math.cos(t) * d).addScaledVector(up, Math.sin(t) * d).addScaledVector(axis, -off);
+      const face = (t, k) => r * ((.34 - .30 * k * k) + .10 * Math.sin(3 * t + wave[0][1] + k * 5) + .07 * Math.sin(7 * t - k * 9 + wave[1][1])) * (1 - .5 * k ** 4);
+
+      // Torn face, rim, and a back that draws in to the trunk.
+      const AROUND = 26, rings = [[.33, 1], [.66, 1], [.9, 1], [1, 1], [.97, -1], [.62, -1]], xyz = [...on(0, 0, face(0, 0)).toArray()], index = [];
+      for (const [k, side] of rings) for (let i = 0; i < AROUND; i++) {
+        const t = i / AROUND * Math.PI * 2, crumb = 1 + (rand() - .5) * (k > .8 ? .11 : .05);
+        xyz.push(...on(t, rim(t) * k * crumb, side > 0 ? face(t, k) : -r * (k > .9 ? .16 : .62)).toArray());
+      }
+      for (let i = 0; i < AROUND; i++) {
+        const j = (i + 1) % AROUND; index.push(0, 1 + i, 1 + j);
+        for (let q = 0; q + 1 < rings.length; q++) { const p = 1 + q * AROUND; index.push(p + i, p + AROUND + i, p + j, p + j, p + AROUND + i, p + AROUND + j); }
+      }
+      if (this.world.textures) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(xyz.map((v, i) => v - middle.getComponent(i % 3)), 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(xyz.length / 3 * 2), 2));
+      g.setIndex(index); g.computeVertexNormals();
+      const plate = new THREE.Mesh(g, earth);
+      plate.position.copy(middle);
       this.add(plate);
       this.level.cameraOccluders.push(plate);
-      for (let i = 0; i < 17; i++) {
-        const t = i / 17 * Math.PI * 2 + rand() * .3, reach = r * (2.5 + rand() * 1.9);
-        const dir = across.clone().multiplyScalar(Math.cos(t)).addScaledVector(up, Math.sin(t));
-        const tip = plate.position.clone().addScaledVector(dir, reach).addScaledVector(axis, -r * (.4 + rand()));
-        const mid = plate.position.clone().addScaledVector(dir, reach * .5);
-        this.limb(plate.position, mid, r * .36, r * .2, this.bark, 6);
-        this.limb(mid, tip, r * .2, .025, this.bark, 5);
       }
-      this.builder.registry.register({ layer: 'structure', type: 'circle', cx: plate.position.x, cz: plate.position.z,
-        radius: r * 1.45, minY: plate.position.y - 3, maxY: plate.position.y + r * 2.1, solid: true });
+      this.limb(middle.clone().addScaledVector(axis, r * 1.9), middle.clone().addScaledVector(axis, r * .2), r * .97, r * 1.3, this.bark, 11); // The trunk flares into it.
+
+      // One root, from `k` of the way out to `far` times the rim. What is past the rim hangs by its own weight.
+      const root = (t, k, far, thick, fork) => {
+        const points = [], radii = [], steps = fork ? 7 : 5, bend = (rand() - .5) * 1.1, turn = rand() * 6.283, lean = .25 + rand() * .5;
+        let forkAt = null;
+        for (let i = 0; i <= steps; i++) {
+          const f = i / steps, d = lerp(k, far, f), past = Math.max(0, d - .95), a = t + bend * f * f + .13 * Math.sin(f * 7 + turn);
+          const p = on(a, rim(t) * d, d < 1 ? face(a, d) + thick * .25 : face(a, 1) + r * past * lean * Math.sin(turn));
+          p.y -= r * (.30 + .55 * rand()) * past * past * 1.5;
+          if (i && p.y < this.ground(p.x, p.z) - .1) { points.push(p); radii.push(thick * (1 - .8 * f)); break; } // Into the ground
+          points.push(p); radii.push(Math.max(.018, thick * (1 - f * .9) * (i === steps ? .45 : 1)));
+          if (i === (fork ? 3 + (rand() * 2 | 0) : -1)) forkAt = [a, d, radii[i]];
+        }
+        if (points.length > 2) this.root(points, radii, thick > r * .1 ? 7 : 4);
+        if (forkAt) for (const side of rand() < .55 ? [1, -1] : [rand() < .5 ? 1 : -1]) root(forkAt[0] + side * .1, forkAt[1], forkAt[1] + .25 + .4 * rand(), forkAt[2] * .72, false);
+      };
+      const lerp = MU.lerp, count = 7 + (rand() * 3 | 0);
+      for (let i = 0, t = rand() * 6.283; i < count; i++) {
+        t += 6.283 / count * (.55 + .9 * rand());
+        const big = rand();
+        root(t, .08 + .12 * rand(), .98 + .75 * big * big + .12 * rand(), r * (.13 + .17 * rand()), true);
+      }
+      // Broken rootlets along the rim
+      for (let i = 0; i < 20; i++) root(rand() * 6.283, .78 + .16 * rand(), 1.06 + .28 * rand(), r * (.03 + .04 * rand()), false);
+    }
+
+    // A tapering tube bent through some points
+    root(points, radii, sides) {
+      for (let i = 1; i < points.length; i++) this.world.solids.limb(points[i - 1], points[i], radii[i - 1], radii[i]);
+      if (!this.world.textures) return;
+      const curve = new THREE.CatmullRomCurve3(points), n = (points.length - 1) * (sides > 5 ? 2 : 1), xyz = [], index = [], from = points[0];
+      const ahead = new V(), a = new V(), b = new V(0, 1, 0);
+      if (Math.abs(curve.getTangent(0).y) > .9) b.set(1, 0, 0);
+      for (let i = 0; i <= n; i++) {
+        const f = i / n, p = curve.getPoint(f), w = f * (points.length - 1), k = Math.min(points.length - 2, Math.floor(w)), r = MU.lerp(radii[k], radii[k + 1], w - k);
+        curve.getTangent(f, ahead); a.crossVectors(ahead, b).normalize(); b.crossVectors(a, ahead).normalize(); // Carried along, so it never twists
+        for (let j = 0; j < sides; j++) { const t = j / sides * 6.283, c = Math.cos(t) * r, s = Math.sin(t) * r; xyz.push(p.x + a.x * c + b.x * s - from.x, p.y + a.y * c + b.y * s - from.y, p.z + a.z * c + b.z * s - from.z); }
+      }
+      for (let i = 0; i < n; i++) for (let j = 0; j < sides; j++) { const p = i * sides + j, q = i * sides + (j + 1) % sides; index.push(p, q, p + sides, q, q + sides, p + sides); }
+      for (let j = 1; j + 1 < sides; j++) index.push(n * sides, n * sides + j, n * sides + j + 1);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(xyz.length / 3 * 2), 2));
+      g.setIndex(index); g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, this.bark);
+      mesh.position.copy(from);
+      return this.add(mesh);
     }
 
     _splinteredStump(p, r, axis) {
@@ -216,7 +334,9 @@
       }
       g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.count * 2).fill(1), 2));
       const mesh = new THREE.Mesh(g, this.stone);
-      mesh.scale.set(r * (.8 + rand() * .5), r * (.55 + rand() * .35), r);
+      const wide = r * (.8 + rand() * .5), high = r * (.55 + rand() * .35);
+      mesh.scale.set(wide, high, r);
+      this.world.solids.round(x, z, (wide + r) / 2, y - high, y + high * .6);
       mesh.position.set(x, y, z);
       mesh.rotation.set((rand() - .5) * .5, rand() * 6.28, (rand() - .5) * .5);
       return this.add(mesh);
@@ -493,7 +613,7 @@
       level.interactables.push({
         type: 'note', id: 'pass-map', position: paper.position.clone(), radius: 3.2, promptText: 'Unfold the map', note: {
           title: 'Beyond Cinder Ridge', sketch: true,
-          body: 'Someone sketched a route past Cinder Ridge, over the high pass, to an unmarked X in the next valley.',
+          body: 'Someone sketched a route past Cinder Ridge, over the high pass, to a lake in the next valley. There’s an X on the island.',
         },
       });
     }
@@ -525,6 +645,19 @@
       this.seat(name, ...plan.camp.seat, look, -.2, .14);
     }
 
+    // Where one trail ends and the next turns back from it: inside the bend, as near the corner as a bench will go
+    // with room to walk round it.
+    insideCorner(one, other) {
+      const [a, b] = [one, other].map(id => this.graph.trails[id]), turn = b.at(0), back = line => line === a ? a.at(a.length - 8) : b.at(8);
+      const ways = [a, b].map(line => { const q = back(line), x = q.x - turn.x, z = q.z - turn.z, d = Math.hypot(x, z); return [x / d, z / d]; });
+      const x = ways[0][0] + ways[1][0], z = ways[0][1] + ways[1][1], l = Math.hypot(x, z);
+      for (let d = 1; d < 20; d += .1) {
+        const u = turn.x + x / l * d, v = turn.z + z / l * d, t = this.graph.sampleSpine(u, v);
+        if (t.dist > t.width + 1.7) return [u, v];
+      }
+      throw new Error(`No room for a seat where ${one} meets ${other}`);
+    }
+
     seat(name, x, z, lookTarget, camPitch, boomPitch) {
       const pos = this.at(x, z), yaw = Math.atan2(lookTarget.x - x, lookTarget.z - z);
       this.level._addBench(pos, yaw - Math.PI / 2);
@@ -532,22 +665,41 @@
         lookTarget, radius: 2.5, promptText: 'Sit and rest', camPitch, boomPitch, camDist: 9.6, camFov: 60 });
     }
 
+    // A later camp: a tent, a fire and somewhere to start from.
+    outpost({ id, name, at: [x, z], tent, tentRot, fire, spawn, look }) {
+      this.level._addCampsiteFurnishings({
+        id, name, pos: this.at(x, z), spawnPos: this.at(x + spawn[0], z + spawn[1]), tentOffset: new V(tent[0], 0, tent[1]), tentRot,
+        fireOffset: new V(fire[0], 0, fire[1]), triggerRadius: 8, lookTarget: new V(...look),
+      });
+    }
+
     build() {
       const { level, plan } = this, { start, overlook, tower } = plan;
       const spawn = this.at(start.x, start.z);
       level.campsites.push({ id: 0, name: start.name, pos: spawn, spawnPos: spawn.clone(), triggerRadius: 3, visited: true, lookTarget: null });
       this.camp();
+      for (const spec of plan.camps) this.outpost(spec);
       this.seat(overlook.name, overlook.x, overlook.z, new V(...plan.benchLook), overlook.pitch, overlook.boom);
-      for (const [x, z, left, right] of plan.signs) level._addTrailFork(x, z, left, right);
+      for (const { name, at, corner, look, pitch, boom } of plan.seats || []) this.seat(name, ...(at || this.insideCorner(...corner)), new V(...look), pitch, boom);
+      for (const spec of plan.signs) {
+        const [x, z, left, right, yaw] = Array.isArray(spec) ? spec : this.fork(spec);
+        level._addTrailFork(x, z, left, right, yaw);
+      }
       for (const bridge of this.graph.footbridges) this.footbridge(bridge);
       this.relay();
       this.ropeBridge();
       this.grotto();
       for (const spec of plan.windfalls) this.windfall(spec);
+      this.fallenGiants();
       level.washoutBlocks = [];
       for (const w of plan.washouts) this.washout(w);
       for (const spec of plan.crags) this.crag(spec);
       this.creekRoute(plan.creekRoute);
+      this.buildRavine();
+      this.buildHomes();
+      this.buildLake();
+      QA.Finds.place(level);
+      this.world.faces.settle();
       this.merge();
     }
   }

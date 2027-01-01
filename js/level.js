@@ -57,13 +57,15 @@
       this._initMaterials();
       // PASS 3: Structures, Platforms, Spans & Props (all mounted through WorldBuilder)
       this.world.landscape.build(this);
+      Object.assign(this.world, { ledgeWays: this.ledgeWays, splitRock: this.splitRock });
       this._flushLevelInstances();
       this.builder.freezeStaticRoots();
 
       // PASS 4: Finalize woodland foliage against the complete SpatialRegistry!
       if (this.world && this.world.finalizeFoliage) {
-        this.world.finalizeFoliage();
+        this.world.finalizeFoliage(this);
       }
+      this.world.solids.settle(this.world, this);
     }
 
     _freezeStaticRoots() {
@@ -760,7 +762,7 @@
       return g;
     }
 
-    _addTrailFork(x,z,left,right) {
+    _addTrailFork(x,z,left,right,yaw=0) {
       const group = new THREE.Group();
       const post = new THREE.Mesh(new THREE.BoxGeometry(.12,2.12,.12),this.matDarkWood);
       post.position.y = 1.02;
@@ -768,7 +770,8 @@
       group.add(post);
 
       const iron = new THREE.MeshStandardMaterial({color:0x53443a,roughness:.68,metalness:.42});
-      for (const [direction,name,height] of [[-1,left,1.84],[1,right,1.5]]) {
+      for (const [direction,name,height] of [[-1,left,1.84],[1,right,left ? 1.5 : 1.8]]) {
+        if (!name) continue;
         const canvas = document.createElement('canvas');
         canvas.width = 1024;
         canvas.height = 184;
@@ -811,7 +814,8 @@
         function vertex(i,depth) {
           const [u,v]=outline[i];
           positions.push(direction*u,v,depth);
-          uv.push(.5+direction*u/1.55,.5+v/.27);
+          // The back is bare wood, cut from above the lettering.
+          uv.push(.5+direction*u/1.55,depth>0 ? .5+v/.27 : .9+v/1.5);
         }
         for (const depth of [.035,-.035]) {
           for(const i of [0,1,2,0,2,3,0,3,4]) vertex(i,depth);
@@ -826,7 +830,7 @@
         geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         geometry.computeVertexNormals();
         const board=new THREE.Mesh(geometry,wood);
-        board.position.set(direction*.23,height,.095);
+        board.position.set(direction*.23,height,.06+.035-.006); // Let into the post a little, never flush with it
         board.castShadow=board.receiveShadow=true;
         group.add(board);
         for(const dy of [-.104,.104]) {
@@ -837,7 +841,7 @@
         }
       }
       this.builder.mountGround(group,{
-        id:'trail-fork',x,z,embed:.05,layer:'prop',propType:'signpost',
+        id:'trail-fork',x,z,rotY:yaw,embed:.05,layer:'prop',propType:'signpost',
         trackProp:true,solid:true,height:2.08,footprint:{type:'circle',radius:.09},
       });
     }

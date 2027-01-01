@@ -44,6 +44,7 @@
       this.toasts = [];
       this.toast = null;
       this.noteOpen = false;
+      this.afterNote = null;
       this.mapOpen = false;
       this.helpOpen = false;
       this.journal = null;
@@ -164,10 +165,18 @@
       this.noteHeading.textContent = noteData.heading || '';
       this.noteHeading.hidden = !noteData.heading;
       this.noteBody.textContent = '';
+      // A photograph or a drawing is the thing itself, with what is written on it underneath.
+      this.noteModal.classList.toggle('pictured', !!noteData.picture);
+      if (noteData.picture) {
+        noteData.picture.className = 'note-picture';
+        noteData.picture.setAttribute('role', 'img');
+        noteData.picture.setAttribute('aria-label', noteData.title);
+        this.noteBody.appendChild(noteData.picture);
+      }
       if (noteData.sketch) {
         const sketch = document.createElement('img');
         sketch.src = 'js/pass-map.svg';
-        sketch.alt = 'A hand-drawn dotted trail leading from Cinder Ridge over the pass to an unnamed X.';
+        sketch.alt = 'A hand-drawn dotted trail leading from Cinder Ridge over the pass to a lake, with an X on its island beside a bent pine.';
         sketch.style.cssText = 'display:block;width:100%;max-height:32vh;margin-bottom:12px';
         this.noteBody.appendChild(sketch);
       }
@@ -192,6 +201,10 @@
       this.noteModal.classList.remove('visible');
       this.noteModal.classList.add('hidden');
       this.noteOpen = false;
+      // Whatever it was taken out of is still open underneath.
+      const after = this.afterNote;
+      this.afterNote = null;
+      after?.();
     }
 
     openMap(mapData = null, inputMode = 'keyboard', gamepadType = 'generic') {

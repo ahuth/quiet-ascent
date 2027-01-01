@@ -9,7 +9,7 @@
   // Returns `taken` (grid cells drawn here instead), `wall` (the eased height grid, which
   // the rest of the ground must be drawn from so that the two meet) and the `walls`.
   function weather(graph, pos, ink, shoreline) {
-    const { h, cols, rows, trailDist } = graph.grid, { noise } = QA.Terrain;
+    const { h, cols, rows, trailDist, live } = graph.grid, { noise } = QA.Terrain;
     const size = cols * rows, steep = new Float32Array(size), depth = new Float32Array(size), taken = new Uint8Array(size);
     for (let j = 1; j + 1 < rows; j++) {
       const row = j * cols;
@@ -44,7 +44,7 @@
       const row = j * cols;
       for (let i = 1; i + 2 < cols; i++) {
         const k = row + i;
-        if (depth[k] + depth[k + 1] + depth[k + cols] + depth[k + cols + 1] > .12) taken[k] = 1;
+        if (depth[k] + depth[k + 1] + depth[k + cols] + depth[k + cols + 1] > .12 && live[k]) taken[k] = 1;
       }
     }
     for (let k = cols + 1; k < size; k++) {
@@ -108,7 +108,7 @@
     const wall = bufA;
     // A few thick beds that stand proud, with thin soft ones worn back between them.
     const random = rng(64), beds = [-40], recess = [];
-    while (beds[beds.length - 1] < 130) { const thick = random() < .55; beds.push(beds[beds.length - 1] + (thick ? 3.2 + 4.2 * random() : .7 + .9 * random())); recess.push(thick ? .30 * random() : .6 + .5 * random()); }
+    while (beds[beds.length - 1] < 240) { const thick = random() < .55; beds.push(beds[beds.length - 1] + (thick ? 3.2 + 4.2 * random() : .7 + .9 * random())); recess.push(thick ? .30 * random() : .6 + .5 * random()); }
     const nBeds = beds.length - 1;
     const cells = new Map(), M = N + 1, BLOCK = 40, BSTRIDE = BLOCK * N + 1;
     const ids = new Int32Array(M * M);
@@ -118,7 +118,7 @@
       for (let i = 1; i + 2 < cols; i++) {
         const k = row + i;
         if (!taken[k]) continue;
-        const bi = (i / BLOCK) | 0, key = bi * 64 + bj;
+        const bi = (i / BLOCK) | 0, key = bi * 256 + bj;
         let c = cells.get(key);
         if (!c) {
           const seen = new Int32Array(BSTRIDE * BSTRIDE);

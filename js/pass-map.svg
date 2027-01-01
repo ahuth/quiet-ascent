@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 230" fill="none" stroke="#494235" stroke-linecap="round" stroke-linejoin="round">
-  <title>A hand-drawn map leading from Cinder Ridge over the pass to an unnamed place</title>
+  <title>A hand-drawn map leading from Cinder Ridge over the pass to an X on an island in a lake</title>
   <defs>
     <g id="pine" stroke="#466253" stroke-width="2">
       <path d="M0 0l-1-30m-6 16l6-14 6 12-5-3 10 12-11-6-9 8 5-10"/>
@@ -18,17 +18,24 @@
   </g>
   <g stroke-width="1.1" opacity=".8">
     <path d="M175 35l-18 34m15-20-15 27m19-16-11 22m157-39-18 24m15-13-25 26m109-32-19 24m18-15-23 28m17-12-15 19"/>
-    <path stroke="#396783" stroke-width="3" d="M397 92q-38 22-12 34t-5 24q-51 12-11 28t-16 37m37-117q-30 19-10 28t-4 19q-55 13-13 35t-24 36"/>
+    <path stroke="#396783" stroke-width="2.6" d="M440 81q-5 5 1 14m7-12q-4 5 2 12"/>
+    <!-- The lake, with the island a little right of the middle. -->
+    <path fill="#7fa9b5" fill-opacity=".28" stroke="#396783" stroke-width="2.6" d="M399 119C398 102 416 95 437 95S484 92 495 106 499 136 484 146 444 160 423 154 400 138 399 119z"/>
+    <path stroke="#396783" d="M412 120q6-4 12 0t12 0m-20 18q6-4 12 0t12 0m36-35q5-3 10 0t9 0"/>
+    <path fill="#d9c48d" stroke-width="2" d="M445 129C444 119 455 114 466 115S486 121 484 130 470 140 460 139 446 137 445 129z"/>
   </g>
   <use href="#stand" x="37" y="143"/><use href="#stand" x="118" y="124"/>
   <use href="#stand" x="199" y="168"/><use href="#stand" x="241" y="177"/>
-  <use href="#stand" x="287" y="147"/><use href="#stand" x="408" y="187"/>
-  <path d="M102 164C177 156 145 115 211 112S208 89 258 82Q280 79 303 91T361 92Q406 82 416 117L456 124" stroke="#a33b28" stroke-width="3" stroke-dasharray="7 7"/>
-  <path stroke="#a33b28" stroke-width="4" d="M461 110l23 25m-22 1 22-29"/>
-  <path stroke="#a33b28" stroke-width="1.6" d="M494 118c3 27-53 39-47 4s56-35 49 5"/>
+  <use href="#stand" x="287" y="147"/><use href="#stand" x="392" y="196"/>
+  <path d="M102 164C177 156 145 115 211 112S208 89 258 82Q280 79 303 91T361 92Q384 84 392 102L400 108" stroke="#a33b28" stroke-width="3" stroke-dasharray="7 7"/>
+  <!-- Across the water, in shorter strokes. -->
+  <path stroke="#a33b28" stroke-width="2.4" stroke-dasharray="3 6" d="M406 111q18 4 40 14"/>
+  <path stroke="#a33b28" stroke-width="3.4" d="M452 121l12 13m-12 0 12-14"/>
+  <!-- The bent pine beside it. -->
+  <path stroke="#466253" stroke-width="2.4" d="M471 133q-3-11 3-16t10-14m-12 15l10-2m-7-5 11-1m-7-5 8 0"/>
   <g stroke="none" fill="#4e4537" font-family="Bradley Hand, cursive" font-size="19">
     <text x="28" y="210" transform="rotate(-3 28 210)">Cinder Ridge</text>
     <text x="234" y="48" transform="rotate(-8 234 48)">beyond pass</text>
-    <text x="500" y="120" font-size="26">?</text>
+    <text x="503" y="92" font-size="24">?</text>
   </g>
 </svg>

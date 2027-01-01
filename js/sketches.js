@@ -479,5 +479,5 @@
 
   QA.sketches = sketches;
   // The ones small enough to use on a map as well.
-  QA.sketchParts = { pine, aspen, tuft, tower, bench, falls };
+  QA.sketchParts = { C, oval, place, summit, pine, aspen, woods, tuft, fern, stone, ripples, flecks, tower, bench, falls, face: face_ };
 })(window.QuietAscent);

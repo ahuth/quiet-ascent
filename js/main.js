@@ -81,6 +81,7 @@
       this.respawning = false;
       this.respawnTimer = 0;
       this.benchState = null;
+      this.aboard = null; // The boat, while she is in it
       this.benchCamBlend = 0;
       this.benchCamPitchOff = 0;
       this.benchCamFov = 65;
@@ -143,6 +144,8 @@
       this._camRight = new THREE.Vector3();
       this._inputDir = new THREE.Vector3();
       this._boomDir = new THREE.Vector3();
+      this._up = new THREE.Vector3(0, 1, 0);
+      this._normal = new THREE.Vector3();
       this._camPos = new THREE.Vector3();
       this._finalLook = new THREE.Vector3();
       this._baseTarget = new THREE.Vector3();
@@ -178,6 +181,7 @@
         this.input.setVirtualMode(true);
         this.renderCurrentFrame();
         if (QA.PlaytestController) {
+          this._surveyHidden();
           this.playtest = new QA.PlaytestController(this);
           window.playtest = this.playtest;
           if (["true", "1"].includes(urlParams.get("console"))) QA.initPlaytestConsole(this.playtest);
@@ -716,6 +720,8 @@
 
     _finishWorldSetup() {
       this.hikers = new QA.Hikers(this);
+      this.album = new QA.Finds.Album(this);
+      QA.Finds.album = this.album;
       this.currentCamp = this.level.campsites[0];
       this.playerPos.copy(this.currentCamp.spawnPos);
       this.camLookTarget.copy(this.playerPos).add(new THREE.Vector3(0, 1.15, 0));
@@ -735,7 +741,12 @@
 
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
-      QA.paint.castShadows(this.renderer, this.scene, this.world, [this.ada.group, this.hikers.group].filter(Boolean));
+      QA.paint.castShadows(this.renderer, this.scene, this.world, [this.ada.group, this.level.boat?.model?.group].filter(Boolean));
+    }
+
+    _surveyHidden() {
+      this.world.hidden = new QA.Hidden(this.scene, this.world.graph, [this.world.sky, this.ada.group, this.ada.dropShadow, this.level.boat?.model?.group,
+        ...this.hikers.people.map(p => p.root), ...this.level.chimneySmoke.map(p => p.mesh), ...this.dustPuffs.map(p => p.mesh)]);
     }
 
     _startStagedInit() {
@@ -750,6 +761,8 @@
 
         // Run dev invariant check in the background while the player reads the opening note
         setTimeout(() => this._runLevelValidation(), 0);
+        // Likewise the survey of what the land hides. Until it is done, everything is drawn.
+        setTimeout(() => this._surveyHidden(), 0);
 
         this._worldReady = true;
 
@@ -988,6 +1001,15 @@
         return;
       }
 
+      // The oars explain themselves once, until she has pulled away.
+      if (this.aboard && !this.rowHintDone) {
+        this._rowed = (this._rowed || 0) + Math.abs(this.aboard.speed) * dt;
+        if (this._rowed > 9) this.rowHintDone = true;
+        this.ui.showHint(isTouch ? [{ key: 'Drag Left', label: 'Row and steer' }] : isGamepad ? [{ key: 'L Stick', label: 'Row and steer' }]
+          : [{ key: 'W S', label: 'Row' }, { key: 'A D', label: 'Steer' }]);
+        return;
+      }
+
       // 1. Track move & look completion at the start of the game
       if (!this.moveLookHintDone) {
         if (Math.hypot(this.input.moveX, this.input.moveZ) > 0.15) {
@@ -1049,7 +1071,7 @@
 
     // Horizontal footprint test against a platform (with forgiving foot padding)
     _isOverPlatform(plat, x, z, pad = 0.34) {
-      return QA.Placement.pointInsidePlatform(plat, x, z, -pad);
+      return QA.Placement.pointInsidePlatform(plat, x, z, -Math.min(pad, plat.lip ?? pad));
     }
 
     // Compute closest point slightly INSIDE the platform edge for smooth Ledge Clamber landing
@@ -1142,7 +1164,9 @@
 
     _getNearbyPlatforms(x, z) {
       const s = this._gridCellSize;
-      return this._platGrid.get(this._gridKey(Math.floor(x / s), Math.floor(z / s)));
+      const near = this._platGrid.get(this._gridKey(Math.floor(x / s), Math.floor(z / s))), { boat } = this.level;
+      // The boat moves about, so it is in no grid. She is part of it while she rows.
+      return boat && !this.aboard && boat.over(x, z, 1.2) ? [...near || [], ...boat.decks] : near;
     }
 
     // Check if Ada has vertical headroom to stand up (prevents uncrouching inside the Fallen Cedar Trunk!)
@@ -1191,18 +1215,19 @@
     }
 
     // Automatic forgiving Ledge Clamber check when Ada reaches the rim of a platform slightly low
-    _tryStartLedgeClamber(inputDir) {
-      if (this.grounded || this.clamberState || this.playerVel.y > 4.6) return false;
+    _tryStartLedgeClamber(inputDir, standing = false) {
+      if (this.grounded && !standing || this.clamberState || this.playerVel.y > 4.6) return false;
 
       const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
       if (!nearbyPlats) return false;
       for (const plat of nearbyPlats) {
+        if (plat.boat) continue; // She steps into that, or lands in it.
         const dy = plat.topY - this.playerPos.y;
         // Hands/chest reach window: 0.12m to 1.18m below platform top!
         if (dy < 0.12 || dy > 1.18) continue;
 
         // Must be just outside the platform lip (within 0.62m grab pad), NOT already well inside
-        if (!this._isOverPlatform(plat, this.playerPos.x, this.playerPos.z, 0.62)) continue;
+        if (!this._isOverPlatform(plat, this.playerPos.x, this.playerPos.z, standing ? 0.95 : 0.62)) continue;
         if (this._isOverPlatform(plat, this.playerPos.x, this.playerPos.z, -0.05)) continue;
 
         const target = this._computeClamberTarget(plat, this.playerPos.x, this.playerPos.z);
@@ -1251,7 +1276,7 @@
       // Keep a little room to run up again. Never save a stepping stone or wet bank.
       if (this.safeGround && this.safeGround.distanceTo(this.playerPos) < 0.5) return;
       const gradient = this.world.getTerrainGradient(x, z);
-      if (y < 0 || !gradient || gradient.slope >= 0.65 || this._nearWater(x, y, z)) return;
+      if (!gradient || gradient.slope >= 0.65 || this._nearWater(x, y, z)) return;
       // A ledge or floor she dropped to in the gorge is part of the fall. Ground she walked in on is not.
       if (this.safeGround && y < this.safeGround.y - 3 && this.world.graph.inChasm(x, z)) return;
       if (this.safeGround) this.safeGround.copy(this.playerPos);
@@ -1310,7 +1335,10 @@
       this.safeGround = this.recoveryPos;
       this.groundSurface = 'grass';
       this.jumpBufferTimer = this.coyoteTimer = this.crouchGraceTimer = 0;
+      const back = this.fromBoat && this.recoveryPos && this.level.boat;
+      if (!this.recoveryPos) this.level.boat?.home(); // At camp, so the boat is back at the dock.
       this.recoveryPos = null;
+      this.fromBoat = false;
       this.playerVel.set(0, 0, 0);
       this.grounded = true;
       this.isCrouching = false;
@@ -1319,6 +1347,7 @@
       this.ui.setFade(false);
       this.respawning = false;
       this.respawnTimer = 0;
+      if (back) { this.safeGround = null; this._board(back); this.boarding = null; }
     }
 
     resetToCamp(campIndex = 0) {
@@ -1328,6 +1357,7 @@
 
       this.hikers?.close();
       // Close any open modals & clear overlays
+      this.ui.afterNote = null;
       if (this.ui.noteOpen) this.ui.closeNote();
       if (this.ui.mapOpen) this.ui.closeMap();
       if (this.ui.helpOpen) this.ui.closeHelp();
@@ -1364,6 +1394,9 @@
       this.respawning = false;
       this.respawnTimer = 0;
       this.benchState = null;
+      this.aboard = this.boarding = null;
+      this.fromBoat = false;
+      this.level.boat?.home();
       this.benchCamBlend = 0;
       this.benchCamPitchOff = 0;
       this.benchCamFov = 65;
@@ -1435,15 +1468,7 @@
         }
       }
 
-      this._places ??= QA.Journal.places(this.world.landscape.plan, this.world.graph);
-      for (const { key, near } of this._places) if (!this.knowledge[key] && near(this.playerPos)) this.record(key);
-      // The map fills in behind her without a word.
-      this._walks ??= QA.journalMap.walks();
-      for (const { key, near } of this._walks) if (!this.knowledge[key] && near(this.playerPos)) {
-        this.knowledge[key] = true;
-        this.journal.walked(key);
-        this._saveProgress(this.highestCampId, this.currentCamp.name);
-      }
+      this._notice();
 
       // 2. Nearest interactable
       let nearest = null;
@@ -1457,6 +1482,7 @@
         }
       }
 
+      if (this.fromBoat && this.grounded) nearest = this.level.boat; // Standing in it, she means the boat.
       this.interactionTarget = nearest;
       if (nearest && this.input.interactPressed) {
         if (nearest.type === 'hook' || nearest.type === 'note') {
@@ -1470,6 +1496,7 @@
               this._saveProgress(this.highestCampId, this.currentCamp.name);
             }
           }
+          if (nearest.find) { this._read(nearest.find); return; }
           this.sound.playNoteOpen();
           if (nearest.id === 'pass-map') this.record('map');
           this.ui.openNote(nearest.note, this.input.gamepadConnected, this.input.gamepadType,
@@ -1479,9 +1506,46 @@
           this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
         } else if (nearest.type === 'hiker') {
           this.hikers.talk(nearest);
+        } else if (nearest.type === 'boat') {
+          this._board(nearest);
+        } else if (nearest.type === 'box') {
+          this._openBox(nearest);
         } else if (nearest.type === 'bench' && this.grounded && !this.clamberState) {
           this._startBenchSit(nearest);
         }
+      }
+    }
+
+    // Something left where it was last used, or taken out of the box.
+    _read(find) {
+      const { title, heading, body, signature, photo, drawn, page, fact } = find, image = photo || drawn;
+      this.sound.playNoteOpen();
+      this.ui.openNote({ title, heading, body, signature, picture: image && this.album.copy(image) },
+        this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
+      const told = !!fact && !this.knowledge[fact];
+      if (told) this.knowledge[fact] = true;
+      for (const [i, key] of [page].flat().entries()) this.record(key, told && !i);
+    }
+
+    // What is in the tin comes out one thing at a time, and it all goes back.
+    _openBox(box, looked = false) {
+      box.lift(true);
+      this.sound.playStep('stone');
+      this.hikers.ask('A tin box', looked ? 'There’s a dry leaf stuck to the bottom.' : 'The lid takes some pushing. It’s dry inside.',
+        [...QA.Finds.box.map(item => [item.label, () => { this._read(item); this.ui.afterNote = () => this._openBox(box, true); }]), ['Put it all back']],
+        () => { box.lift(false); this.sound.playStep('stone'); });
+    }
+
+    // Places go in the journal when she comes to them, on foot or in the boat.
+    _notice() {
+      this._places ??= QA.Journal.places(this.world.landscape.plan, this.world.graph);
+      for (const { key, near } of this._places) if (!this.knowledge[key] && near(this.playerPos)) this.record(key);
+      // The map fills in behind her without a word.
+      this._walks ??= QA.journalMap.walks();
+      for (const { key, near } of this._walks) if (!this.knowledge[key] && near(this.playerPos)) {
+        this.knowledge[key] = true;
+        this.journal.walked(key);
+        this._saveProgress(this.highestCampId, this.currentCamp.name);
       }
     }
 
@@ -1570,6 +1634,101 @@
       }
     }
 
+    // ------------------------------------------------------------- THE BOAT
+    // The boat waits wherever she left it, and is back at the dock once she has gone off without it.
+    // Now and then a fish comes up.
+    _updateLake(dt) {
+      const { boat } = this.level, p = this.playerPos;
+      if (!boat) return;
+      if (!this.aboard) {
+        // Standing in it, or only just off it, she goes where it goes.
+        const at = this.fromBoat && !this.respawning && !this.clamberState && boat.over(p.x, p.z, .4) && boat.local(p.x, p.z), { yaw } = boat;
+        boat.update(dt, false);
+        if (at) { [p.x, p.z] = boat.hull(...at); this.playerYaw += boat.yaw - yaw; }
+        if (!boat.moored && !this.fromBoat && Math.hypot(boat.x - p.x, boat.z - p.z) > 80) boat.home();
+      }
+      this._rise = (this._rise ?? 4) - dt;
+      if (this._rise < 0 && boat.lake.shore(p.x, p.z) < 60) {
+        this._rise = 7 + Math.random() * 9;
+        const a = Math.random() * 6.28, r = 12 + Math.random() * 30, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+        if (boat.lake.shore(x, z) < -4) QA.Lake.drop(x, z, .8);
+      }
+    }
+
+    _board(boat) {
+      this.aboard = boat;
+      this.boarding = { t: 0, from: this.playerPos.clone(), yaw: this.playerYaw };
+      this.fromBoat = false;
+      this.playerVel.set(0, 0, 0);
+      this.isCrouching = this.isSliding = this.isLongJumping = false;
+      this.clamberState = this.interactionTarget = null;
+      this.grounded = true;
+      this.groundSurface = 'wood';
+      QA.Lake.drop(boat.x, boat.z, .9);
+      this.sound.playStep('wood');
+    }
+
+    _updateBoat(dt) {
+      const boat = this.aboard, p = this.playerPos, { boarding } = this;
+      boat.row(dt, boarding ? {} : this.input, level => this.sound.playOar?.(level));
+      boat.seat(p);
+      const facing = boat.yaw + Math.PI; // She rows with her back to the bow.
+      if (boarding) {
+        boarding.t = Math.min(1, boarding.t + dt / .6);
+        const s = boarding.t * boarding.t * (3 - 2 * boarding.t);
+        p.set(THREE.MathUtils.lerp(boarding.from.x, p.x, s), THREE.MathUtils.lerp(boarding.from.y, p.y, s) + .35 * Math.sin(Math.PI * s), THREE.MathUtils.lerp(boarding.from.z, p.z, s));
+        this.playerYaw = boarding.yaw + Math.atan2(Math.sin(facing - boarding.yaw), Math.cos(facing - boarding.yaw)) * s;
+        if (boarding.t >= 1) this.boarding = null;
+      } else {
+        this.playerYaw = facing;
+        // The view comes round with the boat, and settles behind the bow once she is under way.
+        const behind = boat.yaw + Math.PI, off = Math.atan2(Math.sin(behind - this.camYaw), Math.cos(behind - this.camYaw));
+        this.camYaw += boat.turn * dt + (this.input.hasLookInput ? 0 : off * Math.min(1, dt * .55 * Math.min(1, Math.abs(boat.speed))));
+        if (!(this.elapsedTime - this._landingAt < .2)) { this._landingAt = this.elapsedTime; this._landing = boat.landing(); }
+        this.interactionTarget = this._landing ? { promptText: 'Step ashore' } : null;
+        if (this._landing && this.input.interactPressed) this._stepAshore(this._landing);
+        else if (this.input.jumpPressed) this._leapFrom(boat);
+        else if (this.input.respawnPressed) { this.aboard = null; this._triggerRespawn(); return; }
+      }
+      boat.update(dt, true);
+      this._syncAdaVisuals(dt);
+      if (this.aboard) this._notice();
+    }
+
+    _keepInBoat(dt) {
+      const p = this.playerPos, v = this.playerVel, to = this.level.boat.inside(p);
+      if (!to) return false;
+      const dx = to[0] - p.x, dz = to[1] - p.z, d = Math.hypot(dx, dz), out = -(v.x * dx + v.z * dz) / d;
+      if (out > 0) { v.x += dx / d * out; v.z += dz / d * out; }
+      const k = 1 - Math.exp(-18 * dt);
+      p.x += dx * k; p.z += dz * k;
+      return true;
+    }
+
+    _stepAshore(to) {
+      this.aboard.speed = this.aboard.turn = 0;
+      this.aboard = this.interactionTarget = null;
+      this.safeGround = to.clone();
+      this.clamberState = { startPos: this.playerPos.clone(), endPos: to.clone(), timer: 0, duration: .5 };
+      this.playerYaw = Math.atan2(to.x - this.playerPos.x, to.z - this.playerPos.z);
+      this.sound.playStep('wood');
+    }
+
+    // Out over the side, or only up on her feet if she isn't heading anywhere. Unless she makes land, the boat is
+    // where she ends up.
+    _leapFrom(boat) {
+      const m = Math.hypot(this.input.moveX, this.input.moveZ), going = m > .2, yaw = this.camYaw + (going ? Math.atan2(-this.input.moveX, -this.input.moveZ) : 0);
+      this.aboard = this.interactionTarget = null;
+      this.fromBoat = true;
+      this.playerPos.y = boat.lake.level + .55;
+      this.playerVel.set(going ? -Math.sin(yaw) * 5.5 : 0, QA.Moves.jump, going ? -Math.cos(yaw) * 5.5 : 0);
+      if (going) this.playerYaw = yaw + Math.PI;
+      this.grounded = false;
+      this.coyoteTimer = this.jumpBufferTimer = 0;
+      QA.Lake.drop(boat.x, boat.z, 1.2);
+      this.sound.playJump();
+    }
+
     _nearCrossing(extra) {
       const p = this.playerPos;
       return this.level.crossings.find(c => Math.abs(p.y-c.y)<4 &&
@@ -1655,6 +1814,10 @@
       if (this.respawning) return;
 
       // Active scenic bench sit / stand transition
+      if (this.aboard) {
+        this._updateBoat(dt);
+        return;
+      }
       if (this.benchState) {
         this._updateBench(dt);
         this._syncAdaVisuals(dt);
@@ -1923,6 +2086,7 @@
       // Resolve solid wall & prop colliders + continuous heightfield slope cliffs (zero wall gaps!)
       this._resolveWallCollisions();
       this._resolveTerrainCliffCollision(prevX, prevZ);
+      const held = this.fromBoat && this.playerVel.y <= .8 && this._keepInBoat(dt);
 
       // Vertical Landing / Ground Check
       const wasGrounded = this.grounded;
@@ -1931,6 +2095,7 @@
       let landedY = null;
       let landedSurface = 'grass';
       let landedOnTerrain = false;
+      let ledgeY = null, ledgeSurface, deck = null;
 
       const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
       if (nearbyPlats) {
@@ -1942,11 +2107,14 @@
             if (landedY === null || top > landedY) {
               landedY = top;
               landedSurface = plat.surface;
+              deck = plat.boat;
             }
           }
         }
       }
 
+      ledgeY = landedY; ledgeSurface = landedSurface;
+      const ledgeDeck = deck;
       // Check Grotto meadow floor (only inside the Grotto; returns null over Cloud Sea!)
       const grottoY = this.world.getGrottoGroundHeight(this.playerPos.x, this.playerPos.z);
       if (grottoY !== null) {
@@ -1957,6 +2125,7 @@
           landedY = grottoY;
           landedSurface = 'grass';
           landedOnTerrain = true;
+          deck = null;
         } else if (this.playerVel.y > 0.8 && this.playerPos.y < grottoY) {
           // Jumping up a steep slope: keep Ada above the terrain surface without killing her upward jump velocity
           this.playerPos.y = grottoY;
@@ -1964,9 +2133,12 @@
       }
 
       // The face of a bluff gives no footing, so nobody climbs it in hops.
-      if (landedOnTerrain && this.world.graph.bluffWeight(this.playerPos.x, this.playerPos.z) > .1) {
+      if (landedOnTerrain && this.world.graph.slippery(this.playerPos.x, this.playerPos.z)) {
         const grad = this.world.getTerrainGradient(this.playerPos.x, this.playerPos.z);
         if (grad && grad.slope > 1.28) {
+          // Unless there is a ledge right there to stand on instead.
+          if (ledgeY !== null && landedY - ledgeY < 1.2) { landedY = ledgeY; landedSurface = ledgeSurface; landedOnTerrain = false; deck = ledgeDeck; }
+          else {
           this.playerPos.y = landedY;
           this.playerVel.x = -grad.gx / grad.slope * 4;
           this.playerVel.z = -grad.gz / grad.slope * 4;
@@ -1974,19 +2146,26 @@
           this.coyoteTimer = this.jumpBufferTimer = 0;
           landedY = null;
           landedOnTerrain = false;
+          }
         }
       }
 
       // Resolve stepping stones before testing water, and fail before a ledge grab.
       const waterY = this.world.getHazardWaterLevel(this.playerPos.x, this.playerPos.z, grottoY);
-      if (waterY !== null && (landedY ?? this.playerPos.y) <= waterY) {
+      if (waterY !== null && !deck && !(this.fromBoat && this.level.boat.dry(this.playerPos)) && (landedY ?? this.playerPos.y) <= waterY) {
         this.sound.playSplash(Math.min(1.2, 0.45 + Math.abs(this.playerVel.y) * 0.06));
         this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
-        this._triggerRespawn(this.safeGround, waterY);
+        QA.Lake.drop(this.playerPos.x, this.playerPos.z, 2);
+        const { boat } = this.level;
+        if (this.fromBoat && boat) this._triggerRespawn(boat.seat(new THREE.Vector3()), waterY);
+        else this._triggerRespawn(this.safeGround, waterY);
         return;
       }
 
       if (landedY !== null) {
+        // From here on the boat is where she ends up if she goes in.
+        this.fromBoat = !!deck;
+        if (deck && !wasGrounded && this.playerVel.y < -3) deck.tread(-this.playerVel.y);
         if (!wasGrounded) {
           this.hookCrossing = null;
           this._clearSwing();
@@ -2026,6 +2205,12 @@
         }
       }
 
+      // Up against the side of the boat, with the dock beyond it, she climbs out.
+      if (held && deck && this._tryStartLedgeClamber(inputDir, true)) {
+        this._syncAdaVisuals(dt);
+        return;
+      }
+
       // Footsteps & tiny dust puffs while running (paused during a Slide)
       const hSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
       if (this.grounded && !this.isSliding && hSpeed > 1.3) {
@@ -2037,6 +2222,7 @@
             const surface = this.playerPos.clone();
             surface.y = this.world.getWaterLevel(surface.x, surface.z, grottoY);
             this._spawnDust(surface, 3, 0.9, 0xe8fbff, 0.55);
+            QA.Lake.drop(surface.x, surface.z, .7);
           } else {
             this._spawnDust(this.playerPos, 1, 0.8);
           }
@@ -2047,20 +2233,17 @@
 
       const p = this.playerPos;
       // Check hazards before a landing can replace the retry point.
-      const plan = this.world.landscape.plan;
       // Measured from the retry point, so a retry can never land her in another fall.
       const fellInChasm = !!this.safeGround && p.y < this.safeGround.y - CHASM_FALL && this.world.graph.inChasm(p.x, p.z);
       // Gentle respawn if Ada falls off the outer rim
-      const edge = plan.bounds;
-      const fellOffWorldEdge = p.y < -15 || p.x < edge.minX + 3 || p.x > edge.maxX - 3 ||
-        p.z < edge.minZ + 3 || p.z > edge.maxZ - 3;
+      const fellOffWorldEdge = !(this.world.graph.outline.depth(p.x, p.z) >= 3) || p.y < this.world.getGrottoGroundHeight(p.x, p.z) - 15;
       if (fellInChasm || fellOffWorldEdge) {
         this._triggerRespawn(this.safeGround);
         return;
       }
 
       if (this.grounded && landedOnTerrain) this._rememberBank();
-      if (this.grounded && !landedOnTerrain && this.world.graph.shore(p.x,p.z)<0) {
+      if (this.grounded && !landedOnTerrain && !deck && this.world.graph.shore(p.x,p.z)<0) {
         const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
         if (stone) this.safeGround=stone.position.clone();
       }
@@ -2112,8 +2295,9 @@
       s.sliding = this.isSliding;
       s.longJumping = this.isLongJumping;
       s.clambering = !!this.clamberState;
-      s.sitBlend = this.benchState ? this.benchState.sitBlend : 0;
+      s.sitBlend = this.benchState ? this.benchState.sitBlend : this.aboard ? (this.boarding ? this.boarding.t : 1) : 0;
       this.ada.updateAnimation(dt, s);
+      if (this.aboard && !this.boarding) this.ada.row(this.aboard.stroke);
 
       if (this.swing) {
         this.ada.leftArm.rotation.x = this.ada.rightArm.rotation.x = -2.85;
@@ -2131,7 +2315,7 @@
       }
       this.ada.updateTrail(dt, this.isLongJumping && !this.grounded, this.playerPos);
 
-      const belowY = this._findSurfaceBelow(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      const belowY = this.aboard ? this.playerPos.y + .04 : this._findSurfaceBelow(this.playerPos.x, this.playerPos.y, this.playerPos.z);
       this.ada.updateDropShadow(this.playerPos.x, belowY, this.playerPos.z, this.playerPos.y);
     }
 
@@ -2187,6 +2371,12 @@
           this.playerVel.z += nz * vInto;
         }
       }
+    }
+
+    // How far along its ray the camera can go and still stand clear of a wall it meets at a slant.
+    _clearOf({ distance, face, object }) {
+      const slant = Math.abs(this._normal.copy(face.normal).transformDirection(object.matrixWorld).dot(this.camRaycaster.ray.direction));
+      return Math.max(0, distance - 0.36 / Math.max(0.2, slant));
     }
 
     _resolveWallCollisions() {
@@ -2354,7 +2544,7 @@
         }
       }
 
-      let occluded = false;
+      let occluded = false, indoors = Infinity;
       if (this._nearbyOccluders.length > 0) {
         this.camRaycaster.set(this.camLookTarget, this._boomDir);
         this.camRaycaster.near = 0.25;
@@ -2364,6 +2554,8 @@
           desiredDist = Math.max(2.1, hits[0].distance - 0.45);
           occluded = true;
         }
+        const wall = hits.find(hit => hit.object.isWall);
+        if (wall) indoors = this._clearOf(wall);
       }
 
       // Terrain-aware boom march: pull camera in before the boom can enter a hillside slope
@@ -2391,8 +2583,8 @@
               : 6.5;
       this.currentCamDist += (desiredDist - this.currentCamDist) * Math.min(1, dt * zoomSpeed);
 
-      // Rock is a hard limit. With a wall close behind, the camera rises over Ada instead.
-      let room = this.currentCamDist;
+      // Rock and the walls of buildings are a hard limit. With one close behind, the camera rises over Ada instead.
+      let room = Math.min(this.currentCamDist, indoors);
       for (let d = 0.15; d < this.currentCamDist + 0.3; d += 0.15) {
         if (this.world.inCliff(cx + this._boomDir.x * d, cy + this._boomDir.y * d, cz + this._boomDir.z * d)) {
           room = Math.max(0, d - 0.45);
@@ -2403,7 +2595,16 @@
       const rise = THREE.MathUtils.clamp(1 - room / 1.8, 0, 1);
       this.camRise = (this.camRise || 0) + (rise - (this.camRise || 0)) * Math.min(1, dt * 12);
       this._camPos.copy(this.camLookTarget).addScaledVector(this._boomDir, Math.min(room, this.currentCamDist));
-      this._camPos.y += 1.7 * this.camRise;
+      if (this.camRise > 0.01) {
+        // As far as the roof, if she is under one
+        let lift = 1.7 * this.camRise;
+        this.camRaycaster.set(this._camPos, this._up);
+        this.camRaycaster.near = 0;
+        this.camRaycaster.far = lift + 1;
+        const roof = this.camRaycaster.intersectObjects(this._nearbyOccluders, false).find(hit => hit.object.isWall);
+        if (roof) lift = Math.min(lift, this._clearOf(roof));
+        this._camPos.y += lift;
+      }
 
       // Unconditional terrain clearance floor + platform clearance so camera can NEVER clip below ground!
       const terrainAtCam = this.world.getGrottoGroundHeight(this._camPos.x, this._camPos.z);
@@ -2508,6 +2709,8 @@
       }
 
       this.level.update(dt, this.elapsedTime, this.playerPos);
+      this._updateLake(dt);
+      this.album.update(this.playerPos);
       this._updateCamera(dt);
       this.hikers.update(dt);
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, false, this.camera);

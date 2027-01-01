@@ -120,25 +120,33 @@
 
   class Horizon {
     constructor(graph) {
-      const { camp, mountain } = graph.plan, noise = QA.Terrain.noise;
-      this.graph = graph; this.bounds = graph.plan.bounds;
+      const { camp, mountain, overlook } = graph.plan, noise = QA.Terrain.noise;
+      this.graph = graph; this.outline = graph.outline;
       // The mountain keeps its bearing from camp, where the view of it was composed, but
-      // stands three times as far away and is far larger.
-      this.peak = { x: camp.x + (mountain.x - camp.x) * 3, z: camp.z + (mountain.z - camp.z) * 3 };
-      const P = this.peak;
-      const arms = [[.9, 620], [2.6, 700], [4.3, 560]].map(([a, len]) => [Math.cos(a), Math.sin(a), len * .4, len]);
+      // stands well past the last of the ground. It grows with its distance from the first
+      // overlook, so it always fills the same part of the sky there.
+      const along = [mountain.x - camp.x, mountain.z - camp.z], AWAY = 4.7, DRAWN = 3;
+      const at = k => ({ x: camp.x + along[0] * k, z: camp.z + along[1] * k }), from = q => Math.hypot(q.x - overlook.x, q.z - overlook.z);
+      this.peak = at(AWAY);
+      const P = this.peak, big = this.big = from(P) / from(at(DRAWN)) * 1.06;
+      // The gorges that run on past the edge of the ground.
+      this.gorges = graph.falls.slice(1).map(({ line }) => new QA.Terrain.Line(line.points, 420, 40));
+      const arms = [[.9, 620], [2.6, 700], [4.3, 560]].map(([a, len]) => [Math.cos(a), Math.sin(a), len * .4 * big, len * big]);
+      // How far out a point is, as the first region counts it from its own middle.
+      const middles = graph.regions.map(({ bounds: b }) => [(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2]);
+      const spread = (x, z) => middles.reduce((low, [cx, cz, half]) => Math.min(low, Math.hypot(x - cx, z - cz) - half + middles[0][2]), Infinity);
       const spires = [[1120, 175, 120], [1010, 395, 95], [1290, 470, 130], [1190, 20, 90]].map(([sx, sz, w]) => [sx, sz, 1 / (w * w)]);
-      const inv250 = 1 / (250 * 250), inv520 = 1 / (520 * 520), inv820 = 1 / (820 * 820), inv120 = 1 / (120 * 120);
+      const [inv250, inv520, inv820, inv120] = [250, 520, 820, 120].map(w => 1 / (w * big) ** 2), wide = (big * 820) ** 2 * 14;
       const uplift = (x, z) => {
-        const dx0 = x - 2, dz0 = z - 35, r = Math.sqrt(dx0 * dx0 + dz0 * dz0);
+        const r = spread(x, z);
         const wx = x + 160 * noise(x * .0018, z * .0018), wz = z + 160 * noise(x * .0018 + 50, z * .0018);
         let u = .035 + .10 * s(r, 340, 900) * (.6 + .5 * noise(x * .002, z * .002));
         if (r > 1000) u += .46 * s(r, 1000, 2500) * s(noise(wx * .00085 + 4, wz * .00085) * .5 + .5, .22, .74);
         const dwx = wx - P.x, dwz = wz - P.z, d2 = dwx * dwx + dwz * dwz;
         const dnx = x - P.x, dnz = z - P.z, near2 = dnx * dnx + dnz * dnz;
         let mass = 0;
-        if (near2 < 250 * 250 * 14) mass += 2.1 * Math.exp(-near2 * inv250);
-        if (d2 < 820 * 820 * 14) {
+        if (near2 < wide) mass += 2.1 * Math.exp(-near2 * inv250);
+        if (d2 < wide) {
           mass += .62 * Math.exp(-d2 * inv520) + .20 * Math.exp(-d2 * inv820);
           for (let i = 0; i < arms.length; i++) {
             const ar = arms[i], along = dwx * ar[0] + dwz * ar[1];
@@ -162,6 +170,8 @@
         const ldx = (x - LAKE.x) * INV_LAKE_RX, ldz = (z - LAKE.z) * INV_LAKE_RZ;
         const openL = ldx * ldx + ldz * ldz < 5.2 ? s(shoreOf(x, z), 1, 2) : 1;
         const open = openR < openL ? openR : openL;
+        // Nothing rises in a gorge or on its rims, so the country beyond it stands back.
+        for (const line of this.gorges) { const n = line.nearest(x, z); if (n) u *= .1 + .9 * s(n.d, 130, 280); }
         return u * (.06 + .94 * open) * (x < LAKE.x ? .35 + .65 * s(Math.abs(z - LAKE.z), 150, 900) : 1);
       };
       const base = (x, z) => {
@@ -172,20 +182,23 @@
         return riverDist(x, z) < 16 ? _riverY : -1000;
       };
       this.land = new Erosion(uplift, base);
+      // Rivers decide the mountain's shape, but its top stands at one angle over the first overlook.
+      const { h, n, step } = this.land, SUMMIT = .414, goal = overlook.y + SUMMIT * from(P);
+      const cells = [];
+      let tallest = 0;
+      for (let k = 0; k < h.length; k++) {
+        const near = 1 - s(Math.hypot(MID[0] + (k % n + .5) * step - HALF - P.x, MID[1] + ((k / n | 0) + .5) * step - HALF - P.z), 450 * big, 1000 * big);
+        if (near > 0) { cells.push([k, near]); if (near === 1) tallest = Math.max(tallest, h[k]); }
+      }
+      for (const [k, near] of cells) h[k] *= lerp(1, goal / tallest, near);
       this._build();
     }
 
-    edge(dx, dz) {
-      const { minX, maxX, minZ, maxZ } = this.bounds;
-      return Math.min((dx > 0 ? maxX : -minX) / Math.max(1e-6, Math.abs(dx)), (dz > 0 ? maxZ - 35 : 35 - minZ) / Math.max(1e-6, Math.abs(dz)));
-    }
-    // Height at a bearing and a distance past the rim. It leaves the ground's own edge
-    // level with it, and stays low enough near by never to hide what is behind.
-    height(dx, dz, edge, out, preRim = undefined) {
-      const { minX, maxX, minZ, maxZ } = this.bounds, noise = QA.Terrain.noise;
-      const rim = preRim !== undefined ? preRim : (this.graph.getGroundHeight(clamp(dx * edge, minX + .01, maxX - .01), clamp(35 + dz * edge, minZ + .01, maxZ - .01)) ?? 40);
+    // Height outside the edge. It leaves the ground level with it, and stays low enough
+    // near by never to hide what is behind.
+    height(x, z, near = this.outline.nearest(x, z), rim = this.rim(near)) {
+      const noise = QA.Terrain.noise, out = near.d;
       if (out < .5) return rim - .25;
-      const dist = edge + out, x = dx * dist, z = 35 + dz * dist;
       const wx = x + 15 * noise(x * .011, z * .011), wz = z + 15 * noise(x * .011 + 30, z * .011);
       let wild = this.land.at(wx, wz);
       // Finer spurs and gullies than the rivers were worked out on.
@@ -208,38 +221,81 @@
       }
       const ldx = (x - LAKE.x) * INV_LAKE_RX, ldz = (z - LAKE.z) * INV_LAKE_RZ;
       if (ldx * ldx + ldz * ldz < 1.44 && shoreOf(x, z) < 1.02) y = Math.min(y, LAKE.y);
+      for (const line of this.gorges) {
+        const n = line.nearest(x, z);
+        if (!n) continue;
+        // The same floor and walls as inside, under a rim that stands level for a way back.
+        const d = n.d + 22 * noise(x * .012, z * .012) + 7 * noise(x * .05, z * .05), w = n.v(3), brow = 48 + 8 * noise(x * .004, z * .004);
+        y = lerp(Math.max(y, brow), y, s(d, w + 90, 400));
+        y = Math.min(y, lerp(n.v(2), y, .55 * s(d, w, w + 14) + .45 * s(d, w + 34, w + 50)));
+        // The wall sets out from the line it has where the ground ends.
+        y = lerp(y, rim - .25, (1 - s(out, 0, 36)) * (1 - s(n.d, 300, 400)));
+      }
       return y;
+    }
+    rim({ x, z }) { const [u, v] = this.outline.within(x, z, .01); return this.graph.getGroundHeight(u, v) ?? 40; }
+    // How far a point is into a gorge and its bare rims, 0 to 1.
+    bare(x, z) {
+      let k = 0;
+      for (const line of this.gorges) { const n = line.nearest(x, z); if (n) k = Math.max(k, 1 - s(n.d, n.v(3) + 60, n.v(3) + 190)); }
+      return k;
     }
     // Where trees stand, 0 to 1. The painted forest and the planted one share it.
     forest(x, z, y, slope) {
-      if (slope >= .98 || y <= LAKE.y + 1.5 || y >= 275) return 0;
+      if (slope >= .98 || y <= LAKE.y + 1.5 || y >= 275 * this.big) return 0;
       const noise = QA.Terrain.noise, patch = .5 + .5 * noise(x * .0085 + 3, z * .0085);
-      const line = 205 + 90 * (patch - .5);
+      const peak = 1 - s(Math.hypot(x - this.peak.x, z - this.peak.z), 650 * this.big, 1000 * this.big);
+      const line = (205 + 90 * (patch - .5)) * lerp(1, this.big, peak);
       if (y >= line + 25) return 0;
       const fine = .5 + .5 * noise(x * .03, z * .03 + 8);
       const p = s(patch * .88 + fine * .12, .34, .42);
       if (p <= 0) return 0;
       const rFade = (x < -150 && x > -720 && z > 60 && z < 175) ? s(riverDist(x, z), 14, 24) : 1;
-      return p * (1 - s(slope, .62, .98)) * (1 - s(y, line - 55, line + 25)) * s(y, LAKE.y + 1.5, LAKE.y + 6) * rFade;
+      return p * (1 - s(slope, .62, .98)) * (1 - s(y, line - 55, line + 25)) * s(y, LAKE.y + 1.5, LAKE.y + 6) * rFade * (1 - this.bare(x, z));
     }
 
     _build() {
-      const A = 640, R = 124, W = A + 1, count = W * (R + 1), xyz = new Float32Array(count * 3), nor = new Float32Array(count * 3), ink = new Float32Array(count * 3);
+      const A = 960, R = 124, W = A + 1, count = W * (R + 1), xyz = new Float32Array(count * 3), nor = new Float32Array(count * 3), ink = new Float32Array(count * 3);
       const flat = Math.hypot(QA.paint.SUN.x, QA.paint.SUN.z), rise = QA.paint.SUN.y / flat, sx = QA.paint.SUN.x / flat, sz = QA.paint.SUN.z / flat;
-      const { minX, maxX, minZ, maxZ } = this.bounds;
-      const edges = [];
-      for (let i = 0; i <= A; i++) {
-        const a = i % A / A * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a), edge = this.edge(dx, dz);
-        const rim = this.graph.getGroundHeight(clamp(dx * edge, minX + .01, maxX - .01), clamp(35 + dz * edge, minZ + .01, maxZ - .01)) ?? 40;
-        edges.push([dx, dz, edge, rim]);
+      // Rays go out from the middle of the join. Some are spread evenly round the compass and
+      // the rest along the edge, up and down as well as along, so that neither a far side nor
+      // a slanting one is left coarse, and the land meets the ground where the edge runs down a cliff.
+      const [cx, cz] = this.outline.centre, FINE = 7200, turn = [0], points = [];
+      for (let i = 0; i <= FINE; i++) {
+        const a = i / FINE * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a), far = this.outline.reach(dx, dz);
+        const x = cx + dx * far, z = cz + dz * far;
+        points.push([x, z, this.rim({ x, z })]);
       }
+      const gap = i => Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1], 3 * (points[i][2] - points[i - 1][2]));
+      let round = 0;
+      for (let i = 1; i <= FINE; i++) round += gap(i);
+      for (let i = 1; i <= FINE; i++) turn.push(turn[i - 1] + .4 / FINE + .6 * gap(i) / round);
+      const rays = new Float64Array(A + 1);
+      for (let i = 0, k = 1; i <= A; i++) {
+        const want = i / A * turn[FINE];
+        while (k < FINE && turn[k] < want) k++;
+        rays[i] = (k - 1 + clamp((want - turn[k - 1]) / (turn[k] - turn[k - 1]), 0, 1)) / FINE * Math.PI * 2;
+      }
+      // One ray goes to every corner, so that no step cuts across it.
+      for (const { ax, az, bx, bz } of this.outline.sides) for (const [x, z] of [[ax, az], [bx, bz]]) {
+        const a = (Math.atan2(x - cx, cz - z) + Math.PI * 2) % (Math.PI * 2);
+        let near = 1;
+        for (let i = 2; i < A; i++) if (Math.abs(rays[i] - a) < Math.abs(rays[near] - a)) near = i;
+        rays[near] = a;
+      }
+      const edges = Array.from(rays, (a, i) => {
+        const dx = Math.sin(i === A ? 0 : a), dz = -Math.cos(i === A ? 0 : a), edge = this.outline.reach(dx, dz);
+        // Nothing is drawn past the square that was eroded.
+        const lim = Math.min((dx > 0 ? MID[0] + HALF - cx : cx - MID[0] + HALF) / Math.max(1e-6, Math.abs(dx)), (dz > 0 ? MID[1] + HALF - cz : cz - MID[1] + HALF) / Math.max(1e-6, Math.abs(dz)));
+        return [dx, dz, edge, Math.min(1, (lim - edge - 40) / REACH)];
+      });
       const outs = Array.from({ length: R + 1 }, (_, j) => { const t = j / R; return REACH * (.07 * t + .93 * t ** 1.75); });
-      this.rings = { A, R, W, edges, outs, xyz };
+      this.rings = { A, R, W, edges, outs, xyz, rays };
       for (let j = 0; j <= R; j++) {
-        const out = outs[j], rowK = j * W * 3;
+        const rowK = j * W * 3;
         for (let i = 0; i <= A; i++) {
-          const e = edges[i], k = rowK + i * 3, dist = e[2] + out;
-          xyz[k] = e[0] * dist; xyz[k + 1] = i === A ? xyz[rowK + 1] : this.height(e[0], e[1], e[2], out, e[3]); xyz[k + 2] = 35 + e[1] * dist;
+          const e = edges[i], k = rowK + i * 3, dist = e[2] + outs[j] * e[3], x = cx + e[0] * dist, z = cz + e[1] * dist;
+          xyz[k] = x; xyz[k + 1] = i === A ? xyz[rowK + 1] : this.height(x, z); xyz[k + 2] = z;
         }
       }
       const land = this.land;
@@ -265,17 +321,26 @@
           }
           ink[k] = sun < 0 ? 0 : sun > 1 ? 1 : sun;
           ink[k + 1] = this.forest(x, z, y, Math.sqrt(nx * nx + nz * nz) / (ny > .05 ? ny : .05));
-          ink[k + 2] = past;
+          ink[k + 2] = past * (1 - .9 * this.bare(x, z)); // A gorge keeps the colours of the ground it runs out of.
         }
       }
       this.normals = nor; this.ink = ink;
     }
 
+    // A point past the edge: `u` is how far round, 0 to 1, and `out` how far along that ray.
+    place(u, out) {
+      const { A, rays } = this.rings, [cx, cz] = this.outline.centre, i = Math.min(A - 1, u * A | 0), a = lerp(rays[i], rays[i + 1], u * A - i);
+      const dx = Math.sin(a), dz = -Math.cos(a), dist = this.outline.reach(dx, dz) + out;
+      return [cx + dx * dist, cz + dz * dist];
+    }
     // Ground at any point out here, read from the drawn surface itself.
     sample(x, z) {
-      const { A, R, W, outs, xyz } = this.rings, dist = Math.hypot(x, z - 35), dx = x / dist, dz = (z - 35) / dist, out = dist - this.edge(dx, dz);
+      const { A, R, W, outs, xyz, rays, edges } = this.rings, [cx, cz] = this.outline.centre, dist = Math.hypot(x - cx, z - cz), dx = (x - cx) / dist, dz = (z - cz) / dist;
+      const a = (Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2);
+      let i = 0, top = A;
+      while (top - i > 1) { const mid = (i + top) >> 1; if (rays[mid] <= a) i = mid; else top = mid; }
+      const u = (a - rays[i]) / (rays[i + 1] - rays[i]), out = (dist - lerp(edges[i][2], edges[i + 1][2], u)) / lerp(edges[i][3], edges[i + 1][3], u);
       if (!(out > 0) || out >= REACH) return null;
-      const a = (Math.atan2(dx, -dz) / (Math.PI * 2) + 1) % 1 * A, i = Math.min(A - 1, a | 0), u = a - i;
       let j = 0; while (j < R - 1 && outs[j + 1] < out) j++;
       const v = (out - outs[j]) / (outs[j + 1] - outs[j]), k = j * W + i;
       const mix = (from, o) => lerp(lerp(from[k * 3 + o], from[k * 3 + 3 + o], u), lerp(from[(k + W) * 3 + o], from[(k + W) * 3 + 3 + o], u), v);
@@ -287,15 +352,18 @@
       const pos = new THREE.BufferAttribute(xyz, 3), nor = new THREE.BufferAttribute(this.normals, 3), ink = new THREE.BufferAttribute(this.ink, 3);
       const material = paint(`
         float past=ink.z;
-        vec2 w=p.xz+14.*vec2(noise(p.xz*.03),noise(p.xz*.03+40.));
+        // The mountain is painted as if it stood where its size in the sky suggests: the same
+        // snow line, the same woods at its foot and the same air in front of it.
+        float peak=1.-smoothstep(${f6(650 * this.big)},${f6(1000 * this.big)},distance(p.xz,vec2(${f6(this.peak.x)},${f6(this.peak.z)}))), scale=mix(1.,${f6(1 / this.big)},peak), tall=p.y*scale;
+        vec2 w=p.xz*scale+14.*vec2(noise(p.xz*.03),noise(p.xz*.03+40.));
         float big=noise(w*.008), mid=noise(w*.035), small=noise(w*.13), rag=.55*big+.35*mid+.10*small;
         n=normalize(bed);
         float slope=1.-n.y;
-        float rockMask=edge(slope+.14*(rag-.5)+.10*smoothstep(150.,330.,p.y),.30,.02);
+        float rockMask=edge(slope+.14*(rag-.5)+.10*smoothstep(150.,330.,tall),.30,.02);
         vec3 grass=past<.35 ? mix(turf(p.xz,area),vec3(.50,.58,.38),smoothstep(0.,.35,past)) : vec3(.50,.58,.38);
         if(rockMask>.001){
           // Rock in the mountain's own violet grey, in two broad tones.
-          float bedding=p.y+.10*p.x-.06*p.z+70.*(noise(w*.0045)-.5), band=noise(vec2(bedding*.03,2.))*.6+mid*.4;
+          float bedding=tall+(.10*p.x-.06*p.z)*scale+70.*(noise(w*.0045)-.5), band=noise(vec2(bedding*.03,2.))*.6+mid*.4;
           vec3 bare=mix(vec3(.52,.46,.60),vec3(.66,.57,.66),edge(band,.50,.035));
           if(past<.6) bare=mix(bare,rock(p,n,warm),1.-smoothstep(.15,.6,past));
           c=mix(grass,bare,rockMask);
@@ -304,7 +372,7 @@
         float wood=edge(ink.y+.30*(small-.5)+.2*(mid-.5),.45,.04);
         c=mix(c,vec3(.25,.42,.35),wood);
         // Snow lies on what is high and not too steep, and runs down the gullies.
-        float snow=p.y>220. ? edge(p.y+110.*(rag-.5)-190.*slope+40.*(ink.x-.5)*-1.,322.,9.) : 0.;
+        float snow=tall>220. ? edge(tall+110.*(rag-.5)-190.*slope+40.*(ink.x-.5)*-1.,322.,9.) : 0.;
         c=mix(c,vec3(.97,.95,.95),snow);
         float ndl=dot(n,SUN), litBase=edge(ndl+.06*(small-.5),.20,.07);
         float lit=0., hot=0.;
@@ -315,7 +383,7 @@
         vec3 shade=mix(vec3(.50,.55,.78),vec3(.66,.70,.95),snow);
         c*=mix(shade*(.9+.15*n.y),mix(vec3(.98,.94,.90),vec3(1.10,1.03,.92),hot),lit);
         // The river and the lake hold the light of the sky behind them.
-        if(p.x<-178. && p.y<5.){
+        if(p.x<-178. && p.y<5. && p.z>-420.){
           float wet=9e9, lie=0.; ${RIVER.slice(1).map((b, i) => { const a = RIVER[i]; return `{ vec2 a=vec2(${a[0]}.,${a[1]}.),v=vec2(${b[0] - a[0]}.,${b[1] - a[1]}.); float t=clamp(dot(p.xz-a,v)/dot(v,v),0.,1.); wet=min(wet,length(p.xz-a-v*t)-mix(${(5.5 + i * 1.5).toFixed(1)},${(7 + i * 1.5).toFixed(1)},t)); }`; }).join(' ')}
           wet+=5.*(mid-.5);
           float water=max(1.-edge(wet,0.,.8),1.-edge(p.y,${(LAKE.y + .35).toFixed(2)},.12));
@@ -326,7 +394,7 @@
             c=mix(c,pool,water);
           }
         }
-      `, { side: THREE.FrontSide });
+      `, { side: THREE.FrontSide, finish: 'vec3 eye=cameraPosition; gl_FragColor=vec4(air(c,eye+(p-eye)*scale),1.);' });
       const SECTORS = 16, rows = [0, 52, R];
       for (let q = 0; q < SECTORS; q++) for (let b = 0; b < 2; b++) {
         const from = (A / SECTORS) * q, to = (A / SECTORS) * (q + 1), r0 = rows[b], r1 = rows[b + 1];
@@ -366,7 +434,7 @@
     sky(renderer, scene) {
       const { paint } = QA, target = new THREE.WebGLRenderTarget(3072, 1024, { depthBuffer: false, minFilter: THREE.LinearFilter, generateMipmaps: false });
       target.texture.wrapS = THREE.RepeatWrapping;
-      const P = this.peak, summit = Math.atan2(P.x, -(P.z - 35));
+      const P = this.peak, summit = Math.atan2(P.x - 2, -(P.z - 35));
       const artist = new THREE.ShaderMaterial({
         uniforms: paint.uniforms, depthTest: false, depthWrite: false,
         vertexShader: 'varying vec2 at; void main(){ at=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }',

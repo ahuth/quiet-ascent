@@ -528,6 +528,7 @@
     for (let i = 0; i < foliage.length; i++) {
       const item = foliage[i];
       const res = checkHabitat(world, item.type, item.x, item.z);
+      if (item.perched) continue; // It grows on a rock that has its own collider.
       if (!res.ok) {
         errors.push(`Foliage[${i}] (${item.type}) at (${item.x.toFixed(2)}, ${item.z.toFixed(2)}) violates habitat: ${res.reason}`);
       }

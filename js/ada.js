@@ -589,7 +589,19 @@
       }
     }
 
+    // At the oars: a long pull with the back in it, then the arms go out again.
+    row(stroke) {
+      const t = stroke ? stroke.t : 0, { lerp, smoothstep } = THREE.MathUtils, still = !stroke || (!stroke.working && t < .03);
+      const pull = still ? .35 : t < .08 ? 0 : t < .5 ? smoothstep(t, .08, .5) : 1 - smoothstep(t, .5, 1);
+      this.leftArm.rotation.x = this.rightArm.rotation.x = lerp(-1.42, -.72, pull);
+      this.leftArm.rotation.z = lerp(-.06, .34, pull); this.rightArm.rotation.z = -lerp(-.06, .34, pull);
+      this.torso.rotation.x = lerp(.34, -.16, pull);
+      if (this.walkingStick) this.walkingStick.visible = false;
+      this._rowed = true;
+    }
+
     updateAnimation(dt, state) {
+      if (this._rowed) { this._rowed = false; if (this.walkingStick) this.walkingStick.visible = true; }
       const { horizSpeed, vy, grounded, crouching, sliding, longJumping, clambering, sitBlend = 0 } = state;
 
       this.squash += (1 - this.squash) * Math.min(1, dt * 14);
