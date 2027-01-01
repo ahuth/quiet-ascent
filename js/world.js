@@ -285,13 +285,25 @@
     // Open sky, canyon, meadow and deep woods, sampled over the whole map.
     _regions() {
       const n = CELLS, data = new Uint8Array(n * n * 4), g = this.graph, { smoothstep: s } = THREE.MathUtils;
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        // Country past the rim takes after the nearest ground inside it.
-        const [x, z] = g.outline.within(CENTER[0] + ((i + .5) / n - .5) * SPAN, CENTER[1] + ((j + .5) / n - .5) * SPAN), k = (j * n + i) * 4;
-        const { u, v } = g.fallsFrame(x, z); // Only the cave has no sky.
-        data[k] = Math.abs(v) < 6 && u <= 24 ? 255 * (1 - s(u, 6, 10)) : 255;
-        const own = name => 255 * s(g.biome(name, x, z), .30, .62); // Each area is plainly itself, with a short border.
-        data[k + 1] = 255 * s(Math.max(g.biome('canyon', x, z), g.redrock(CENTER[0] + ((i + .5) / n - .5) * SPAN, CENTER[1] + ((j + .5) / n - .5) * SPAN)), .10, .32); data[k + 2] = own('meadow'); data[k + 3] = own('woods');
+      const outline = g.outline, near = { x: 0, z: 0, d: 0 };
+      const { x: fx, z: fz, out: fout } = g.plan.falls, fx0 = fout[0], fx1 = fout[1];
+      const baseX = CENTER[0] - SPAN * .5, baseZ = CENTER[1] - SPAN * .5, step = SPAN / n;
+      for (let j = 0; j < n; j++) {
+        const pz = baseZ + (j + .5) * step;
+        for (let i = 0; i < n; i++) {
+          const px = baseX + (i + .5) * step, k = (j * n + i) * 4;
+          const inside = outline.inside(px, pz);
+          let x = px, z = pz;
+          if (!inside) { outline.nearest(px, pz, near); x = near.x; z = near.z; }
+          const dx = x - fx, dz = z - fz;
+          const u = -(dx * fx0 + dz * fx1), v = dx * -fx1 + dz * fx0;
+          data[k] = Math.abs(v) < 6 && u <= 24 ? 255 * (1 - s(u, 6, 10)) : 255;
+          const cVal = g._sampleBiome(g._canyonGrid, x, z);
+          const canyon = inside ? cVal : Math.max(cVal, g.redrock(px, pz));
+          data[k + 1] = 255 * s(canyon, .10, .32);
+          data[k + 2] = 255 * s(g._sampleBiome(g._meadowGrid, x, z), .30, .62);
+          data[k + 3] = 255 * s(g._sampleBiome(g._woodsGrid, x, z), .30, .62);
+        }
       }
       const texture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
       texture.magFilter = texture.minFilter = THREE.LinearFilter;
@@ -307,16 +319,19 @@
       geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
       const pos = geo.attributes.position, ink = new Float32Array(pos.count * 3);
       this.shoreline = new Float32Array(pos.count);
-      for (let i = 0; i < pos.count; i++) {
-        if (!this.textures) break;
-        const x = pos.getX(i), z = pos.getZ(i);
-        const tDist = trailDist[i], tWidth = trailWidth[i], shore = this.shoreline[i] = graph.shore(x, z);
-        ink[i * 3] = faint[i] ? 1 : clamp(.5 + (tDist - tWidth * .72) / 8, 0, 1);
-        const cWeight = canyon[i];
-        ink[i * 3 + 1] = Math.max(
-          shore < 2.8 ? 1 - s(shore, .3, 1.5 + 1.2 * this._clump(x, z, .3)) : 0,
-          cWeight > 0.001 && tDist > 2 ? .75 * cWeight * s(this._clump(x, z, .07), .52, .72) * s(tDist, 2, 4) : 0
-        );
+      if (this.textures) {
+        const outline = graph.outline;
+        for (let i = 0, o = 0; i < pos.count; i++, o += 3) {
+          const x = at[o], z = at[o + 2];
+          if (!outline.inside(x, z)) { this.shoreline[i] = 30; continue; }
+          const tDist = trailDist[i], tWidth = trailWidth[i], shore = this.shoreline[i] = graph.shore(x, z);
+          ink[o] = faint[i] ? 1 : clamp(.5 + (tDist - tWidth * .72) / 8, 0, 1);
+          const cWeight = canyon[i];
+          ink[o + 1] = Math.max(
+            shore < 2.8 ? 1 - s(shore, .3, 1.5 + 1.2 * this._clump(x, z, .3)) : 0,
+            cWeight > 0.001 && tDist > 2 ? .75 * cWeight * s(this._clump(x, z, .07), .52, .72) * s(tDist, 2, 4) : 0
+          );
+        }
       }
       this.builder.setTerrain(geo, cols);
       this._buildTerrainPerimeterSkirts();
@@ -578,7 +593,8 @@
         vec3 wide=normalize(cross(SUN,cameraPosition-p)); float across=abs(st.x-.5)*2., far=distance(cameraPosition,p);
         float k=(1.-smoothstep(.1,1.,across))*smoothstep(0.,.12,st.y)*(1.-smoothstep(.45,1.,st.y))*smoothstep(5.,13.,far)*(1.-smoothstep(60.,95.,far));
         if(k<.01) discard;
-        k*=sunlight(p,vec3(0.),2.)*(1.-.5*sunlight(p+wide*3.2,vec3(0.),3.)-.5*sunlight(p-wide*3.2,vec3(0.),3.));
+        float lit=sunlight(p,vec3(0.),2.);
+        k*=lit*(1.-.5*sunShadow1(p+wide*3.2)-.5*sunShadow1(p-wide*3.2));
         k*=.8+.2*noise(vec2(st.x*3.+ink.y*9.,time*.12));
         c=vec3(1.,.86,.56)*k*.34;
       `, {
@@ -654,6 +670,7 @@
       });
       this.cliffTop = cliffs.top;
       let before = null;
+      const cliffGeos = [];
       for (const { xyz, ink, st, index, head, tail } of cliffs.sheets) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
@@ -666,7 +683,43 @@
           n.setXYZ(i, a.x, a.y, a.z); before.n.setXYZ(before.tail + i, a.x, a.y, a.z);
         }
         before = { n, tail };
-        const mesh = new THREE.Mesh(g, this.cliffMaterial);
+        cliffGeos.push(g);
+      }
+      // Batch cliff sheets & end-caps into 80m spatial cells to cut ~98 draw calls down to ~20.
+      const cliffCells = new Map();
+      for (const g of cliffGeos) {
+        const p = g.attributes.position.array;
+        if (!p.length) continue;
+        const key = Math.floor(p[0] / 80) * 4096 + Math.floor(p[2] / 80);
+        let list = cliffCells.get(key);
+        if (!list) cliffCells.set(key, list = []);
+        list.push(g);
+      }
+      for (const list of cliffCells.values()) {
+        let totalV = 0, totalI = 0;
+        for (const g of list) { totalV += g.attributes.position.count; totalI += g.index.count; }
+        const posArr = new Float32Array(totalV * 3), norArr = new Float32Array(totalV * 3);
+        const colArr = new Float32Array(totalV * 3), uvArr = new Float32Array(totalV * 2);
+        const idxArr = totalV < 65536 ? new Uint16Array(totalI) : new Uint32Array(totalI);
+        let vOff = 0, iOff = 0;
+        for (const g of list) {
+          const vc = g.attributes.position.count, idx = g.index.array;
+          posArr.set(g.attributes.position.array, vOff * 3);
+          norArr.set(g.attributes.normal.array, vOff * 3);
+          colArr.set(g.attributes.color.array, vOff * 3);
+          uvArr.set(g.attributes.uv.array, vOff * 2);
+          for (let j = 0; j < idx.length; j++) idxArr[iOff++] = idx[j] + vOff;
+          vOff += vc;
+          g.dispose?.();
+        }
+        const merged = new THREE.BufferGeometry();
+        merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+        merged.setAttribute('normal', new THREE.BufferAttribute(norArr, 3));
+        merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+        merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+        merged.setIndex(new THREE.BufferAttribute(idxArr, 1));
+        merged.computeBoundingSphere?.();
+        const mesh = new THREE.Mesh(merged, this.cliffMaterial);
         mesh.matrixAutoUpdate = false;
         this.scene.add(mesh);
       }

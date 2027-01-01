@@ -68,12 +68,23 @@ window.QuietAscent = window.QuietAscent || {};
         const c = Math.cos(o.rotY), s = Math.sin(o.rotY);
         return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => [o.cx + i * o.halfW * c + j * o.halfD * s, o.cz - i * o.halfW * s + j * o.halfD * c]);
       };
-      const covers = (w, points) => points.every(([x, z]) => {
-        const dx = x - w.cx, dz = z - w.cz;
-        if (w.radius) return Math.hypot(dx, dz) < w.radius + SLACK;
-        const c = Math.cos(w.rotY), s = Math.sin(w.rotY);
-        return Math.abs(dx * c - dz * s) < w.halfW + SLACK && Math.abs(dx * s + dz * c) < w.halfD + SLACK;
-      });
+      const covers = (w, points) => {
+        if (w.radius) {
+          const rr = (w.radius + SLACK) ** 2;
+          for (let i = 0; i < 4; i++) {
+            const dx = points[i][0] - w.cx, dz = points[i][1] - w.cz;
+            if (dx * dx + dz * dz >= rr) return false;
+          }
+          return true;
+        }
+        const c = w._c ?? (w._c = Math.cos(w.rotY)), s = w._s ?? (w._s = Math.sin(w.rotY));
+        const hw = w.halfW + SLACK, hd = w.halfD + SLACK;
+        for (let i = 0; i < 4; i++) {
+          const dx = points[i][0] - w.cx, dz = points[i][1] - w.cz;
+          if (Math.abs(dx * c - dz * s) >= hw || Math.abs(dx * s + dz * c) >= hd) return false;
+        }
+        return true;
+      };
       this.kept = [];
       for (const part of this.parts.sort((a, b) => size(b) - size(a))) {
         const levels = footing(part).filter(y => part.maxY > y + STEP && part.minY < y + HEAD);

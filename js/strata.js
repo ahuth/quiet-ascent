@@ -66,21 +66,28 @@
     let bufA = Float32Array.from(h), bufB = Float32Array.from(h);
     const offs = [];
     for (let a = -3; a <= 3; a += 1.5) for (let b = -3; b <= 3; b += 1.5) offs.push(Math.round(a) * cols + Math.round(b));
-    const nOffs = offs.length;
+    const nOffs = offs.length, nSome = some.length;
     const wSum = 2 + 2 * ((1.1 - 1.3 * .2) + (1.1 - 2.6 * .2) + (1.1 - 4 * .2));
     const invWSum = 1 / wSum;
     const w1 = 1.1 - 1.3 * .2, w2 = 1.1 - 2.6 * .2, w3 = 1.1 - 4 * .2;
+    // Precompute wall tangent once per steep cell instead of re-running the 25-tap stencil 6 times.
+    const tangX = new Float32Array(nSome), tangZ = new Float32Array(nSome);
+    for (let si = 0; si < nSome; si++) {
+      const k = some[si];
+      let gx = 0, gz = 0;
+      for (let oi = 0; oi < nOffs; oi++) {
+        const m = k + offs[oi];
+        gx += bufA[m + 1] - bufA[m - 1];
+        gz += bufA[m + cols] - bufA[m - cols];
+      }
+      const len = Math.sqrt(gx * gx + gz * gz) || 1;
+      tangX[si] = -gz / len; tangZ[si] = gx / len;
+    }
     for (let pass = 0; pass < 6; pass++) {
       const from = bufA, to = bufB;
-      for (let si = 0; si < some.length; si++) {
+      for (let si = 0; si < nSome; si++) {
         const k = some[si], i = k % cols, j = (k / cols) | 0;
-        let gx = 0, gz = 0;
-        for (let oi = 0; oi < nOffs; oi++) {
-          const m = k + offs[oi];
-          gx += from[m + 1] - from[m - 1];
-          gz += from[m + cols] - from[m - cols];
-        }
-        const len = Math.sqrt(gx * gx + gz * gz) || 1, tx = -gz / len, tz = gx / len;
+        const tx = tangX[si], tz = tangZ[si];
         let sum = from[k] * 2;
         // Sample at d = 1.3, 2.6, 4 on both sides along tangent (tx, tz)
         let sx = i + tx * 1.3, sz = j + tz * 1.3, xi = sx | 0, zj = sz | 0, u = sx - xi, v = sz - zj, mk = zj * cols + xi;
@@ -110,7 +117,7 @@
     const random = rng(64), beds = [-40], recess = [];
     while (beds[beds.length - 1] < 240) { const thick = random() < .55; beds.push(beds[beds.length - 1] + (thick ? 3.2 + 4.2 * random() : .7 + .9 * random())); recess.push(thick ? .30 * random() : .6 + .5 * random()); }
     const nBeds = beds.length - 1;
-    const cells = new Map(), M = N + 1, BLOCK = 40, BSTRIDE = BLOCK * N + 1;
+    const cells = new Map(), M = N + 1, BLOCK = 80, BSTRIDE = BLOCK * N + 1;
     const ids = new Int32Array(M * M);
     const posArr = pos.array;
     for (let j = 1; j + 2 < rows; j++) {

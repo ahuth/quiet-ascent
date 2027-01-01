@@ -105,6 +105,27 @@
         this.addEdge({ id, waypoints: this.trails[id].points });
       }
       this._trailsList = Object.values(this.trails);
+      // Unified flat spatial grid across all trails so sampleSpine() does 1 array lookup instead of ~20 Map lookups.
+      const ob = this.outline.bounds;
+      this._tMinCX = Math.floor((ob.minX - 40) * 0.0625);
+      this._tMinCZ = Math.floor((ob.minZ - 40) * 0.0625);
+      this._tGridW = Math.floor((ob.maxX + 40) * 0.0625) - this._tMinCX + 1;
+      this._tGridH = Math.floor((ob.maxZ + 40) * 0.0625) - this._tMinCZ + 1;
+      this._trailGrid = new Array(this._tGridW * this._tGridH);
+      for (let ti = 0; ti < this._trailsList.length; ti++) {
+        const line = this._trailsList[ti];
+        for (const [key, list] of line.cells) {
+          const cz = ((key % 4096) + 6144) % 4096 - 2048;
+          const cx = (key - cz) / 4096;
+          const gx = cx - this._tMinCX, gz = cz - this._tMinCZ;
+          if (gx < 0 || gx >= this._tGridW || gz < 0 || gz >= this._tGridH) continue;
+          const idx = gz * this._tGridW + gx;
+          let bucket = this._trailGrid[idx];
+          if (!bucket) this._trailGrid[idx] = bucket = [];
+          bucket.push({ line, list });
+        }
+      }
+      this._hollowLine = this.trails[plan.hollow.trail];
       // A trail nobody keeps has nothing to show for itself.
       for (const id of plan.faint || []) this.trails[id].faint = true;
       this._fellAcross(plan.windfalls);
@@ -113,6 +134,7 @@
         const dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
         return { ax, az, ay, bx, bz, by, dx, dz, invLen2: 1 / len2, invLen: 1 / Math.sqrt(len2), near: v.near, far: v.far };
       });
+      this._minViewY = this._viewsList.reduce((m, v) => Math.min(m, v.ay, v.by), Infinity);
       const cut = {};
       this.gorges = Object.entries(plan.gorges).map(([id, points]) => cut[id] = new T.Line(points, Math.max(60, 46 + Math.max(...points.map(p => p[3])))));
       // The gorge the rope bridge crosses is a fall, along its whole length.
@@ -157,6 +179,13 @@
         const { line } = this.courses.find(c => c.id === water), ends = [from, to].map(p => line.nearest(...p).s);
         return { line, from: Math.min(...ends), to: Math.max(...ends), side: line.nearest(...up).side, height: perch + QA.Moves.jumpHeight + 1 };
       });
+      this._bluffMinX = Infinity; this._bluffMaxX = -Infinity; this._bluffMinZ = Infinity; this._bluffMaxZ = -Infinity;
+      for (const b of this.bluffs) {
+        if (b.line.minX < this._bluffMinX) this._bluffMinX = b.line.minX;
+        if (b.line.maxX > this._bluffMaxX) this._bluffMaxX = b.line.maxX;
+        if (b.line.minZ < this._bluffMinZ) this._bluffMinZ = b.line.minZ;
+        if (b.line.maxZ > this._bluffMaxZ) this._bluffMaxZ = b.line.maxZ;
+      }
       const f = plan.falls;
       this.pools = [
         { ...plan.tarn, wade: false },
@@ -249,20 +278,31 @@
 
     // On the near side of a leap. A bluff belongs to the far side and stops at the water.
     _beforeLeap(x, z) {
-      return this.leaps.some(({ line, side }) => { const n = line.nearest(x, z); return n && n.side !== side; });
+      const leaps = this.leaps, hit = this._hit;
+      for (let i = 0; i < leaps.length; i++) {
+        const n = leaps[i].line.nearest(x, z, hit);
+        if (n && n.side !== leaps[i].side) return true;
+      }
+      return false;
     }
 
     // How far a point belongs to a bluff, from 0 to 1. Its steep face gives no footing.
     bluffWeight(x, z) {
-      const { smoothstep: s } = MU;
+      if (x < this._bluffMinX || x > this._bluffMaxX || z < this._bluffMinZ || z > this._bluffMaxZ) return 0;
+      const { smoothstep: s } = MU, bluffs = this.bluffs, hit = this._hit;
       let k = 0;
-      for (const b of this.bluffs) {
-        const n = b.line.nearest(x, z);
-        if (n && n.side === b.side) k = Math.max(k, s(n.s, b.from - 4, b.from) * (1 - s(n.s, b.to, b.to + 4)) * (1 - s(n.d, n.v(3) + 8, n.v(3) + 14)));
+      for (let i = 0; i < bluffs.length; i++) {
+        const b = bluffs[i], n = b.line.nearest(x, z, hit);
+        if (n && n.side === b.side) {
+          const w = n.v(3);
+          const v = s(n.s, b.from - 4, b.from) * (1 - s(n.s, b.to, b.to + 4)) * (1 - s(n.d, w + 8, w + 14));
+          if (v > k) k = v;
+        }
       }
       if (!k || this._beforeLeap(x, z)) return 0;
-      for (const { line, s: at } of this.leaps) {
-        const n = line.nearest(x, z);
+      const leaps = this.leaps;
+      for (let i = 0; i < leaps.length; i++) {
+        const { line, s: at } = leaps[i], n = line.nearest(x, z, hit);
         if (n) k *= s(Math.abs(n.s - at), 3, 6.5);
       }
       return k;
@@ -461,25 +501,25 @@
 
     sampleSpine(x, z, out = null) {
       let best = Infinity, faint = false, y = 0, width = 1.6, wSum = 0, ySum = 0, sSum = 0;
-      const cellKey = Math.floor(x * 0.0625) * 4096 + Math.floor(z * 0.0625);
-      const trails = this._trailsList;
-      for (let ti = 0; ti < trails.length; ti++) {
-        const line = trails[ti];
-        const list = line.cells.get(cellKey);
-        if (!list) continue;
-        const pts = line.points, axA = line.ax, azA = line.az, vxA = line.vx, vzA = line.vz, invA = line.invLen2;
-        for (let idx = 0; idx < list.length; idx++) {
-          const i = list[idx];
-          const rx = x - axA[i], rz = z - azA[i];
-          const vx = vxA[i], vz = vzA[i];
-          let t = (rx * vx + rz * vz) * invA[i];
-          if (t < 0) t = 0; else if (t > 1) t = 1;
-          const dx = rx - vx * t, dz = rz - vz * t;
-          const d = Math.sqrt(dx * dx + dz * dz);
-          const dp1 = d + 1, dp2 = dp1 * dp1, w = 1 / (dp2 * dp2 * dp2);
-          const a = pts[i], b = pts[i + 1];
-          wSum += w; ySum += w * (a[2] + (b[2] - a[2]) * t); sSum += w * (a[3] + (b[3] - a[3]) * t);
-          if (d < best) { best = d; faint = !!line.faint; }
+      const gx = Math.floor(x * 0.0625) - this._tMinCX, gz = Math.floor(z * 0.0625) - this._tMinCZ;
+      const entries = gx >= 0 && gx < this._tGridW && gz >= 0 && gz < this._tGridH ? this._trailGrid[gz * this._tGridW + gx] : null;
+      if (entries) {
+        for (let ei = 0; ei < entries.length; ei++) {
+          const { line, list } = entries[ei];
+          const pts = line.points, axA = line.ax, azA = line.az, vxA = line.vx, vzA = line.vz, invA = line.invLen2;
+          for (let idx = 0; idx < list.length; idx++) {
+            const i = list[idx];
+            const rx = x - axA[i], rz = z - azA[i];
+            const vx = vxA[i], vz = vzA[i];
+            let t = (rx * vx + rz * vz) * invA[i];
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const dx = rx - vx * t, dz = rz - vz * t;
+            const d = Math.sqrt(dx * dx + dz * dz);
+            const dp1 = d + 1, dp2 = dp1 * dp1, w = 1 / (dp2 * dp2 * dp2);
+            const a = pts[i], b = pts[i + 1];
+            wSum += w; ySum += w * (a[2] + (b[2] - a[2]) * t); sSum += w * (a[3] + (b[3] - a[3]) * t);
+            if (d < best) { best = d; faint = !!line.faint; }
+          }
         }
       }
       if (wSum) { y = ySum / wSum; width = sSum / wSum; }
@@ -490,7 +530,8 @@
 
     sculpt(x, z, surveyH, cacheOut = null, cacheIdx = 0) {
       const { smoothstep: s, lerp, clamp } = MU, { noise } = QA.Terrain, plan = this.plan, hit = this._hit;
-      const canyon = this.biome('canyon', x, z), woods = this.biome('woods', x, z);
+      const canyon = this._biomeGrid ? this._sampleBiome(this._canyonGrid, x, z) : this.biome('canyon', x, z);
+      const woods = this._biomeGrid ? this._sampleBiome(this._woodsGrid, x, z) : this.biome('woods', x, z);
       const relief = (1.7 * noise(x * .036, z * .036) + .9 * noise(x * .085 + 9, z * .085)) * (1 + .55 * woods)
         + .28 * noise(x * .24, z * .24 + 5);
       let h = surveyH + relief;
@@ -520,8 +561,10 @@
         const f = dip / bed - Math.floor(dip / bed);
         h += .82 * rock * bed * (s(f, .52, .95) - f);
       }
-      const ceiling = this.sightCeiling(x, z) - 2.4 + 1.2 * noise(x * .09, z * .09);
-      if (h > ceiling) h = ceiling + Math.min(.5, (h - ceiling) * .05);
+      if (h > this._minViewY - 3.6) {
+        const ceiling = this.sightCeiling(x, z) - 2.4 + 1.2 * noise(x * .09, z * .09);
+        if (h > ceiling) h = ceiling + Math.min(.5, (h - ceiling) * .05);
+      }
 
       // The point breaks off in a cliff below the bench.
       const ox = Math.abs(x - plan.overlook.x);
@@ -674,7 +717,7 @@
     // How far up the bank of the hollow a point is. The floor runs level under the
     // rock, which needs the room to stand out, and beyond the crest the ground eases back to the woods.
     hollow(x, z, outObj = null) {
-      const { trail, end, half } = this.plan.hollow, n = this.trails[trail].nearest(x, z, this._hit);
+      const { end, half } = this.plan.hollow, n = this._hollowLine.nearest(x, z, this._hit);
       if (!n || n.s > end) return null;
       const { smoothstep: s, lerp } = MU;
       let i = 1;
@@ -698,7 +741,9 @@
 
     // A cliff with a slot running back into it. js/features.js roofs the slot.
     _sculptFalls(x, z, h) {
-      const { smoothstep: s, lerp } = MU, f = this.plan.falls, { u, v } = this.fallsFrame(x, z);
+      const { smoothstep: s, lerp } = MU, f = this.plan.falls;
+      if (Math.abs(x - f.x) > 65 || Math.abs(z - f.z) > 65) return h;
+      const { u, v } = this.fallsFrame(x, z);
       if (Math.abs(u) > 45 || Math.abs(v) > 40) return h;
       const n = QA.Terrain.noise(x * .17, z * .17), side = Math.abs(v), floor = f.pool + .3;
       const apron = Math.max(side - (u > 4 ? 3 : 8.5), -u - 9, u - 22);
@@ -718,6 +763,22 @@
       const trailDist = new Float32Array(count).fill(99), trailWidth = new Float32Array(count), canyon = new Float32Array(count), faint = new Uint8Array(count);
       const cache = { trailDist, trailWidth, canyon, faint }, index = (x, z) => Math.round((z - minZ) / cell) * cols + Math.round((x - minX) / cell);
       this.grid = { cols, rows, h, trailDist, trailWidth, canyon, faint, live };
+      // Biomes transition smoothly over 15-40m; pre-sample on a 4m grid for 16x faster bake & region map.
+      const bStep = 4, bW = Math.ceil((maxX - minX) / bStep) + 1, bH = Math.ceil((maxZ - minZ) / bStep) + 1;
+      this._bMinX = minX; this._bMinZ = minZ; this._bW = bW; this._bH = bH; this._bStep = bStep;
+      const cGrid = this._canyonGrid = new Float32Array(bW * bH);
+      const wGrid = this._woodsGrid = new Float32Array(bW * bH);
+      const mGrid = this._meadowGrid = new Float32Array(bW * bH);
+      for (let j = 0; j < bH; j++) {
+        const bz = minZ + j * bStep, row = j * bW;
+        for (let i = 0; i < bW; i++) {
+          const bx = minX + i * bStep;
+          cGrid[row + i] = this.biome('canyon', bx, bz);
+          wGrid[row + i] = this.biome('woods', bx, bz);
+          mGrid[row + i] = this.biome('meadow', bx, bz);
+        }
+      }
+      this._biomeGrid = true;
       // Thin-plate survey is smooth across 20-50m spot spacing; sample on a 4m grid and bilinearly interpolate.
       const step = 4;
       this.surveys = this.regions.map(({ bounds: b, spots }, r) => {
@@ -741,7 +802,8 @@
         line.points.forEach((p, i) => { p[3] = Math.max(...foot.slice(Math.max(0, i - 2), i + 3)); });
       }
       this.regions.forEach(({ bounds: b }, r) => {
-        const others = this.regions.map((_, o) => o).filter(o => o !== r);
+        const others = [];
+        for (let o = 0; o < this.regions.length; o++) if (o !== r) others.push({ idx: o, b: this.regions[o].bounds });
         const reach = near && near.outline.own[r].reduce((low, o) => Math.max(low, o.minZ), -Infinity) + JOIN;
         for (let z = b.minZ; z <= b.maxZ; z += cell) {
           const row = index(b.minX, z);
@@ -751,23 +813,54 @@
             for (const key of Object.keys(this.grid)) if (this.grid[key].length) this.grid[key].set(near.grid[key].subarray(from, from + cols), row);
             continue;
           }
+          // Pre-filter overlapping regions for this Z row.
+          let rowOther = -1, rowMinX = 1e9, rowMaxX = -1e9;
+          for (let oi = 0; oi < others.length; oi++) {
+            const ob = others[oi].b;
+            if (z >= ob.minZ && z <= ob.maxZ) { rowOther = others[oi].idx; rowMinX = ob.minX; rowMaxX = ob.maxX; break; }
+          }
+          const liveZ = z < b.maxZ;
           for (let x = b.minX, k = row; x <= b.maxX; x += cell, k++) {
-            live[k] = live[k] || x < b.maxX && z < b.maxZ ? 1 : 0;
+            if (!live[k] && liveZ && x < b.maxX) live[k] = 1;
             let ground = level(r, x, z);
-            const shared = others.find(o => { const q = this.regions[o].bounds; return x >= q.minX && x <= q.maxX && z >= q.minZ && z <= q.maxZ; });
-            if (shared !== undefined) {
-              if (shared < r) continue; // Already shaped with that region.
-              ground = lerp(level(shared, x, z), ground, this.outline.share(r, x, z));
+            if (rowOther >= 0 && x >= rowMinX && x <= rowMaxX) {
+              if (rowOther < r) continue; // Already shaped with that region.
+              ground = lerp(level(rowOther, x, z), ground, this.outline.share(r, x, z));
             }
             h[k] = this.sculpt(x, z, ground, cache, k);
           }
         }
       });
       // Past the edge the ground is carried out level, so nothing there counts as a cliff.
-      if (this.regions.length > 1) for (let k = 0; k < count; k++) {
-        const x = minX + k % cols * cell, z = minZ + (k / cols | 0) * cell;
-        if (!this.outline.inside(x, z)) { const [u, v] = this.outline.within(x, z); h[k] = h[index(u, v)]; }
+      if (this.regions.length > 1) {
+        const rects = this.outline.rects;
+        for (let j = 0; j < rows; j++) {
+          const z = minZ + j * cell, row = j * cols;
+          // Find X bounds of rects covering this z to skip interior cells fast.
+          let inMinX = 1e9, inMaxX = -1e9;
+          for (let ri = 0; ri < rects.length; ri++) {
+            const rc = rects[ri];
+            if (z >= rc.minZ && z <= rc.maxZ) {
+              if (rc.minX < inMinX) inMinX = rc.minX;
+              if (rc.maxX > inMaxX) inMaxX = rc.maxX;
+            }
+          }
+          for (let i = 0; i < cols; i++) {
+            const x = minX + i * cell;
+            if (x >= inMinX && x <= inMaxX && this.outline.inside(x, z)) continue;
+            const [u, v] = this.outline.within(x, z);
+            h[row + i] = h[index(u, v)];
+          }
+        }
       }
+    }
+
+    _sampleBiome(grid, x, z) {
+      const u = (x - this._bMinX) * 0.25, v = (z - this._bMinZ) * 0.25;
+      const i = u <= 0 ? 0 : u >= this._bW - 2 ? this._bW - 2 : (u | 0);
+      const j = v <= 0 ? 0 : v >= this._bH - 2 ? this._bH - 2 : (v | 0);
+      const fx = u - i, fz = v - j, k = j * this._bW + i, w = this._bW;
+      return (grid[k] * (1 - fx) + grid[k + 1] * fx) * (1 - fz) + (grid[k + w] * (1 - fx) + grid[k + w + 1] * fx) * fz;
     }
 
     // The exact triangle under a point, using the diagonal of PlaneGeometry.

@@ -7,7 +7,7 @@
   // shows it, as the distance there is wider than the country. It closes in once Ada is over the pass.
   const BORDER = QA.landscape.regions[0].bounds.minZ;
   const SWAP = `uniform vec2 swap; float swapAt(vec4 seat){ return seat.z>${BORDER.toFixed(1)} ? swap.x : swap.y; }`;
-  uniforms.swap = { value: new THREE.Vector2(1e4, 165) };
+  uniforms.swap = { value: new THREE.Vector2(1e4, 125) };
   const CELL = i => [i % 4 / 4 + .010, ((i >> 2) + 1) / 2 - .020, .230, -.460]; // u, v at the foot, width, height
 
   function rng(seed) { let a = seed; return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -203,11 +203,11 @@
 
     _materials() {
       const wind = (high) => `{ float gust=sin(time*1.1+seat.x*.21+seat.z*.17)*.6+sin(time*2.3+seat.x)*.25; float y_=${high}; p.xz+=vec2(.8,.45)*gust*y_*y_*.012*seat.w; }`;
-      this.near = paint(`float beam=sunlight(p,normalize(bed)*5.,5.); leafOrBark(normalize(bed),ink.z>.5?bark:.3+.7*clamp(tone*.72+.42*ink.x-.10+.22*(thin-.5),0.,1.),beam,area);
-      if(ink.z>.5 && giant(own)){ float up=self.y*50., shade=.5-.5*dot(normalize(bed).xz,normalize(SUN.xz));
+      this.near = paint(`vec3 nb=normalize(bed); float beam=(ink.z>.5 && dot(nb,SUN)<-.15) ? 0. : sunlight(p,nb*5.,5.); leafOrBark(nb,ink.z>.5?bark:.3+.7*clamp(tone*.72+.42*ink.x-.10+.22*(thin-.5),0.,1.),beam,area);
+      if(ink.z>.5 && giant(own)){ float up=self.y*50., shade=.5-.5*dot(nb.xz,normalize(SUN.xz));
         // Moss is one growth from the foot, higher on the shaded side, and its edge runs up the ridges of the bark. Above it the trunk is bare.
         float line=.3+1.9*shade*shade+1.8*noise(vec2(st.x*9.,own.x*7.))*shade+1.7*(noise(vec2(st.x*44.,up*.25))-.5)+1.3*(noise(vec2(st.x*110.,up*.5))-.5);
-        c=mix(c,mix(c,moss(p.xz+up)*mix(vec3(.55,.62,.70),vec3(.94,.92,.84),beam*edge(dot(normalize(bed),SUN),.1,.1)),.82),edge(line-up,0.,.3)); }`, {
+        c=mix(c,mix(c,moss(p.xz+up)*mix(vec3(.55,.62,.70),vec3(.94,.92,.84),beam*edge(dot(nb,SUN),.1,.1)),.82),edge(line-up,0.,.3)); }`, {
         alphaToCoverage: true,
         declare: 'attribute vec4 seat, look; flat varying vec4 own; flat varying float thin, kept; varying vec3 self; ' + SWAP,
         vertex: `kept=1.-smoothstep(-4.,16.,distance(seat.xz,cameraPosition.xz)-swapAt(seat)); float co=cos(look.x),si=sin(look.x); mat3 turn=mat3(co,0.,si,0.,1.,0.,-si,0.,co); self=position; thin=hash(vec2(float(gl_VertexID/6),look.x));
@@ -315,7 +315,7 @@
     _near() {
       for (const kind of this.kinds) {
         const cells = new Map();
-        for (const d of kind.list) { const key = Math.floor(d[0] / 80) * 64 + Math.floor(d[2] / 80); if (!cells.has(key)) cells.set(key, []); cells.get(key).push(d); }
+        for (const d of kind.list) { const key = Math.floor(d[0] / 48) * 128 + Math.floor(d[2] / 48); if (!cells.has(key)) cells.set(key, []); cells.get(key).push(d); }
         for (const list of cells.values()) {
           const mesh = this._batch(list, kind.model, this.near);
           mesh.renderOrder = 1;
@@ -325,6 +325,7 @@
           (this.cells ??= []).push({ mesh, face, home: list[0][2] > BORDER, x: mesh.geometry.boundingSphere.center.x, z: mesh.geometry.boundingSphere.center.z, r: mesh.geometry.boundingSphere.radius });
         }
       }
+      this._reflVis = [];
     }
 
     // Forest past the rim: single trees close by, then stands. The slopes behind are painted
@@ -354,6 +355,30 @@
       for (const c of this.cells) {
         const d = Math.hypot(c.x - x, c.z - z), at = c.home ? home : near;
         c.mesh.visible = d - c.r < at + 16; c.face.visible = d + c.r > at - 22;
+      }
+    }
+
+    // During planar lake reflections, render all trees as 1-quad portraits instead of 3D fluted boughs.
+    setReflectionMode(on) {
+      if (!this.cells) return;
+      if (on) {
+        this._savedSwapX = uniforms.swap.value.x;
+        this._savedSwapY = uniforms.swap.value.y;
+        uniforms.swap.value.set(0, 0);
+        const vis = this._reflVis;
+        vis.length = this.cells.length * 2;
+        for (let i = 0; i < this.cells.length; i++) {
+          const c = this.cells[i];
+          vis[i * 2] = c.mesh.visible; vis[i * 2 + 1] = c.face.visible;
+          c.mesh.visible = false; c.face.visible = true;
+        }
+      } else {
+        uniforms.swap.value.set(this._savedSwapX, this._savedSwapY);
+        const vis = this._reflVis;
+        for (let i = 0; i < this.cells.length; i++) {
+          const c = this.cells[i];
+          c.mesh.visible = vis[i * 2]; c.face.visible = vis[i * 2 + 1];
+        }
       }
     }
 

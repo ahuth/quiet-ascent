@@ -38,7 +38,7 @@
       const noise = QA.Terrain.noise;
       let n = 128, h = new Float32Array(n * n);
       for (let k = 0; k < n * n; k++) h[k] = 20 + 9 * noise(k % n * .31, (k / n | 0) * .31);
-      for (const [size, years] of [[128, 40], [256, 8]]) {
+      for (const [size, years] of [[128, 40], [256, 5]]) {
         if (size !== n) { h = this._finer(h, n); n = size; }
         h = this._age(h, n, years, uplift, base);
       }
@@ -131,10 +131,20 @@
       const P = this.peak, big = this.big = from(P) / from(at(DRAWN)) * 1.06;
       // The gorges that run on past the edge of the ground.
       this.gorges = graph.falls.slice(1).map(({ line }) => new QA.Terrain.Line(line.points, 420, 40));
+      this._hit = new QA.Terrain.LineHit(null, 0, 0, 0, 1, 0);
+      this._near = { x: 0, z: 0, d: 0 };
       const arms = [[.9, 620], [2.6, 700], [4.3, 560]].map(([a, len]) => [Math.cos(a), Math.sin(a), len * .4 * big, len * big]);
       // How far out a point is, as the first region counts it from its own middle.
       const middles = graph.regions.map(({ bounds: b }) => [(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2]);
-      const spread = (x, z) => middles.reduce((low, [cx, cz, half]) => Math.min(low, Math.hypot(x - cx, z - cz) - half + middles[0][2]), Infinity);
+      const baseHalf = middles[0][2], nMid = middles.length;
+      const spread = (x, z) => {
+        let low = Infinity;
+        for (let i = 0; i < nMid; i++) {
+          const m = middles[i], d = Math.hypot(x - m[0], z - m[1]) - m[2] + baseHalf;
+          if (d < low) low = d;
+        }
+        return low;
+      };
       const spires = [[1120, 175, 120], [1010, 395, 95], [1290, 470, 130], [1190, 20, 90]].map(([sx, sz, w]) => [sx, sz, 1 / (w * w)]);
       const [inv250, inv520, inv820, inv120] = [250, 520, 820, 120].map(w => 1 / (w * big) ** 2), wide = (big * 820) ** 2 * 14;
       const uplift = (x, z) => {
@@ -171,7 +181,7 @@
         const openL = ldx * ldx + ldz * ldz < 5.2 ? s(shoreOf(x, z), 1, 2) : 1;
         const open = openR < openL ? openR : openL;
         // Nothing rises in a gorge or on its rims, so the country beyond it stands back.
-        for (const line of this.gorges) { const n = line.nearest(x, z); if (n) u *= .1 + .9 * s(n.d, 130, 280); }
+        for (let i = 0; i < this.gorges.length; i++) { const n = this.gorges[i].nearest(x, z, this._hit); if (n) u *= .1 + .9 * s(n.d, 130, 280); }
         return u * (.06 + .94 * open) * (x < LAKE.x ? .35 + .65 * s(Math.abs(z - LAKE.z), 150, 900) : 1);
       };
       const base = (x, z) => {
@@ -196,9 +206,9 @@
 
     // Height outside the edge. It leaves the ground level with it, and stays low enough
     // near by never to hide what is behind.
-    height(x, z, near = this.outline.nearest(x, z), rim = this.rim(near)) {
+    height(x, z, near = this.outline.nearest(x, z, this._near), rim = undefined) {
       const noise = QA.Terrain.noise, out = near.d;
-      if (out < .5) return rim - .25;
+      if (out < .5) return (rim ?? this.rim(near)) - .25;
       const wx = x + 15 * noise(x * .011, z * .011), wz = z + 15 * noise(x * .011 + 30, z * .011);
       let wild = this.land.at(wx, wz);
       // Finer spurs and gullies than the rivers were worked out on.
@@ -207,11 +217,12 @@
         for (let o = 0, a = .0085, m = 30; o < 4; o++, a *= 2.3, m *= .42) wild += rough * m * (1 - 2 * Math.abs(noise(x * a + o * 9, z * a)));
       }
       let y = wild;
-      if (out < 430) {
-        const near = rim - 10 * s(out, 10, 150) + 7 * noise(x * .013, z * .013) * s(out, 0, 60) + 2.5 * noise(x * .05, z * .05) * s(out, 0, 20);
-        y = lerp(near, wild, s(out, 50, 430));
-      }
       if (out < 900) {
+        if (rim === undefined) rim = this.rim(near);
+        if (out < 430) {
+          const nearH = rim - 10 * s(out, 10, 150) + 7 * noise(x * .013, z * .013) * s(out, 0, 60) + 2.5 * noise(x * .05, z * .05) * s(out, 0, 20);
+          y = lerp(nearH, wild, s(out, 50, 430));
+        }
         const roof = (rim > 44 ? rim : 44) + 4 + .055 * out;
         if (y > roof) y = lerp(Math.min(y, roof + 9 * Math.log(1 + (y - roof) / 9)), y, s(out, 450, 900));
       }
@@ -221,15 +232,15 @@
       }
       const ldx = (x - LAKE.x) * INV_LAKE_RX, ldz = (z - LAKE.z) * INV_LAKE_RZ;
       if (ldx * ldx + ldz * ldz < 1.44 && shoreOf(x, z) < 1.02) y = Math.min(y, LAKE.y);
-      for (const line of this.gorges) {
-        const n = line.nearest(x, z);
+      for (let gi = 0; gi < this.gorges.length; gi++) {
+        const n = this.gorges[gi].nearest(x, z, this._hit);
         if (!n) continue;
         // The same floor and walls as inside, under a rim that stands level for a way back.
         const d = n.d + 22 * noise(x * .012, z * .012) + 7 * noise(x * .05, z * .05), w = n.v(3), brow = 48 + 8 * noise(x * .004, z * .004);
         y = lerp(Math.max(y, brow), y, s(d, w + 90, 400));
         y = Math.min(y, lerp(n.v(2), y, .55 * s(d, w, w + 14) + .45 * s(d, w + 34, w + 50)));
         // The wall sets out from the line it has where the ground ends.
-        y = lerp(y, rim - .25, (1 - s(out, 0, 36)) * (1 - s(n.d, 300, 400)));
+        if (out < 36 && n.d < 400) y = lerp(y, (rim ?? this.rim(near)) - .25, (1 - s(out, 0, 36)) * (1 - s(n.d, 300, 400)));
       }
       return y;
     }
@@ -237,7 +248,7 @@
     // How far a point is into a gorge and its bare rims, 0 to 1.
     bare(x, z) {
       let k = 0;
-      for (const line of this.gorges) { const n = line.nearest(x, z); if (n) k = Math.max(k, 1 - s(n.d, n.v(3) + 60, n.v(3) + 190)); }
+      for (let i = 0; i < this.gorges.length; i++) { const n = this.gorges[i].nearest(x, z, this._hit); if (n) k = Math.max(k, 1 - s(n.d, n.v(3) + 60, n.v(3) + 190)); }
       return k;
     }
     // Where trees stand, 0 to 1. The painted forest and the planted one share it.
@@ -255,12 +266,12 @@
     }
 
     _build() {
-      const A = 960, R = 124, W = A + 1, count = W * (R + 1), xyz = new Float32Array(count * 3), nor = new Float32Array(count * 3), ink = new Float32Array(count * 3);
+      const A = 720, R = 84, W = A + 1, count = W * (R + 1), xyz = new Float32Array(count * 3), nor = new Float32Array(count * 3), ink = new Float32Array(count * 3);
       const flat = Math.hypot(QA.paint.SUN.x, QA.paint.SUN.z), rise = QA.paint.SUN.y / flat, sx = QA.paint.SUN.x / flat, sz = QA.paint.SUN.z / flat;
       // Rays go out from the middle of the join. Some are spread evenly round the compass and
       // the rest along the edge, up and down as well as along, so that neither a far side nor
       // a slanting one is left coarse, and the land meets the ground where the edge runs down a cliff.
-      const [cx, cz] = this.outline.centre, FINE = 7200, turn = [0], points = [];
+      const [cx, cz] = this.outline.centre, FINE = 4800, turn = [0], points = [];
       for (let i = 0; i <= FINE; i++) {
         const a = i / FINE * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a), far = this.outline.reach(dx, dz);
         const x = cx + dx * far, z = cz + dz * far;
@@ -395,7 +406,7 @@
           }
         }
       `, { side: THREE.FrontSide, finish: 'vec3 eye=cameraPosition; gl_FragColor=vec4(air(c,eye+(p-eye)*scale),1.);' });
-      const SECTORS = 16, rows = [0, 52, R];
+      const SECTORS = 16, rows = [0, 36, R];
       for (let q = 0; q < SECTORS; q++) for (let b = 0; b < 2; b++) {
         const from = (A / SECTORS) * q, to = (A / SECTORS) * (q + 1), r0 = rows[b], r1 = rows[b + 1];
         const index = new Uint32Array((r1 - r0) * (to - from) * 6);

@@ -46,7 +46,9 @@
       this.vx = new Float64Array(segs);
       this.vz = new Float64Array(segs);
       this.invLen2 = new Float64Array(segs);
-      this.cells = new Map();
+      const cellMap = new Map();
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      let minCX = 1e9, maxCX = -1e9, minCZ = 1e9, maxCZ = -1e9;
       for (let i = 0; i < segs; i++) {
         const a = this.points[i], b = this.points[i + 1];
         const vx = b[0] - a[0], vz = b[1] - a[1], len2 = vx * vx + vz * vz;
@@ -54,23 +56,44 @@
         this.vx[i] = vx; this.vz[i] = vz;
         this.invLen2[i] = 1 / (len2 || 1);
         this.arc[i + 1] = this.arc[i] + Math.sqrt(len2);
-        const x0 = Math.floor((Math.min(a[0], b[0]) - reach) * 0.0625);
-        const x1 = Math.floor((Math.max(a[0], b[0]) + reach) * 0.0625);
-        const z0 = Math.floor((Math.min(a[1], b[1]) - reach) * 0.0625);
-        const z1 = Math.floor((Math.max(a[1], b[1]) + reach) * 0.0625);
+        const loX = a[0] < b[0] ? a[0] : b[0], hiX = a[0] > b[0] ? a[0] : b[0];
+        const loZ = a[1] < b[1] ? a[1] : b[1], hiZ = a[1] > b[1] ? a[1] : b[1];
+        if (loX < minX) minX = loX; if (hiX > maxX) maxX = hiX;
+        if (loZ < minZ) minZ = loZ; if (hiZ > maxZ) maxZ = hiZ;
+        const x0 = Math.floor((loX - reach) * 0.0625);
+        const x1 = Math.floor((hiX + reach) * 0.0625);
+        const z0 = Math.floor((loZ - reach) * 0.0625);
+        const z1 = Math.floor((hiZ + reach) * 0.0625);
+        if (x0 < minCX) minCX = x0; if (x1 > maxCX) maxCX = x1;
+        if (z0 < minCZ) minCZ = z0; if (z1 > maxCZ) maxCZ = z1;
         for (let x = x0; x <= x1; x++)
           for (let z = z0; z <= z1; z++) {
             const key = x * 4096 + z;
-            let bucket = this.cells.get(key);
-            if (!bucket) this.cells.set(key, bucket = []);
+            let bucket = cellMap.get(key);
+            if (!bucket) cellMap.set(key, bucket = []);
             bucket.push(i);
           }
       }
+      this.cells = cellMap;
+      this._minCX = minCX; this._minCZ = minCZ;
+      this._gridW = maxCX >= minCX ? maxCX - minCX + 1 : 0;
+      this._gridH = maxCZ >= minCZ ? maxCZ - minCZ + 1 : 0;
+      this._grid = new Array(this._gridW * this._gridH);
+      for (const [key, bucket] of cellMap) {
+        const cz = ((key % 4096) + 6144) % 4096 - 2048;
+        const cx = (key - cz) / 4096;
+        this._grid[(cz - minCZ) * this._gridW + (cx - minCX)] = bucket;
+      }
+      this.minX = minX - reach; this.maxX = maxX + reach;
+      this.minZ = minZ - reach; this.maxZ = maxZ + reach;
       this.length = this.arc[segs];
     }
 
     nearest(x, z, out = null) {
-      const list = this.cells.get(Math.floor(x * 0.0625) * 4096 + Math.floor(z * 0.0625));
+      if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return null;
+      const cx = Math.floor(x * 0.0625) - this._minCX, cz = Math.floor(z * 0.0625) - this._minCZ;
+      if (cx < 0 || cx >= this._gridW || cz < 0 || cz >= this._gridH) return null;
+      const list = this._grid[cz * this._gridW + cx];
       if (!list) return null;
       const ax = this.ax, az = this.az, vxA = this.vx, vzA = this.vz, invA = this.invLen2;
       let best = this.reach2, at = -1, bt = 0;
@@ -182,6 +205,7 @@
       this.centre = [(inner.minX + inner.maxX) / 2, (inner.minZ + inner.maxZ) / 2];
       // Ground that belongs to one region alone.
       this.own = rects.map(r => rects.reduce((parts, o) => o === r ? parts : parts.flatMap(p => without(p, o)), [r]));
+      this._near = { x: 0, z: 0, d: 0 };
     }
     inside(x, z) {
       for (const r of this.rects) if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
@@ -190,19 +214,30 @@
     // Metres in from the edge, exact up to `far`, or negative outside.
     depth(x, z, far = 20) {
       let deep = -Infinity;
-      for (const r of this.rects) deep = Math.max(deep, Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z));
+      const rects = this.rects;
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const m = Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z);
+        if (m > deep) deep = m;
+      }
       if (deep > far) return deep;
-      const d = this.nearest(x, z).d;
+      const d = this.nearest(x, z, this._near).d;
       return deep >= 0 ? d : -d;
     }
     // The closest point of the edge.
-    nearest(x, z) {
+    nearest(x, z, out = null) {
       let d2 = Infinity, px = 0, pz = 0;
-      for (const { ax, az, bx, bz } of this.sides) {
-        const u = clamp(x, ax, bx), v = clamp(z, az, bz), e = (x - u) ** 2 + (z - v) ** 2;
+      const sides = this.sides;
+      for (let i = 0; i < sides.length; i++) {
+        const { ax, az, bx, bz } = sides[i];
+        const u = x < ax ? ax : x > bx ? bx : x;
+        const v = z < az ? az : z > bz ? bz : z;
+        const dx = x - u, dz = z - v, e = dx * dx + dz * dz;
         if (e < d2) { d2 = e; px = u; pz = v; }
       }
-      return { x: px, z: pz, d: Math.sqrt(d2) };
+      const d = Math.sqrt(d2);
+      if (out) { out.x = px; out.z = pz; out.d = d; return out; }
+      return { x: px, z: pz, d };
     }
     // The same point, brought just inside if it is out.
     within(x, z, inset = 0) {

@@ -42,17 +42,37 @@
         groups.get(key).push(mesh);
       }
       for (const meshes of groups.values()) {
-        const data = { position: [], normal: [], uv: [] };
-        if (meshes[0].geometry.attributes.color) data.color = [];
+        const hasColor = !!meshes[0].geometry.attributes.color;
+        const prepared = [];
+        let totalVerts = 0;
         for (const mesh of meshes) {
           mesh.updateMatrix();
           const g = (mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry).applyMatrix4(mesh.matrix);
-          for (const name in data) for (const v of g.attributes[name].array) data[name].push(v);
+          prepared.push(g);
+          totalVerts += g.attributes.position.count;
           this.scene.remove(mesh);
         }
+        const pos = new Float32Array(totalVerts * 3), nor = new Float32Array(totalVerts * 3), uv = new Float32Array(totalVerts * 2);
+        const col = hasColor ? new Float32Array(totalVerts * 3) : null;
+        let vOff = 0;
+        for (const g of prepared) {
+          const vc = g.attributes.position.count;
+          pos.set(g.attributes.position.array, vOff * 3);
+          nor.set(g.attributes.normal.array, vOff * 3);
+          uv.set(g.attributes.uv.array, vOff * 2);
+          if (col) col.set(g.attributes.color.array, vOff * 3);
+          vOff += vc;
+          g.dispose?.();
+        }
         const g = new THREE.BufferGeometry();
-        for (const name in data) g.setAttribute(name, new THREE.Float32BufferAttribute(data[name], name === 'uv' ? 2 : 3));
-        this.scene.add(new THREE.Mesh(g, meshes[0].material));
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        g.computeBoundingSphere?.();
+        const merged = new THREE.Mesh(g, meshes[0].material);
+        merged.matrixAutoUpdate = false;
+        this.scene.add(merged);
       }
     }
 

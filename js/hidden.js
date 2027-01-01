@@ -4,7 +4,7 @@
 (function (QA) {
   const NEAR = 120;      // Metres. Closer than this everything is drawn, so nothing can be seen to appear.
   const SPECK = .0035;   // Radius over distance: about four pixels across.
-  const BLOCK = 8, SLACK = 2, EACH_FRAME = 60, UNSEEN = 2, SEEN = 1; // The last two are layer masks.
+  const BLOCK = 8, SLACK = 2, EACH_FRAME = 120, UNSEEN = 2, SEEN = 1; // The last two are layer masks.
 
   class Hidden {
     constructor(scene, graph, moving) {
@@ -18,7 +18,7 @@
         for (let v = j * k; v <= Math.min(rows - 1, (j + 1) * k); v++) for (let u = i * k; u <= Math.min(cols - 1, (i + 1) * k); u++) low = Math.min(low, h[v * cols + u]);
         this.low[j * this.w + i] = low - SLACK;
       }
-      this.things = []; this.next = 0; this.eye = new THREE.Vector3(1e9, 0, 0);
+      this.things = []; this.next = 0; this.eye = new THREE.Vector3(1e9, 0, 0); this._stale = 0;
       const skip = new Set(moving), box = new THREE.Box3(), ball = new THREE.Sphere();
       const gather = o => {
         if (skip.has(o)) return;
@@ -35,14 +35,25 @@
     }
 
     update(eye, all = false) {
+      const { things } = this;
+      if (!things.length) return;
+      const moved2 = this.eye.distanceToSquared(eye);
       // Carried somewhere else, or a picture that has to be right at once
-      if (this.eye.distanceToSquared(eye) > 400) all = true;
-      this.eye.copy(eye);
-      const { things } = this, n = all ? things.length : Math.min(things.length, EACH_FRAME);
+      if (moved2 > 400) all = true;
+      if (all) {
+        this.eye.copy(eye);
+        this._stale = 0;
+        for (let i = 0; i < things.length; i++) things[i].o.layers.mask = this.sees(eye, things[i]) ? SEEN : UNSEEN;
+        return;
+      }
+      if (moved2 > 0.04) { this.eye.copy(eye); this._stale = things.length; }
+      if (this._stale <= 0) return;
+      const n = Math.min(this._stale, EACH_FRAME);
       for (let i = 0; i < n; i++) {
         this.next = (this.next + 1) % things.length;
-        const t = things[this.next]; t.o.layers.mask = this.sees(eye, t) ? SEEN : UNSEEN;
+        const t = things[this.next]; t.o.layers.mask = this.sees(this.eye, t) ? SEEN : UNSEEN;
       }
+      this._stale -= n;
     }
 
     sees(eye, t) {

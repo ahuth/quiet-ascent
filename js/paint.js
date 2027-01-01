@@ -58,6 +58,14 @@
       if(all(lessThan(abs(s-.5),vec3(.499)))) return lit*smoothstep(.22,.78,(texture(sunMap${i},s+vec3(-.7,-.35,0)*k)+texture(sunMap${i},s+vec3(.35,-.75,0)*k)+texture(sunMap${i},s+vec3(.75,.35,0)*k)+texture(sunMap${i},s+vec3(-.35,.75,0)*k))*.25);`).join('\n      ')}
       return lit;
     }
+    // Lightweight 1-tap shadow test (no cloud noise) for flanking volumetric checks.
+    float sunShadow1(vec3 p){
+      if(shadowOn<.5) return 1.;
+      vec4 at=vec4(p+SUN*.08,1.); vec3 s;
+      ${regions.map((_, i) => `s=(sunMatrix${i}*at).xyz;
+      if(all(lessThan(abs(s-.5),vec3(.499)))) return texture(sunMap${i},s);`).join('\n      ')}
+      return 1.;
+    }
     // Two flat tones and a thin warm one where the sun strikes square. Shade is blue
     // under the trees and plum in the canyon, and never black.
     vec3 cel(vec3 c,vec3 n,float beam,float hollow,vec4 area){

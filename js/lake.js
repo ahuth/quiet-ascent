@@ -8,10 +8,40 @@
 
   // ------------------------------------------------------------------ WATER
   const drops = Array.from({ length: DROPS }, () => ({ x: 0, y: 0, z: -99, w: 0, toArray(out, at) { out[at] = this.x; out[at + 1] = this.y; out[at + 2] = this.z; out[at + 3] = this.w; } }));
-  let next = 0, clock = 0;
+  const activeDrops = { value: 0 };
+  let clock = 0;
   const hull = new V(0, 999, 0); // Where the boat lies, and which way it points
   // Something touches the water. Each ring runs outward and fades by itself.
-  function drop(x, z, strength = 1) { const d = drops[next++ % DROPS]; d.x = x; d.y = z; d.z = clock; d.w = strength; }
+  function drop(x, z, strength = 1) {
+    let slot = activeDrops.value;
+    if (slot < DROPS) {
+      activeDrops.value = slot + 1;
+    } else {
+      // Reuse the oldest active drop when full.
+      let oldest = 0, minT = drops[0].z;
+      for (let i = 1; i < DROPS; i++) if (drops[i].z < minT) { minT = drops[i].z; oldest = i; }
+      slot = oldest;
+    }
+    const d = drops[slot];
+    d.x = x; d.y = z; d.z = clock; d.w = strength;
+  }
+  function tick(time) {
+    clock = time;
+    let n = activeDrops.value;
+    if (n === 0) return;
+    let write = 0;
+    for (let i = 0; i < n; i++) {
+      const age = time - drops[i].z;
+      if (age >= 0 && age <= LIFE) {
+        if (write !== i) {
+          const dst = drops[write], src = drops[i];
+          dst.x = src.x; dst.y = src.y; dst.z = src.z; dst.w = src.w;
+        }
+        write++;
+      }
+    }
+    activeDrops.value = write;
+  }
 
   const surface = `
     { // The boat is dry inside.
@@ -21,7 +51,8 @@
     }
     vec3 eye=cameraPosition-p; float far=length(eye); vec3 v=-eye/far;
     vec2 g=.0035*vec2(noise(p.xz*.55+time*.10)-.5,noise(p.zx*.50-time*.08)-.5); // Hardly a breath.
-    if(far<150.) for(int i=0;i<${DROPS};i++){
+    if(far<150. && activeDrops>0) for(int i=0;i<${DROPS};i++){
+      if(i>=activeDrops) break;
       vec4 d=drops[i]; float age=time-d.z; if(age<0.||age>${LIFE}.) continue;
       vec2 to=p.xz-d.xy; float r=length(to), front=.15+age*1.15, x=r-front; if(x>1.3||x<-2.2) continue;
       float a=d.w*exp(-age*.42)*(1.-smoothstep(${LIFE - 3}.,${LIFE}.,age))/(1.+.32*r)*exp(-x*x*(x>0.?2.6:.75));
@@ -43,15 +74,21 @@
 
   function water() {
     const { paint } = QA;
-    const own = { drops: { value: drops }, mirror: { value: null }, mirrorAt: { value: new THREE.Matrix4() }, mirrored: { value: 0 }, hull: { value: hull } };
-    const material = paint(surface, { head: `uniform vec4 drops[${DROPS}]; uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float mirrored; uniform vec3 hull;`, uniforms: { ...paint.uniforms, ...own } });
+    const own = { drops: { value: drops }, activeDrops, mirror: { value: null }, mirrorAt: { value: new THREE.Matrix4() }, mirrored: { value: 0 }, hull: { value: hull } };
+    const material = paint(surface, { head: `uniform vec4 drops[${DROPS}]; uniform int activeDrops; uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float mirrored; uniform vec3 hull;`, uniforms: { ...paint.uniforms, ...own } });
     return material;
   }
 
   // The country seen from under the water, drawn only while the lake is in view and near.
   function surfaceMesh(world, geometry) {
     const lake = geometry.lake, mesh = new THREE.Mesh(geometry, water()), { uniforms } = mesh.material;
-    const under = new THREE.PerspectiveCamera(), target = new THREE.WebGLRenderTarget(4, 4, { samples: 0 }), size = new THREE.Vector2(), view = new THREE.Vector3(), look = new THREE.Vector3(), plane = new THREE.Plane(), clip = new THREE.Vector4(), q = new THREE.Vector4();
+    const under = new THREE.PerspectiveCamera(), target = new THREE.WebGLRenderTarget(4, 4, { samples: 0 });
+    const size = new THREE.Vector2(), view = new THREE.Vector3(), look = new THREE.Vector3();
+    const plane = new THREE.Plane(), clip = new THREE.Vector4(), q = new THREE.Vector4();
+    const camQuat = new THREE.Quaternion(), planeN = new V(0, 1, 0);
+    const lastPos = new V(1e9, 0, 0), lastQuat = new THREE.Quaternion(), lastHull = new V(1e9, 0, 0);
+    let lastRenderTime = -99, hasFrame = false;
+    const wasVis = [];
     target.texture.encoding = THREE.sRGBEncoding; target.texture.generateMipmaps = false;
     uniforms.mirror.value = target.texture;
     let busy = false;
@@ -60,26 +97,49 @@
       if (busy || !camera.isPerspectiveCamera) return;
       view.setFromMatrixPosition(camera.matrixWorld);
       const away = Math.max(0, lake.shore(view.x, view.z)) + Math.max(0, view.y - lake.level - 20) * .6;
-      const near = uniforms.mirrored.value = 1 - MU.smoothstep(away, 60, 110);
+      const near = uniforms.mirrored.value = 1 - MU.smoothstep(away, 45, 85);
       if (near <= 0 || view.y < lake.level + .02) { uniforms.mirrored.value = 0; return; }
+      camera.getWorldQuaternion(camQuat);
+      renderer.getDrawingBufferSize(size);
+      // Cap reflection resolution to 640px wide (max half-res) for 3-4x less fill-rate on HiDPI screens.
+      const w = Math.max(4, Math.min(size.x >> 1, 640));
+      const h = Math.max(4, Math.round(w * size.y / Math.max(1, size.x)));
+      const resized = target.width !== w || target.height !== h;
+      if (resized) { target.setSize(w, h); hasFrame = false; }
+      // Skip re-rendering the reflection when camera and boat are completely still (refresh periodically for clouds/smoke).
+      if (hasFrame && clock - lastRenderTime < 0.16 &&
+        view.distanceToSquared(lastPos) < 1e-5 &&
+        Math.abs(camQuat.dot(lastQuat)) > 0.999999 &&
+        hull.distanceToSquared(lastHull) < 1e-5) {
+        return;
+      }
       busy = true;
-      renderer.getDrawingBufferSize(size); const w = Math.max(4, size.x >> 1), h = Math.max(4, size.y >> 1);
-      if (target.width !== w || target.height !== h) target.setSize(w, h);
+      lastPos.copy(view); lastQuat.copy(camQuat); lastHull.copy(hull); lastRenderTime = clock; hasFrame = true;
       // The same eye, as far below the surface as it is above it.
       look.set(0, 0, -1).applyMatrix4(camera.matrixWorld); look.y = 2 * lake.level - look.y;
       under.position.set(view.x, 2 * lake.level - view.y, view.z);
-      under.up.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())); under.up.y *= -1; under.up.negate();
+      under.up.set(0, 1, 0).applyQuaternion(camQuat); under.up.y *= -1; under.up.negate();
       under.lookAt(look); under.near = camera.near; under.far = camera.far; under.updateMatrixWorld(); under.projectionMatrix.copy(camera.projectionMatrix);
       uniforms.mirrorAt.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(under.projectionMatrix).multiply(under.matrixWorldInverse);
       // Nothing below the surface belongs in the picture.
-      plane.set(new V(0, 1, 0), -lake.level + .02).applyMatrix4(under.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+      plane.set(planeN.set(0, 1, 0), -lake.level + .02).applyMatrix4(under.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
       const m = under.projectionMatrix.elements;
       q.set((Math.sign(clip.x) + m[8]) / m[0], (Math.sign(clip.y) + m[9]) / m[5], -1, (1 + m[10]) / m[14]);
       clip.multiplyScalar(2 / clip.dot(q)); m[2] = clip.x; m[6] = clip.y; m[10] = clip.z + 1; m[14] = clip.w;
-      const before = renderer.getRenderTarget(), hide = world.underfoot || [], was = hide.map(o => o.visible);
-      mesh.visible = false; for (const o of hide) o.visible = false;
+      const before = renderer.getRenderTarget();
+      const underfoot = world.underfoot || [], shafts = world.shafts || [];
+      const nUnder = underfoot.length, nShafts = shafts.length;
+      wasVis.length = nUnder + nShafts;
+      mesh.visible = false;
+      for (let i = 0; i < nUnder; i++) { wasVis[i] = underfoot[i].visible; underfoot[i].visible = false; }
+      for (let i = 0; i < nShafts; i++) { wasVis[nUnder + i] = shafts[i].visible; shafts[i].visible = false; }
+      // Use lightweight tree portraits instead of 3D fluted boughs in the rippled reflection.
+      world.flora?.setReflectionMode(true);
       renderer.setRenderTarget(target); renderer.state.buffers.depth.setMask(true); renderer.clear(); renderer.render(scene, under); renderer.setRenderTarget(before);
-      mesh.visible = true; hide.forEach((o, i) => { o.visible = was[i]; });
+      world.flora?.setReflectionMode(false);
+      mesh.visible = true;
+      for (let i = 0; i < nUnder; i++) underfoot[i].visible = wasVis[i];
+      for (let i = 0; i < nShafts; i++) shafts[i].visible = wasVis[nUnder + i];
       busy = false;
     };
     return mesh;
@@ -168,12 +228,23 @@
       const { world, level, lake } = this, { pier } = level; let best = null, least = Infinity;
       const offer = (x, y, z, cost) => { if (cost < least) { least = cost; best = new V(x, y, z); } };
       if (pier) { const p = pier.nearest(this.x, this.z); if (p.d < HULL.long / 2 + .9) offer(p.x, pier.y, p.z, p.d - 1); }
+      // Pre-filter colliders near the boat once instead of scanning all 15,000+ colliders 120 times.
+      const nearWalls = [], reach = STEP + 5;
+      for (const w of this.level.wallColliders) {
+        const wr = w.radius ?? Math.hypot(w.halfW, w.halfD);
+        if (Math.abs(w.cx - this.x) < reach + wr && Math.abs(w.cz - this.z) < reach + wr && w.maxY > lake.level) nearWalls.push({ w, r: wr + .4 });
+      }
       for (let r = 1.5; r <= STEP; r += .45) for (let i = 0; i < 20; i++) {
         const a = i * Math.PI / 10, x = this.x + Math.sin(a) * r, z = this.z + Math.cos(a) * r, y = world.getGrottoGroundHeight(x, z);
         if (y === null || y < lake.level + .06 || y > lake.level + 1.7 || pier?.inside(x, z, .5) > 0 || world.graph.barred(x, z) || world.getWaterLevel(x, z) !== null) continue;
         const slope = world.getTerrainGradient(x, z)?.slope;
         if (!(slope < .8)) continue;
-        if (this.level.wallColliders.some(w => Math.hypot(w.cx - x, w.cz - z) < (w.radius ?? Math.hypot(w.halfW, w.halfD)) + .4 && w.maxY > y + .1)) continue;
+        let blocked = false;
+        for (let k = 0; k < nearWalls.length; k++) {
+          const nw = nearWalls[k];
+          if (nw.w.maxY > y + .1 && Math.hypot(nw.w.cx - x, nw.w.cz - z) < nw.r) { blocked = true; break; }
+        }
+        if (blocked) continue;
         offer(x, y, z, r + slope);
       }
       return best;
@@ -306,5 +377,5 @@
     buildLake() { if (this.plan.pier) this.dock(this.plan.pier); if (this.plan.keepsake) this.keepsake(this.plan.keepsake); },
   });
 
-  QA.Lake = { drop, surfaceMesh, Rowboat, WADE, tick(time) { clock = time; }, drops };
+  QA.Lake = { drop, surfaceMesh, Rowboat, WADE, tick, drops };
 })(window.QuietAscent);
