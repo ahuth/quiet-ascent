@@ -122,9 +122,10 @@ requires no explicit quest or waypoint system.
 - **Make difficulty geographically meaningful.** A difficult
   creek route should feel difficult because of the creek's
   natural characteristics.
-- **Keep failure proportionate.** Minor mistakes should cause
-  minor setbacks. Significant falls or hazards can return the
-  player to a campsite.
+- **Keep failure local.** Let Ada leap onto explorable terrain from
+  any height. Hazardous water, gorge falls and world boundaries
+  return her to nearby safe ground. A failed crossing costs the
+  attempt. Returning to camp is a player choice.
 - **Make campsites meaningful milestones.** They represent rest,
   safety, progress, and geographical transition.
 

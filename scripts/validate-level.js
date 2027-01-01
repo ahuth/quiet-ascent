@@ -406,11 +406,13 @@
       ada: { group: { position: new Vector3() }, triggerSquash() {} },
     });
     for (let i = 0; i < fps * 6 && !t.respawning; i++) t._updatePlayer(1 / fps);
-    if (!t.respawning || !t.recoveryPos || (kind === 'creek') !== (t.splashY != null)) {
+    if (!t.respawning || !t.recoveryPos || (kind !== 'bridge') !== (t.splashY != null)) {
       errors.push(`No local retry at ${kind} ${fps} Hz, ended ${[t.playerPos.x, t.playerPos.y, t.playerPos.z].map(n => n.toFixed(1))}`);
       return;
     }
     t._advanceRespawn(1);
+    t.input = { moveX: 0, moveZ: 0 };
+    for (let i = 0; i < fps && !t.respawning; i++) t._updatePlayer(1 / fps);
     if (t.respawning || Math.hypot(t.playerPos.x - x, t.playerPos.z - z) > 16) errors.push('Retry is far from ' + kind);
   }
   function fallAt(fps, x, z, height = 3) {
@@ -476,10 +478,8 @@
     }
   }
   for (const fps of [30, 60, 120]) {
-    const deep = fallAt(fps, plan.tarn.x, plan.tarn.z);
-    if (!deep.respawning || deep.recoveryPos) errors.push(`No camp return in tarn at ${fps} Hz`);
-    deep._advanceRespawn(1);
-    if (deep.playerPos.distanceTo(deep.currentCamp.spawnPos) > .01) errors.push('Tarn retry missed camp');
+    // Walk into the tarn from the campsite side and recover on the same bank.
+    slip('tarn', 58, plan.tarn.z, plan.tarn.x, plan.tarn.z, fps);
 
     const stream = fallAt(fps, 104, 6);
     if (!stream.respawning || !stream.recoveryPos || stream.splashY == null)
@@ -496,6 +496,16 @@
     const y = ground(x, z), drop = fallAt(fps, x, z, 25);
     if (drop.respawning || !drop.grounded || Math.abs(drop.playerPos.y - y) > .1)
       errors.push(`Cannot land a long dry drop at ${fps} Hz`);
+
+    const leap = fallAt(fps, overlook.x, overlook.z, 1);
+    leap.input = { moveX: 0, moveZ: -1, jumpPressed: true, jumpHeld: true };
+    for (let i = 0; i < fps * 5 && !leap.respawning; i++) {
+      leap._updatePlayer(1 / fps);
+      leap.input.jumpPressed = false;
+      if (leap.grounded && leap.playerPos.y < overlook.y - 8) break;
+    }
+    if (leap.respawning || !leap.grounded || leap.playerPos.y >= overlook.y - 8)
+      errors.push(`Overlook leap failed at ${fps} Hz, ended at ${JSON.stringify(leap.playerPos)}`);
 
     plunge(fps);
     slip('bridge', ...bridge.from, ...bridge.to, fps);

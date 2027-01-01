@@ -263,7 +263,6 @@
 
     getGrottoGroundHeight(x, z) { return this.graph.getGroundHeight(x, z); }
     getHazardWaterLevel(x, z, groundY) { return this.graph.getWaterLevel(x, z, groundY, 'hazard'); }
-    getDeepWaterLevel(x, z, groundY) { return this.graph.getWaterLevel(x, z, groundY, 'deep'); }
     getWaterLevel(x, z, precomputedGroundY) { return this.graph.getWaterLevel(x, z, precomputedGroundY); }
 
     getTerrainGradient(x, z, eps = 0.65) {

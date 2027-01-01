@@ -688,7 +688,7 @@
             index.push(r, q, r + 1, r + 1, q, q + 1);
           }
         });
-        add(xyz, uv, ink, index, wade ? 'marsh' : 'stream');
+        add(xyz, uv, ink, index, wade ? 'marsh' : 'hazard');
       }
       for (const p of this.pools) {
         const xyz = [p.x, p.level, p.z], uv = [p.x, p.z], ink = [0, 0, 0], index = [], n = 48;
@@ -699,7 +699,7 @@
           xyz.push(x, p.level, z); uv.push(x, z); ink.push(0, 1, 0);
           index.push(0, 1 + (i + 1) % n, 1 + i);
         }
-        add(xyz, uv, ink, index, p.wade ? 'marsh' : 'deep');
+        add(xyz, uv, ink, index, p.wade ? 'marsh' : 'hazard');
       }
       return surfaces;
     }

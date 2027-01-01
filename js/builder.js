@@ -886,11 +886,10 @@
     getWaterLevel(x, z, groundY, filter = null) {
       const flows=this.flowCells?.get(waterCellKey(x,z));
       if (flows) {
-        // Take the highest surface. Where a brook meets the creek, the deep water decides.
+        // Use the highest matching surface at confluences.
         let top=null;
         for (const sample of flows) {
           if (filter && sample.kind === 'marsh') continue;
-          if (filter === 'deep' && sample.kind !== 'deep') continue;
           const height=sample(x,z);
           if (height!==null && (groundY==null || height>groundY) && (top===null || height>top)) top=height;
         }

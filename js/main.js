@@ -1413,7 +1413,7 @@
         if (dx * dx + dz * dz <= camp.triggerRadius * camp.triggerRadius && dy < 2.8) {
           if (this.currentCamp.id !== camp.id) {
             this.currentCamp = camp;
-            this.safeGround = null;
+            this.safeGround = camp.spawnPos.clone();
             if (camp.id > this.highestCampId) {
               this.highestCampId = camp.id;
               this._saveProgress(this.highestCampId, camp.name);
@@ -1969,10 +1969,7 @@
       if (waterY !== null && (landedY ?? this.playerPos.y) <= waterY) {
         this.sound.playSplash(Math.min(1.2, 0.45 + Math.abs(this.playerVel.y) * 0.06));
         this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
-        // At a stream mouth, deep standing water takes priority once Ada touches it.
-        const deepY = this.world.getDeepWaterLevel(this.playerPos.x, this.playerPos.z, grottoY);
-        if (deepY !== null && (landedY ?? this.playerPos.y) <= deepY) this._triggerRespawn();
-        else this._triggerRespawn(this.safeGround, waterY);
+        this._triggerRespawn(this.safeGround, waterY);
         return;
       }
 
@@ -2043,9 +2040,7 @@
       // Gentle respawn if Ada falls off the outer rim
       const edge = plan.bounds;
       const fellOffWorldEdge = p.y < -15 || p.x < edge.minX + 3 || p.x > edge.maxX - 3 ||
-        p.z < edge.minZ + 3 || p.z > edge.maxZ - 3 || this.world.graph.vistas.some(v =>
-        p.x > v.lipX && p.y < v.lipY - 5 && this.world.graph.vistaWeight(v, p.x, p.z) > 0
-      );
+        p.z < edge.minZ + 3 || p.z > edge.maxZ - 3;
       if (fellInChasm || fellOffWorldEdge) {
         this._triggerRespawn(this.safeGround);
         return;
