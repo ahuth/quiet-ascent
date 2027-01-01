@@ -2,7 +2,7 @@
 // stands bedded, jointed rock in front of the slope. The rock is measured from the ground
 // it covers, so a wall always meets its foot, follows its bank and closes over its crest.
 (function (QA) {
-  const { clamp, lerp } = THREE.MathUtils;
+  const { clamp, lerp, smoothstep } = THREE.MathUtils;
   const REACH = 7.2, STEP = .3; // How far into a bank to look for its crest, and how finely.
   const FRONT = .45;            // No rock stands nearer than this to where Ada is stopped.
   const DIP = [.05, -.035];     // The same tilt as the beds painted on the ground.
@@ -109,22 +109,27 @@
     for (const line of trace(graph)) {
       const path = rail(graph, line);
       if (path.length < 3) continue;
-      const big = masses(rand, 4.6, 4.2, 1.3), small = masses(rand, 2.1, 1.8, .42);
+      // A wall is a few big plain slabs. Only here and there is it broken into smaller
+      // blocks, and the long quiet stretches between are what make those worth seeing.
+      const slabs = masses(rand, 7, 5.5, 1.7), blocks = masses(rand, 1.9, 2.3, .75), from = rand() * 99;
+      const broken = (u, y) => smoothstep(noise(u * .075 + from, y * .11), .12, .42);
+      const mass = (u, y) => slabs(u, y) + blocks(u, y) * broken(u, y);
       // Joints: where the wall is split from foot to crest, and how high each part stands.
       const joints = [];
-      for (let u = 0; u < path.length; u += 2 + 6.5 * rand() ** 1.3) joints.push({ u, lean: (rand() - .5) * .3, deep: .35 + rand() * .75, wide: .25 + rand() * .3, crown: rand() < .4 ? .5 + 1.2 * rand() : .35 * rand(), push: .5 * rand() });
+      for (let u = 0; u < path.length; u += 2.5 + 12 * rand() ** 1.5) joints.push({ u, lean: (rand() - .5) * .3, deep: .35 + rand() * .75, wide: .25 + rand() * .3, crown: rand() < .4 ? .5 + 1.2 * rand() : .35 * rand(), push: .5 * rand() });
 
       const columns = [];
-      for (let u = 0, k = 0; u <= path.length; u += .7) {
+      for (let u = 0, k = 0, near = 0; u <= path.length; u += lerp(.7, .5, near)) {
+        near = smoothstep(graph.biome('woods', ...path.at(u, 0)), .3, .6);
         while (k + 1 < joints.length && joints[k + 1].u < u) k++;
-        columns.push(column(path, u, joints[k], joints[k + 1] || joints[k], big, small));
+        columns.push(column(path, u, joints[k], joints[k + 1] || joints[k], mass, near));
       }
       weave(columns);
     }
 
     // One vertical line of the wall. Every point stands in front of the ground at its
     // own height, so the slope behind can never show through.
-    function column(path, u, joint, after, big, small) {
+    function column(path, u, joint, after, mass, near) {
       // Look no further than the middle of the rock, or two sides of a spur would cross.
       const bank = [];
       for (let d = 0, last = -Infinity; d <= REACH; d += STEP) {
@@ -138,7 +143,7 @@
       const reach = y => { const i = bank.findIndex(h => h >= y); return i < 0 ? far : Math.max(0, i - 1) * STEP; };
       const [mx, mz] = path.at(u, 1), size = Math.min(1, rise / 5);
       const dip = DIP[0] * mx + DIP[1] * mz + 1.3 * noise(u * .09, 3) + .5 * noise(u * .4, 9);
-      const lip = crest + joint.crown * size, n = Math.max(3, Math.round((lip - foot + .7) / .7)), points = [];
+      const lip = crest + joint.crown * size, n = Math.max(3, Math.round((lip - foot + .7) / lerp(.7, .5, near))), points = [];
       for (let r = 0; r <= n; r++) {
         const inner = r > 0 && r < n, y = foot - .7 + (lip - foot + .7) * (r + (inner ? (rand() - .5) * .35 : 0)) / n;
         // Between ledges a bed stands upright, over the foot of its own stretch of slope.
@@ -147,8 +152,11 @@
         let split = 0;
         for (const j of [joint, after]) split = Math.max(split, j.deep * (1 - Math.abs(u - j.u - j.lean * (y - foot)) / j.wide));
         const wear = r === n ? .3 : 0;
-        const d = stand - .3 - size * (joint.push + big(u, y) + small(u, y)) + size * split + wear;
-        points.push({ u: u + (inner ? (rand() - .5) * .12 : 0), y, d: clamp(d, FRONT, Math.max(FRONT, slope - .12)) });
+        const relief = joint.push + mass(u, y), most = Math.max(FRONT, slope - .12);
+        // Where the rock has no room to stand out, its shape is pressed into what room there is.
+        const least = FRONT + Math.min(most - FRONT, 1.1) * clamp(1 - relief / 1.9 + split * .5, 0, 1);
+        const d = Math.max(least, stand - .3 - size * relief + size * split + wear);
+        points.push({ u: u + (inner ? (rand() - .5) * .12 : 0), y, d: Math.min(d, most) });
       }
       const back = Math.min(far + .3, reach(crest - .05) + 1.2);
       points.push({ u, y: lip + .05, d: Math.max(back, points[n].d + .3) }, { u, y: crest - 1.5, d: Math.max(back, points[n].d + .3) });

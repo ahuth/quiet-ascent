@@ -302,6 +302,33 @@ html, body {
   cursor: default;
 }
 
+.loading-bar {
+  width: min(220px, 70%);
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 248, 236, 0.14);
+  transition: opacity 0.35s ease;
+}
+
+/* Creeps while the scripts arrive. js/main.js carries it on from .1. */
+.loading-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent-warm);
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: loadingArrive 3s ease-out forwards;
+}
+
+#loading-screen.ready .loading-bar {
+  opacity: 0;
+}
+
+@keyframes loadingArrive {
+  to { transform: scaleX(0.1); }
+}
+
 .loading-status {
   min-height: 1.4em;
   font-size: 0.78rem;

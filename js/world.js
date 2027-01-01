@@ -22,11 +22,15 @@
     // The trail is one clear pale ribbon, with a darker lip where the turf stops.
     float off=ink.x*8.-4.+(mark-.5)*.7, worn=1.-edge(off,0.,.10);
     vec3 earth=mix(vec3(.80,.58,.40),vec3(1.,.86,.66),warm); earth*=1.-.09*edge(noise(a*.5+noise(a)*.6),.60,.05);
+    // A few pebbles and dents, most of them along the edges where boots kick them. Nothing
+    // fades them in: they only shrink with distance, softened by edge() to the size of a pixel.
+    float fleck=noise(a*7.), kicked=.05*edge(off,-2.2,1.6);
+    earth*=1.+.17*edge(fleck,.91-kicked,.03)-.17*(1.-edge(fleck,.06+kicked,.03));
     c=mix(c*mix(.86,1.,edge(off,.42,.14)),earth,worn);
     float wash=edge(ink.y+.4*(mark-.5),.52,.08);
     c=mix(c,mix(vec3(.63,.61,.60),rock(p,n,warm),max(warm,1.-smoothstep(.5,.8,n.y))),wash);
     // Steep ground sheds its soil in whole faces.
-    float bare=1.-edge(n.y+.10*(mark-.5),mix(.60,.78,edge(ink.z,.4,.2)),.02);
+    float bare=1.-edge(n.y+.10*(mark-.5),mix(mix(.60,.72,warm),.78,edge(ink.z,.4,.2)),.02);
     c=mix(c,rock(p,n,warm),bare);
     c=cel(c,n,sunlight(p,n,1.3),1.,area);
   `;
@@ -221,12 +225,16 @@
           vec2 q=abs(dFdx(p.y))+abs(dFdy(p.y))<.001?p.xz:p.xy; float grain=noise(q*vec2(.68,24.)+noise(q*1.7)*.38), board=hash(floor(p.zz*2.2));
           c=mix(vec3(.46,.30,.22),vec3(.68,.47,.31),edge(grain+.3*(board-.5),.5,.12))*(.9+.2*board); ${moved}`);
         // Cliffs. ink.x: how exposed the rock is. st.y: height over the foot of the wall.
-        this.cliffMaterial = paint(`${face(.5)} c=rock(p,n,warm);
+        this.cliffMaterial = paint(`${face()}
+          // Faces that nearly agree are one plane, and only a real corner shows as an edge.
+          if(dot(bed,bed)>.2){ vec3 own=normalize(bed); if(dot(own,n)<0.) own=-own; n=normalize(mix(n,own,smoothstep(.74,.90,dot(own,n)))); }
+          c=rock(p,n,warm);
+          float open=edge(ink.x+.08*(noise(p.xz*1.7+p.y)-.5),.66,.05); c*=mix(.78,1.,open); // Crevices.
           float damp=noise(p.xz*.6+p.y*.4);
           // Moss and soil settle on ledges and creep up from the ground.
           float grown=max(edge(n.y+.30*(damp-.5),.60,.05),1.-edge(st.y+1.3*(damp-.5),.55,.14))*(1.-.9*warm);
           c=mix(c,moss(p.xz+p.y*.4),grown);
-          c=cel(c,n,sunlight(p,n,2.),clamp(ink.x*1.25-.35,0.,1.),area);`);
+          c=cel(c,n,sunlight(p,n,2.),mix(.45,1.,open),area);`);
         scene.fog = new THREE.FogExp2(0xa9b3c6, .0019);
         scene.add(new THREE.HemisphereLight(0xfff1cf, 0x6b7f9a, .92));
         const sun = new THREE.DirectionalLight(0xffe1ac, 1.55);
@@ -540,6 +548,7 @@
       }
       if (!this.textures) return;
       const r = rand, wood = new Batch(96), ground = new Batch(48);
+      const GREEN = [.66, .92, .66]; // Grass in the woods, where sedge would be gold.
       const spray = (batch, x, y, z, w, h, k, angle, tint) => {
         const u = Math.cos(angle) * w * .5, v = Math.sin(angle) * w * .5;
         batch.quad([x - u, y, z - v], [x + u, y, z + v], [x + u, y + h, z + v], [x - u, y + h, z - v],
@@ -548,9 +557,10 @@
       this.flora = new window.QuietAscent.Flora(this, this.placedFoliage, this.horizon);
       this._deadwood(wood);
       const cliffs = window.QuietAscent.Cliffs.build(graph, mulberry32(88), (x, y, z, soil) => {
-        if (r() > .3) return;
-        const fern = soil && graph.biome('woods', x, z) > .4, h = fern ? .5 + r() * .5 : .25 + r() * .4, turn = r() * 3;
-        for (let j = 0; j < 2; j++) spray(ground, x, y - h * .1, z, h * (fern ? 2.3 : 2), h, fern ? 6 : 4, turn + j * 1.57, [.9, .95, .85]);
+        const woods = graph.biome('woods', x, z) > .4;
+        if (r() > (woods ? .75 : .3)) return;
+        const fern = soil && woods, h = fern ? .5 + r() * .6 : .25 + r() * .4, turn = r() * 3;
+        for (let j = 0; j < 2; j++) spray(ground, x, y - h * .1, z, h * (fern ? 2.3 : 2), h, fern ? 6 : 4, turn + j * 1.57, woods && !fern ? GREEN : [.9, .95, .85]);
       });
       this.cliffTop = cliffs.top;
       let before = null;
@@ -575,11 +585,11 @@
       // in the woods, sedge in the meadow. Colour comes only from the drifts in the plan.
       const KIND = { huckleberry: 0, parsley: 1, rushes: 2, heather: 3, sedge: 4, shrub: 5, fern: 6, lupine: 7 };
       const tall = [.7, .9, 1, .42, .62, 1.1, .7, .75], wide = [2, 1.5, 1.3, 2.3, 2.04, 2.04, 2.3, 2.04];
-      const plant = (kind, x, z) => {
+      const plant = (kind, x, z, tint) => {
         const k = KIND[kind], t = graph.sampleSpine(x, z), shore = graph.shore(x, z), bulky = k === 5 || k === 0;
-        if (t.dist < t.width + (bulky ? 1.3 : .5) || shore < .5 || (k === 2 && shore > 3.5) || this.getTerrainGradient(x, z)?.slope > .9 || this.builder.isBlockedForFoliage(x, z, bulky ? 1.2 : .35) || (bulky && clear(x, z))) return;
+        if (t.dist < t.width + (bulky ? 1.3 : .5) || shore < .5 || (k === 2 && shore > 3.5) || this.getTerrainGradient(x, z)?.slope > (k === 6 ? 1.15 : .9) || this.builder.isBlockedForFoliage(x, z, bulky ? 1.2 : .35) || (bulky && clear(x, z))) return;
         const y = this.getGrottoGroundHeight(x, z), h = Math.min(tall[k] * (.75 + .5 * r()), Math.max(.4, graph.sightCeiling(x, z) + .5 - y)), turn = r() * 3, v = .96 + r() * .08;
-        for (let j = 0; j < 2; j++) spray(ground, x, y - h * (k === 6 ? .06 : .15), z, h * wide[k], h, k, turn + j * 1.57, [v, v, v]);
+        for (let j = 0; j < 2; j++) spray(ground, x, y - h * (k === 6 ? .06 : .15), z, h * wide[k], h, k, turn + j * 1.57, tint || [v, v, v]);
       };
       const clump = (kind, cx, cz, radius, count) => { for (let i = 0; i < count; i++) { const a = r() * 6.283, d = radius * Math.sqrt(r()); plant(kind, cx + Math.cos(a) * d * 1.3, cz + Math.sin(a) * d * .8); } };
       for (const [kind, x, z, radius, count] of plan.planting.drifts) clump(kind, x, z, radius, count);
@@ -588,6 +598,14 @@
         const kind = woods > .45 ? 'fern' : meadow > .45 ? 'sedge' : canyon > .4 ? 'sedge' : 'shrub', often = { fern: .8, sedge: canyon > .4 ? .05 : .55, shrub: .12 }[kind];
         if (r() > often * s(this._clump(x, z, .04), .42, .6) || graph.wallDepth(x, z) > 2) continue;
         clump(kind, x, z, kind === 'shrub' ? 2 : 1.6 + 2.2 * r(), kind === 'shrub' ? 3 : 5 + 7 * r() | 0);
+      }
+      // The trail has a hem of small growth, in tufts with gaps between. Beyond it the hills stay bare.
+      for (const line of Object.values(graph.trails)) for (let u = 3; u < line.length; u += .5) {
+        const q = line.at(u), side = r() < .5 ? -1 : 1, woods = graph.biome('woods', q.x, q.z), canyon = graph.biome('canyon', q.x, q.z), meadow = graph.biome('meadow', q.x, q.z);
+        if (r() > (canyon > .4 ? .18 : meadow > .45 ? .6 : .9) * s(this._clump(q.x + side * 40, q.z, .16), .34, .56)) continue;
+        const roll = r(), kind = canyon > .4 || meadow > .45 ? 'sedge' : roll < .12 ? 'shrub' : roll < (woods > .45 ? .68 : .4) ? 'fern' : 'sedge';
+        const width = graph.sampleSpine(q.x, q.z).width, off = side * (width + (kind === 'shrub' ? 1.7 + 1.6 * r() : .55 + 1.9 * r() ** 1.6));
+        plant(kind, q.x - q.tz * off, q.z + q.tx * off, kind === 'sedge' && meadow <= .45 && canyon <= .4 ? GREEN : kind === 'fern' ? [1.12, 1.14, 1] : null);
       }
 
       // Scree gathers where rock sheds it: stream margins, gorge floors, scarp feet.

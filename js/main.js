@@ -370,6 +370,34 @@
       if (this.loadingScreen) this.loadingScreen.classList.toggle('ready', !!ready);
     }
 
+    // Each stage blocks the page, so the bar is a transform animation, which the browser keeps
+    // moving by itself. It paces each stage by how long that stage took here last time.
+    async _runWithProgress(stages) {
+      const KEY = 'quiet-ascent-load-ms', START = .1;
+      let expected = [640, 260, 100, 120];
+      try {
+        const last = JSON.parse(window.localStorage.getItem(KEY));
+        if (Array.isArray(last) && last.length === stages.length && last.every(ms => ms > 0)) expected = last;
+      } catch (_) { /* The defaults will do. */ }
+      const bar = document.getElementById('loading-bar'), fill = bar?.firstElementChild;
+      const total = expected.reduce((a, b) => a + b), took = [];
+      // Wait until the bar's next move has really been painted before blocking again.
+      const painted = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      let at = START;
+      for (let i = 0; i < stages.length; i++) {
+        const to = at + (1 - START) * expected[i] / total;
+        fill?.animate?.([{ transform: `scaleX(${at})` }, { transform: `scaleX(${to})` }], { duration: expected[i], fill: 'forwards' });
+        bar?.setAttribute('aria-valuenow', Math.round(at * 100));
+        await painted();
+        const began = performance.now();
+        stages[i]();
+        took.push(Math.max(1, Math.round(performance.now() - began)));
+        at = to;
+      }
+      bar?.setAttribute('aria-valuenow', 100);
+      try { window.localStorage.setItem(KEY, JSON.stringify(took)); } catch (_) { /* Private windows refuse. */ }
+    }
+
     _hideLoadingScreen(immediate = false) {
       if (!this.loadingScreen) return;
       if (immediate) {
@@ -705,21 +733,14 @@
     }
 
     _startStagedInit() {
-      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const stages = [
+        () => this._initTexturesAndWorld(),
+        () => this._initLevel(),
+        () => { this._initAda(); this._finishWorldSetup(); },
+        () => this.renderCurrentFrame(), // Compiles the shaders behind the story screen
+      ];
       (async () => {
-        await nextFrame();
-        this._initTexturesAndWorld();
-
-        await nextFrame();
-        this._initLevel();
-
-        await nextFrame();
-        this._initAda();
-        this._finishWorldSetup();
-
-        await nextFrame();
-        // Compile WebGL shaders & render the initial shadow map behind the story screen
-        this.renderCurrentFrame();
+        await this._runWithProgress(stages);
 
         // Run dev invariant check in the background while the player reads the opening note
         setTimeout(() => this._runLevelValidation(), 0);

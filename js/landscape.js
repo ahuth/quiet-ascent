@@ -180,7 +180,7 @@ window.QuietAscent.landscape = {
     ],
     // Flowers and colour, one kind to a place [kind, x, z, radius, count]
     drifts: [
-      ['fern', 24, 229, 4, 9], ['fern', 36, 224, 4, 9], ['fern', 14, 208, 5, 10], // Framing the first steps
+      ['fern', 33.5, 231, 2, 6], ['fern', 25, 231, 2.2, 7], ['shrub', 22, 225, 1.6, 3], ['fern', 24, 229, 4, 9], ['fern', 36, 224, 4, 9], ['fern', 14, 208, 5, 10], // Framing the first steps
       ['fern', 11, 138, 4, 8],           // The brow of Hemlock Point
       ['huckleberry', 27, 166, 7, 26],   // The last of the woods before the view
       ['parsley', 14, 68, 7, 24],        // The fork
