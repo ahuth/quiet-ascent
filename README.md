@@ -15,6 +15,8 @@ See design principles in DESIGN.md.
 | `spots` | Surveyed heights. A smooth surface passes through them |
 | `gorges`, `scarps`, `rills`, `washouts` | Cuts in that surface |
 | `water`, `tarn`, `bars` | Streams, still water and gravel bars |
+| `leaps` | Places a stream can only be crossed with a long jump |
+| `bluffs` | Banks too high to jump up to from the water |
 | `trails` | Benches cut into the ground, with their own heights |
 | `views` | Lines of sight. Ground and trees are kept below them |
 | `biomes` | Regions that drive colour, light and planting |
@@ -41,6 +43,8 @@ Each area has one ground colour and one main plant. `planting` in the landscape 
 Change the geography first, then check `views`, then adjust trails and obstacles.
 
 Never author a footbridge. Route a trail across deep water and the engine adds one, sized to the banks, with the ground at each end shaped to meet the deck. Across shallow water the trail is graded down to a ford. Checks fail if a trail needs a jump anywhere except at a planned obstacle.
+
+Never set the width of a leap or the height of a bluff. The engine takes both from Ada's jumps (`Moves` in [Terrain](js/terrain.js)), grades the far side of a leap to a beach, and gives the face of a bluff no footing. Checks fail if normal jumps find a way round a leap nearby, or if a long jump falls short of it.
 
 The gorge the rope bridge crosses is a fall along its whole length: dropping 8 m below her last bank returns Ada to it. Never author a retry zone. Walking in from the creek is allowed.
 

@@ -196,5 +196,16 @@
     return 1 - smoothstep(Math.sqrt(d2) + .16 * noise(x * .06, z * .06) + .06 * noise(x * .21, z * .21), .72, 1.12);
   }
 
+  // How Ada moves, in metres and seconds. The movement code and the ground both read
+  // these, so a crossing sized from them stays right when her jump is retuned.
+  const Moves = { run: 7.6, jump: 11.4, longRun: 12.8, longJump: 8.6, rise: 25.5, fall: 29.5, coyote: .15 };
+  const height = v => v * v / (2 * Moves.rise);
+  const airtime = v => v / Moves.rise + Math.sqrt(2 * height(v) / Moves.fall);
+  Moves.jumpHeight = height(Moves.jump);
+  // Level distance from a standing edge. A bank at the waterline gives no time for a late jump.
+  Moves.jumpReach = Moves.run * airtime(Moves.jump);
+  Moves.longReach = Moves.longRun * airtime(Moves.longJump);
+  QA.Moves = Moves;
+
   QA.Terrain = { spline, Line, LineHit, Survey, noise, sightCeiling, regionWeight };
 })(window.QuietAscent);

@@ -1791,7 +1791,7 @@
         }
       } else {
         const wading = this.grounded && this.groundSurface === 'marsh';
-        const maxSpeed = (this.isCrouching ? 3.4 : 7.6) * (wading ? 0.55 : 1);
+        const maxSpeed = (this.isCrouching ? 3.4 : QA.Moves.run) * (wading ? 0.55 : 1);
         const accel = this.grounded ? 42 : 18;
         const targetVx = inputDir.x * maxSpeed * inputMag;
         const targetVz = inputDir.z * maxSpeed * inputMag;
@@ -1801,7 +1801,7 @@
 
       // Coyote time & Jump buffer
       if (this.grounded) {
-        this.coyoteTimer = 0.15;
+        this.coyoteTimer = QA.Moves.coyote;
       } else {
         this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       }
@@ -1825,8 +1825,8 @@
             : horizSpeed > 0.5
             ? new THREE.Vector3(this.playerVel.x / horizSpeed, 0, this.playerVel.z / horizSpeed)
             : new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
-        this.playerVel.x = launchDir.x * 12.8;
-        this.playerVel.z = launchDir.z * 12.8;
+        this.playerVel.x = launchDir.x * QA.Moves.longRun;
+        this.playerVel.z = launchDir.z * QA.Moves.longRun;
         this.playerVel.y = Math.max(this.playerVel.y * 0.8, 7.6);
         this.playerYaw = Math.atan2(launchDir.x, launchDir.z);
         this.isLongJumping = true;
@@ -1851,9 +1851,9 @@
               : horizSpeed > 0.5
               ? new THREE.Vector3(this.playerVel.x / horizSpeed, 0, this.playerVel.z / horizSpeed)
               : new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
-          this.playerVel.x = launchDir.x * 12.8;
-          this.playerVel.z = launchDir.z * 12.8;
-          this.playerVel.y = 8.6;
+          this.playerVel.x = launchDir.x * QA.Moves.longRun;
+          this.playerVel.z = launchDir.z * QA.Moves.longRun;
+          this.playerVel.y = QA.Moves.longJump;
           this.playerYaw = Math.atan2(launchDir.x, launchDir.z);
           this.isLongJumping = true;
           this.isCrouching = false;
@@ -1866,7 +1866,7 @@
           this._spawnDust(this.playerPos, 6, 2.2);
         } else if (canStandJump) {
           // Crisp Variable-Height Standard Jump
-          this.playerVel.y = 11.4;
+          this.playerVel.y = QA.Moves.jump;
           this.isLongJumping = false;
           this.isCrouching = false;
           this.isSliding = false;
@@ -1889,7 +1889,7 @@
       }
 
       // Snappy Gravity (slightly heavier on descent for crisp landings!)
-      const gravity = this.playerVel.y > 0 ? 25.5 : 29.5;
+      const gravity = this.playerVel.y > 0 ? QA.Moves.rise : QA.Moves.fall;
       this.playerVel.y -= gravity * dt;
       if (this.playerVel.y < -30) this.playerVel.y = -30;
 
@@ -1947,6 +1947,20 @@
         } else if (this.playerVel.y > 0.8 && this.playerPos.y < grottoY) {
           // Jumping up a steep slope: keep Ada above the terrain surface without killing her upward jump velocity
           this.playerPos.y = grottoY;
+        }
+      }
+
+      // The face of a bluff gives no footing, so nobody climbs it in hops.
+      if (landedOnTerrain && this.world.graph.bluffWeight(this.playerPos.x, this.playerPos.z) > .1) {
+        const grad = this.world.getTerrainGradient(this.playerPos.x, this.playerPos.z);
+        if (grad && grad.slope > 1.28) {
+          this.playerPos.y = landedY;
+          this.playerVel.x = -grad.gx / grad.slope * 4;
+          this.playerVel.z = -grad.gz / grad.slope * 4;
+          this.playerVel.y = Math.min(this.playerVel.y, -4);
+          this.coyoteTimer = this.jumpBufferTimer = 0;
+          landedY = null;
+          landedOnTerrain = false;
         }
       }
 

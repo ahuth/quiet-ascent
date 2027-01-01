@@ -127,11 +127,18 @@
         return { id, wade: !!c.marsh, line, depth: c.marsh ? .42 : 1.35 };
       });
       this.creek = this.courses.find(c => c.id === 'creek').line;
+      this.leaps = plan.leaps.map(leap => this._sizeLeap(leap));
       // Gravel bars, placed like the boulders by distance up the creek.
       const foot = this.creek.nearest(...plan.creekStart).s;
       this.bars = plan.bars.map(([up, off, long, half]) => {
         const p = this.creek.at(foot - up);
         return { x: p.x - p.tz * off, z: p.z + p.tx * off, y: p.y, tx: p.tx, tz: p.tz, long, half };
+      });
+      // A bluff stands higher than a jump from the tallest thing in the creek can carry Ada.
+      const perch = Math.max(...plan.creekRoute.map(([, , , lift]) => lift));
+      this.bluffs = plan.bluffs.map(({ water, from, to, up }) => {
+        const { line } = this.courses.find(c => c.id === water), ends = [from, to].map(p => line.nearest(...p).s);
+        return { line, from: Math.min(...ends), to: Math.max(...ends), side: line.nearest(...up).side, height: perch + QA.Moves.jumpHeight + 1 };
       });
       const f = plan.falls;
       this.pools = [
@@ -171,6 +178,37 @@
       this._bedH = new Float64Array(16);
       this._bedT = new Float64Array(16);
       this.bake();
+    }
+
+    // Water that only a long jump clears. Its width falls between the two jumps, and
+    // the far side is a beach. `at` is any point on that beach.
+    _sizeLeap({ water, at }) {
+      const { line } = this.courses.find(c => c.id === water), n = line.nearest(...at);
+      const leap = { line, s: n.s, side: n.side, half: (QA.Moves.jumpReach + QA.Moves.longReach) / 4 };
+      line.points.forEach((p, i) => { p[3] = MU.lerp(p[3], leap.half, this._leapReach(leap, line.arc[i])); });
+      return leap;
+    }
+    _leapReach(leap, s) { return 1 - MU.smoothstep(Math.abs(s - leap.s), 13, 19); }
+
+    // On the near side of a leap. A bluff belongs to the far side and stops at the water.
+    _beforeLeap(x, z) {
+      return this.leaps.some(({ line, side }) => { const n = line.nearest(x, z); return n && n.side !== side; });
+    }
+
+    // How far a point belongs to a bluff, from 0 to 1. Its steep face gives no footing.
+    bluffWeight(x, z) {
+      const { smoothstep: s } = MU;
+      let k = 0;
+      for (const b of this.bluffs) {
+        const n = b.line.nearest(x, z);
+        if (n && n.side === b.side) k = Math.max(k, s(n.s, b.from - 4, b.from) * (1 - s(n.s, b.to, b.to + 4)) * (1 - s(n.d, n.v(3) + 8, n.v(3) + 14)));
+      }
+      if (!k || this._beforeLeap(x, z)) return 0;
+      for (const { line, s: at } of this.leaps) {
+        const n = line.nearest(x, z);
+        if (n) k *= s(Math.abs(n.s - at), 3, 6.5);
+      }
+      return k;
     }
 
     _stepLevels(points, authored, reaches) {
@@ -455,12 +493,22 @@
       h = this._raiseRim(x, z, h);
       // Raise every bank before cutting any bed, so a side stream cannot dam the creek.
       let nBeds = 0;
+      const sheer = this.bluffWeight(x, z);
       const bedH = this._bedH, bedT = this._bedT;
       for (let ci = 0; ci < this.courses.length; ci++) {
         const course = this.courses[ci], line = course.line, depth = course.depth;
         const n = line.nearest(x, z, hit);
         if (!n) continue;
-        const w = n.v(3) + .75 * noise(x * .22, z * .22), wall = n.v(2) + n.v(4) * s(n.d, w, w + 2.1);
+        // The edges of a leap are true, so no narrow place gives it away.
+        let ragged = .75, slope = 2.1, bank = n.v(4);
+        for (let i = 0; i < this.leaps.length; i++) {
+          const leap = this.leaps[i];
+          if (leap.line !== line) continue;
+          ragged *= 1 - this._leapReach(leap, n.s);
+          if (n.side === leap.side) slope = lerp(14, slope, s(Math.abs(n.s - leap.s), 3, 6.5));
+        }
+        if (sheer) for (const b of this.bluffs) if (b.line === line && n.side === b.side) bank = Math.max(bank, b.height * sheer);
+        const w = n.v(3) + ragged * noise(x * .22, z * .22), wall = n.v(2) + bank * s(n.d, w, w + 2.1);
         h = Math.max(h, lerp(wall, h, s(n.d, w + 3, w + 15)));
         let bed = wall - depth * (1 - s(n.d, w - 1.7, w));
         if (line === this.creek) for (let bi = 0; bi < this.bars.length; bi++) {
@@ -472,7 +520,10 @@
             bed = Math.max(bed, lerp(b.y + .5 + .12 * noise(x * .7, z * .7), bed, s(e, .7, 1.2)));
           }
         }
-        bedH[nBeds] = bed; bedT[nBeds] = s(n.d, w + .2, w + 2.3); nBeds++;
+        // A bluff rises straight out of the water, whichever stream is at its foot, and
+        // leaves no ledge to stand on.
+        bedH[nBeds] = lerp(bed, Math.min(bed, n.v(2) - depth), sheer * s(n.d, w - 2, w));
+        bedT[nBeds] = s(n.d, lerp(w + .2, w - .9, sheer), lerp(w + .2 + slope, w + 1.6, sheer)); nBeds++;
       }
       const tarn = this.pools[0], tdx = x - tarn.x, tdz = z - tarn.z;
       if (tdx * tdx + tdz * tdz < this._tarnMaxR2) {

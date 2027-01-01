@@ -78,6 +78,18 @@ window.QuietAscent.landscape = {
       [66, 60, 12.8, 2, .4], [40, 59, 11.9, 2.1, .4], [14, 54, 11.2, 2.4, .5], [0, 52, 10.9, 2.6, .5],
     ] },
   },
+  // Crossings only a long jump clears. `at` is any point on the far bank. The engine sets
+  // the width of the water there and grades the far side to a beach.
+  // This one leaves the fork for the east bank of the creek.
+  leaps: [{ water: 'veil', at: [21.5, 48] }],
+  // Banks cut too high to jump up to from anything in the water, with no footing on the
+  // face. They run along the stream between two points. `up` is any point on the high side.
+  bluffs: [
+    // Keeps the boulders below the lower fall from skipping the leap
+    { water: 'creek', from: [-4.5, 52], to: [3.6, 2.8], up: [20, 30] },
+    // Keeps the canyon's end of the stream from being a way round it
+    { water: 'veil', from: [28, 57], to: [44, 59], up: [36, 46] },
+  ],
   tarn: { x: 30, z: -158, level: 31.2, rx: 23, rz: 13, yaw: .35, depth: 2.6 },
 
   // Trails [x, z, y, tread half width]

@@ -319,6 +319,69 @@
   if (verbose) log(`Rock stands at least ${worst.toFixed(2)} m behind where Ada is stopped`);
   if (!(worst > 0)) errors.push(`Rock stands ${worst.toFixed(2)} m into open ground at ${where.map(v => v.toFixed(1))}`);
 
+  // Leaps and bluffs. Flood outward from the near bank with every running and standing jump,
+  // from wherever one lands, until nothing new turns up. Long jumps are left out, so the far
+  // bank must stay dry of footprints up to the end of the bluff. Then one long jump must do.
+  const flight = (x, y, z, a, { speed = QA.Moves.run, late = -1, long = false }) => {
+    const t = Object.assign(Object.create(game), {
+      playerPos: new Vector3(x, y, z), playerVel: new Vector3(Math.sin(a) * speed, 0, Math.cos(a) * speed), grounded: true, onTerrain: true,
+      playerYaw: a, coyoteTimer: QA.Moves.coyote, normalJumpUpgradeTimer: 0, jumpBufferTimer: 0, crouchGraceTimer: 0, stepTimer: 0,
+      input: { jumpHeld: true, moveX: Math.sin(a), moveZ: Math.cos(a) },
+    });
+    const p = t.playerPos, walking = late < 0;
+    let off = 0, jumped = false;
+    for (let i = 0; i < 110; i++) {
+      t.input.jumpPressed = !walking && !jumped && off >= late;
+      t.input.crouchHeld = long && t.input.jumpPressed;
+      if (t.input.jumpPressed) jumped = true;
+      t._updatePlayer(1 / 60);
+      if (t.respawning) return null;
+      if (t.grounded && !t.clamberState && (walking ? i >= 11 : jumped)) return p;
+      if (!t.grounded) off++;
+      else if (!jumped && i > 20) return null;
+    }
+    return null;
+  };
+  for (const leap of graph.leaps) {
+    const { line, side } = leap, bluff = graph.bluffs[0], far = p => line.nearest(p.x, p.z)?.side === side;
+    // Up on the crest of the bluff, or on the beach. The foot of the bluff is no way on.
+    const over = p => {
+      const c = graph.creek.nearest(p.x, p.z), v = line.nearest(p.x, p.z);
+      if (!c || !v || !far(p) || c.side !== bluff.side) return false;
+      return c.s > bluff.from + 12 && p.y > c.v(2) + bluff.height - .5 || Math.abs(v.s - leap.s) < 6 && v.d > v.v(3) + .5;
+    };
+    const edge = line.at(leap.s), begin = { x: edge.x + edge.tz * side * 8, z: edge.z - edge.tx * side * 8 };
+    begin.y = ground(begin.x, begin.z);
+    const seen = new Set();
+    const open = [begin, ...level.creekLandings.filter(p => graph.creek.nearest(p.x, p.z).s > bluff.from + 8)];
+    let breach = null, steps = 0;
+    while (steps < open.length && !breach) {
+      const q = open[steps++];
+      for (let k = 0; k < 16 && !breach; k++) for (const move of [{}, { late: 0 }, { late: 0, speed: 0 }, { late: 1 }, { late: 7 }]) {
+        const p = flight(q.x, q.y, q.z, k * Math.PI / 8, move);
+        // Stay in the country round the leap: below the lower fall, and not up on the Anvil.
+        const c = p && graph.creek.nearest(p.x, p.z);
+        if (!p || Math.hypot(p.x - edge.x, p.z - edge.z) > 42 || p.y > edge.y + 9 || p.z > edge.z + 16 || c && c.s < bluff.from + 8) continue;
+        if (over(p)) { breach = [q, p]; break; }
+        const key = [p.x, p.y, p.z].map(Math.round).join();
+        if (!seen.has(key)) { seen.add(key); open.push({ x: p.x, y: p.y, z: p.z, from: q }); }
+      }
+    }
+    const at = p => [p.x, p.y, p.z].map(n => n.toFixed(1));
+    if (breach && verbose) for (let q = breach[0]; q; q = q.from) log(`  by way of ${at(q)}`);
+    if (breach) errors.push(`The leap can be skipped with a normal jump from ${at(breach[0])} to ${at(breach[1])}`);
+    if (verbose) log(`Leap: ${(2 * leap.half).toFixed(1)} m of water, ${seen.size} footholds tried`);
+    const landings = [];
+    for (let s = leap.s - 3; s <= leap.s + 3; s += .5) for (let d = 3; d < 6; d += .25) {
+      const p = line.at(s), x = p.x + p.tz * side * d, z = p.z - p.tx * side * d;
+      if (world.getHazardWaterLevel(x, z) !== null) continue;
+      const q = flight(x, ground(x, z), z, Math.atan2(-p.tz * side, p.tx * side), { late: 0, long: true });
+      if (q && far(q)) landings.push(q);
+      break;
+    }
+    if (landings.length < 11) errors.push(`Only ${landings.length} of 13 long jumps clear the leap`);
+  }
+
   // The creek is deep enough to matter for its whole climb.
   const creek = graph.creek, foot = creek.nearest(...plan.creekStart).s;
   for (let s = 24; s < foot; s += 1) {
