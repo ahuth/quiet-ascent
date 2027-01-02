@@ -37,6 +37,7 @@ import './audio.ts';
 import './controls.ts';
 import './ada.ts';
 import './paint.ts';
+import './water.ts';
 import './strata.ts';
 import './horizon.ts';
 import './flora.ts';

@@ -126,6 +126,7 @@ declare global {
     export type Texture = THREE_NS.Texture;
     export type Vector2 = THREE_NS.Vector2;
     export type Vector3 = THREE_NS.Vector3;
+    export type Vector4 = THREE_NS.Vector4;
     export type WebGLRenderer = THREE_NS.WebGLRenderer;
     export type WebGLRenderTarget = THREE_NS.WebGLRenderTarget;
   }
@@ -149,6 +150,7 @@ declare global {
     Terrain: ReturnType<typeof createTerrainModule>;
     Faces: ReturnType<typeof createFacesModule>;
     paint: ReturnType<typeof createPaintModule>;
+    Water: ReturnType<typeof createWaterModule>;
     Strata: ReturnType<typeof createStrataModule>;
     Hidden: ReturnType<typeof createHiddenModule>;
     Horizon: ReturnType<typeof createHorizonModule>;

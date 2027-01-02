@@ -65,18 +65,26 @@ function createLakeModule(QA: Window['QuietAscent']) {
     vec3 flat_=mix(skyward,vec3(.17,.32,.36),edge(ink.y+.10*noise(p.xz*.05),.34,.18)*.72);
     vec3 back=mix(flat_,texture2D(mirror,at.xy/at.w).rgb,mirrored);
     float face=1.-clamp(-v.y,0.,1.), held=mix(.30,.95,pow(face,2.2));
-    vec3 depth=mix(vec3(.06,.23,.28),vec3(.20,.42,.38),ink.y*ink.y);
-    c=mix(depth,back,held);
+    float shallow=1.-smoothstep(.04,1.35,vDepth);
+    vec3 depth=mix(vec3(.06,.23,.28),vec3(.24,.48,.42),max(ink.y*ink.y,shallow*.78));
+    c=mix(depth,back,held*(1.-shallow*.28));
     float slope=dot(g,normalize(SUN.xz));
     c=mix(c,vec3(.88,.95,.97),edge(slope,.016,.012)*.42); c*=1.-.22*edge(-slope,.016,.012);
-    // A thin bright line where it meets the land.
-    c=mix(c,vec3(.80,.90,.90),edge(ink.y+.05*(noise(p.xz*1.7+time*.15)-.5),.985,.01)*.35);
+    // A thin bright line where it meets the land, gently lapping in the shallows.
+    float shoreLine=max(edge(ink.y+.05*(noise(p.xz*1.7+time*.15)-.5),.985,.01),
+      (1.-smoothstep(.01,.16+.04*sin(time*1.8+p.x*.5+p.z*.4),vDepth))*.85);
+    c=mix(c,vec3(.82,.92,.92),shoreLine*.38);
   `;
 
   function water() {
     const { paint } = QA;
     const own = { drops: { value: drops }, activeDrops, mirror: { value: null }, mirrorAt: { value: new THREE.Matrix4() }, mirrored: { value: 0 }, hull: { value: hull } };
-    const material = paint(surface, { head: `uniform vec4 drops[${DROPS}]; uniform int activeDrops; uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float mirrored; uniform vec3 hull;`, uniforms: { ...paint.uniforms, ...own } });
+    const material = paint(surface, {
+      declare: 'attribute float aDepth; varying float vDepth;',
+      vertex: 'vDepth = aDepth;',
+      head: `varying float vDepth; uniform vec4 drops[${DROPS}]; uniform int activeDrops; uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float mirrored; uniform vec3 hull;`,
+      uniforms: { ...paint.uniforms, ...own },
+    });
     return material;
   }
 

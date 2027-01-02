@@ -1092,18 +1092,25 @@ function createLandformsModule(QA: Window['QuietAscent']) {
     // the bank, so the shoreline is wherever they meet the ground.
     waterSurfaces(): WaterSurfaceGeo[] {
       const surfaces: WaterSurfaceGeo[] = [];
-      const add = (xyz: number[], uv: number[], ink: number[], index: number[], kind: string) => {
+      const add = (xyz: number[], uv: number[], ink: number[], depth: number[], index: number[], kind: string) => {
         const g: WaterSurfaceGeo = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
         g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
         g.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
+        g.setAttribute('aDepth', new THREE.Float32BufferAttribute(depth, 1));
         g.setIndex(index);
         this.registerWaterSurface(g, kind);
         surfaces.push(g);
       };
+      const waterDepthAt = (x: number, y: number, z: number) => {
+        const g = this.getGroundHeight(x, z);
+        return g === null ? 1.5 : Math.max(0, y - g);
+      };
       let headSpeed = 1.5;
+      const acrossOffsets = [-1, -.66, -.33, 0, .33, .66, 1];
+      const acrossCols = acrossOffsets.length;
       for (const { line, wade } of this.courses) {
-        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], index: number[] = [], P = line.points;
+        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], depth: number[] = [], index: number[] = [], P = line.points;
         const end = P[P.length - 1];
         const inlet = this.lakes.find(lake => lake.shore(end[0], end[1]) < 0 && Math.abs(end[2] - lake.level) < .01);
         // Seconds the current takes to get here. A pattern in (seconds - time) always
@@ -1117,30 +1124,32 @@ function createLandformsModule(QA: Window['QuietAscent']) {
           if (i) seconds += (line.arc[i] - line.arc[i - 1]) * 2 / (speed + last);
           if (line === this.creek && i && line.arc[i] <= this.pools[0].rz) headSpeed = line.arc[i] / seconds;
           last = speed;
-          for (const t of [-1, -.5, 0, .5, 1]) {
+          for (const t of acrossOffsets) {
             const w = t * (p[3] + .7);
             const x = p[0] + nx * w, z = p[1] + nz * w;
             xyz.push(x, p[2], z);
             uv.push(w, seconds);
+            depth.push(waterDepthAt(x, p[2], z));
             // Lose the foamy margins at the shore, with a short tongue of current in the middle.
             const current = inlet ? MU.smoothstep(inlet.shore(x, z), -2.5 + 3 * t * t, 3.5) : 1;
             ink.push(steep, Math.abs(t), current);
           }
-          if (i) for (let k = 0; k < 4; k++) {
-            const q = i * 5 + k, r = q - 5;
+          if (i) for (let k = 0; k < acrossCols - 1; k++) {
+            const q = i * acrossCols + k, r = q - acrossCols;
             index.push(r, q, r + 1, r + 1, q, q + 1);
           }
         });
-        add(xyz, uv, ink, index, wade ? 'marsh' : 'hazard');
+        add(xyz, uv, ink, depth, index, wade ? 'marsh' : 'hazard');
         if (inlet) surfaces[surfaces.length - 1].inlet = true;
       }
       // Project the first reach back across the tarn in the creek's metres and seconds.
       const head = this.creek.at(0);
       for (const p of this.pools) {
         const tarn = p === this.pools[0];
-        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], index: number[] = [], n = 48;
+        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], depth: number[] = [], index: number[] = [], n = 48;
         const vertex = (x: number, z: number, rim: number) => {
           xyz.push(x, p.level, z);
+          depth.push(waterDepthAt(x, p.level, z));
           const dx = x - head.x, dz = z - head.z;
           if (tarn) uv.push(dz * head.tx - dx * head.tz, (dx * head.tx + dz * head.tz) / headSpeed);
           else uv.push(x, z);
@@ -1154,11 +1163,11 @@ function createLandformsModule(QA: Window['QuietAscent']) {
           vertex(x, z, 1);
           index.push(0, 1 + (i + 1) % n, 1 + i);
         }
-        add(xyz, uv, ink, index, p.wade ? 'marsh' : 'hazard');
+        add(xyz, uv, ink, depth, index, p.wade ? 'marsh' : 'hazard');
       }
       // A lake is a net of squares reaching a little under its banks.
       for (const lake of this.lakes) {
-        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], index: number[] = [], seen = new Map<number, number>(), S = 4;
+        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], depth: number[] = [], index: number[] = [], seen = new Map<number, number>(), S = 4;
         const i0 = Math.floor(lake.minX / S) - 1, j0 = Math.floor(lake.minZ / S) - 1, i1 = Math.ceil(lake.maxX / S) + 1, j1 = Math.ceil(lake.maxZ / S) + 1;
         const at = (i: number, j: number) => {
           const key = i * 4096 + j;
@@ -1166,7 +1175,9 @@ function createLandformsModule(QA: Window['QuietAscent']) {
           if (idx === undefined) {
             idx = xyz.length / 3;
             seen.set(key, idx);
-            xyz.push(i * S, lake.level, j * S); uv.push(i * S, j * S); ink.push(0, MU.smoothstep(lake.shore(i * S, j * S), -7, -.5), 0);
+            const wx = i * S, wz = j * S;
+            xyz.push(wx, lake.level, wz); uv.push(wx, wz); depth.push(waterDepthAt(wx, lake.level, wz));
+            ink.push(0, MU.smoothstep(lake.shore(wx, wz), -7, -.5), 0);
           }
           return idx;
         };
@@ -1175,7 +1186,7 @@ function createLandformsModule(QA: Window['QuietAscent']) {
           const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
           index.push(a, b, d, b, c, d);
         }
-        add(xyz, uv, ink, index, 'hazard');
+        add(xyz, uv, ink, depth, index, 'hazard');
         surfaces[surfaces.length - 1].lake = lake;
       }
       return surfaces;
@@ -1230,71 +1241,60 @@ function createLandformsModule(QA: Window['QuietAscent']) {
     }
 
     _cascade(level: CascadeLevelLike, spec: CascadeSpec) {
-      const fog = level.scene.fog as THREE.FogExp2 | null;
-      const fogColor = fog ? fog.color : new THREE.Color(0xd8b594);
-      const fogDensity = fog ? fog.density : 0.0022;
+      const { paint } = QA;
       const makeWaterMat = (speed: number, isFall: boolean) => {
-        const mat = new THREE.ShaderMaterial({
+        const own = {
+          uTime: { value: 0 },
+          uVeil: { value: 1 },
+          uSpeed: { value: speed },
+          uIsFall: { value: isFall ? 1.0 : 0.0 },
+        };
+        const mat = paint(`
+          float t = time * uSpeed;
+          float flowV = st.y * (uIsFall > .5 ? 2.6 : 4.2) - t;
+          vec2 flowA = vec2(st.x * 6.5, flowV * 1.15);
+          float n1 = noise(flowA + vec2(0., noise(flowA * .7) * 1.2));
+          float n2 = noise(vec2(st.x * 13.5, flowV * 2.1) + n1 * .85);
+          float band = edge(n1 * .62 + n2 * .38, .48, .12);
+          vec3 deepCol = vec3(.09, .38, .45);
+          vec3 midCol = vec3(.22, .60, .65);
+          vec3 brightCol = vec3(.44, .78, .80);
+          c = mix(deepCol, midCol, band);
+          c = mix(c, brightCol, edge(n2 + n1 * .35, .78, .08));
+
+          float edgeFoam = (1. - smoothstep(0., .20, st.x)) + (1. - smoothstep(0., .20, 1. - st.x));
+          float crestFoam = uIsFall > .5
+            ? (1. - smoothstep(0., .18, st.y)) * .90 + (1. - smoothstep(0., .24, 1. - st.y)) * 1.05
+            : 0.;
+          float streakFoam = edge(n1 * n2 + .18 * sin(flowV * 5.2 + st.x * 11.), .52, .10);
+          float foam = clamp(streakFoam * .75 + edgeFoam * .50 + crestFoam * (.72 + .35 * n2), 0., 1.);
+
+          n = normalize(bed);
+          if (dot(n, cameraPosition - p) < 0.) n = -n;
+          float beam = sunlight(p, n, 2.2);
+          c *= mix(vec3(.64, .74, .90), vec3(1.06, 1.03, .97), beam);
+          vec3 foamCol = mix(vec3(.76, .86, .94), vec3(.98, .99, .96), beam);
+          c = mix(c, foamCol, edge(foam, .46, .12));
+          float edgeAlpha = smoothstep(0., .12, st.x) * smoothstep(0., .12, 1. - st.x);
+          float alpha = clamp((.76 + foam * .22) * edgeAlpha, 0., .96) * uVeil;
+        `, {
           transparent: true,
           depthWrite: false,
           side: THREE.DoubleSide,
-          uniforms: {
-            uTime: { value: 0 },
-            uVeil: { value: 1 },
-            uSpeed: { value: speed },
-            uIsFall: { value: isFall ? 1.0 : 0.0 },
-            uDeepColor: { value: new THREE.Color(0x1f7f8c) },
-            uBrightColor: { value: new THREE.Color(0x63c9d4) },
-            uFoamColor: { value: new THREE.Color(0xf6f8f4) },
-            uFogColor: { value: fogColor },
-            uFogDensity: { value: fogDensity },
-          },
-          vertexShader: `
-            varying vec2 vUv;
-            varying float vFogDepth;
-            void main() {
-              vUv = uv;
-              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-              vFogDepth = -mvPos.z;
-              gl_Position = projectionMatrix * mvPos;
+          declare: 'uniform float uSpeed, uIsFall;',
+          vertex: `
+            if (uIsFall > .5) {
+              float mid = sin(uv.y * 3.14159);
+              float billow = sin(uv.y * 9. - time * uSpeed * 3.2 + uv.x * 5.) * .11
+                + sin(time * 1.7 + uv.y * 3.5) * .08;
+              p += normalize(bed + vec3(0., 1e-4, 0.)) * billow * mid;
             }
           `,
-          fragmentShader: `
-            uniform float uTime;
-            uniform float uVeil;
-            uniform float uSpeed;
-            uniform float uIsFall;
-            uniform vec3 uDeepColor;
-            uniform vec3 uBrightColor;
-            uniform vec3 uFoamColor;
-            uniform vec3 uFogColor;
-            uniform float uFogDensity;
-            varying vec2 vUv;
-            varying float vFogDepth;
-            void main() {
-              float t = uTime * uSpeed;
-              float flowV = vUv.y * (uIsFall > 0.5 ? 2.6 : 4.5) - t;
-              float streak1 = sin(vUv.x * 16.0 + sin(flowV * 2.2) * 0.7) * 0.5 + 0.5;
-              float streak2 = sin(vUv.x * 28.0 - flowV * 3.1) * 0.5 + 0.5;
-              float band = smoothstep(0.32, 0.68, streak1 * 0.65 + streak2 * 0.35);
-              vec3 col = mix(uDeepColor, uBrightColor, band);
-
-              float foamStreak = smoothstep(0.74, 0.92, streak1 * streak2 + sin(flowV * 4.5 + vUv.x * 9.0) * 0.18);
-              float edgeFoam = (1.0 - smoothstep(0.0, 0.18, vUv.x)) + (1.0 - smoothstep(0.0, 0.18, 1.0 - vUv.x));
-              float crestFoam = uIsFall > 0.5
-                ? (1.0 - smoothstep(0.0, 0.14, vUv.y)) * 0.85 + (1.0 - smoothstep(0.0, 0.18, 1.0 - vUv.y)) * 0.95
-                : 0.0;
-              float foam = clamp(foamStreak * 0.75 + edgeFoam * 0.45 + crestFoam, 0.0, 1.0);
-              col = mix(col, uFoamColor, foam);
-
-              float edgeAlpha = smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.0, 0.12, 1.0 - vUv.x);
-              float alpha = clamp((0.76 + foam * 0.22) * edgeAlpha, 0.0, 0.95);
-              float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
-              col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
-              gl_FragColor = vec4(col, alpha * uVeil);
-              #include <tonemapping_fragment>
-              #include <encodings_fragment>
-            }
+          head: 'uniform float uTime, uVeil, uSpeed, uIsFall;',
+          uniforms: { ...paint.uniforms, ...own },
+          finish: `
+            c = lamp(c, p, area.r);
+            gl_FragColor = vec4(air(c, p), alpha);
           `,
         });
         level.waterfallMaterials.push(mat);
@@ -1307,6 +1307,7 @@ function createLandformsModule(QA: Window['QuietAscent']) {
       const buildRibbon = (pts: { x: number; y: number; z: number; w: number; crown?: number }[], mat: THREE.Material) => {
         const positions: number[] = [];
         const uvs: number[] = [];
+        const colors: number[] = [];
         const indices: number[] = [];
         let dist = 0;
         for (let i = 0; i < pts.length; i++) {
@@ -1329,6 +1330,7 @@ function createLandformsModule(QA: Window['QuietAscent']) {
             p.x + sx * w, p.y, p.z + sz * w
           );
           uvs.push(0, v, 0.5, v, 1, v);
+          colors.push(1, 1, 1, 1, 1, 1, 1, 1, 1);
           if (i < pts.length - 1) {
             const r0 = i * 3;
             const r1 = (i + 1) * 3;
@@ -1339,18 +1341,21 @@ function createLandformsModule(QA: Window['QuietAscent']) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
         geo.setIndex(indices);
         geo.computeVertexNormals();
         const mesh = new THREE.Mesh(geo, mat);
+        mesh.userData.noShadow = true;
         level.scene.add(mesh);
         return mesh;
       };
 
-      const segsX = 6;
+      const segsX = 8;
       const buildFallSheet = (top: THREE.Vector3, bot: THREE.Vector3, topW: number, botW: number, archOut: number) => {
-        const segsY = 12;
+        const segsY = 16;
         const positions: number[] = [];
         const uvs: number[] = [];
+        const colors: number[] = [];
         const indices: number[] = [];
         let dx = bot.x - top.x;
         let dz = bot.z - top.z;
@@ -1372,13 +1377,14 @@ function createLandformsModule(QA: Window['QuietAscent']) {
           for (let ix = 0; ix <= segsX; ix++) {
             const u = ix / segsX;
             const side = (u - 0.5) * 2;
-            const bulge = (1 - side * side) * 0.16;
+            const bulge = (1 - side * side) * 0.18;
             positions.push(
               cx + sx * side * halfW + dx * bulge,
               cy,
               cz + sz * side * halfW + dz * bulge
             );
             uvs.push(u, v);
+            colors.push(1, 1, 1);
           }
         }
         const stride = segsX + 1;
@@ -1394,9 +1400,11 @@ function createLandformsModule(QA: Window['QuietAscent']) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
         geo.setIndex(indices);
         geo.computeVertexNormals();
         const mesh = new THREE.Mesh(geo, fallMat);
+        mesh.userData.noShadow = true;
         level.scene.add(mesh);
         return mesh;
       };
@@ -1425,18 +1433,22 @@ function createLandformsModule(QA: Window['QuietAscent']) {
       const ledge = new THREE.BufferGeometry();
       const a = upper.geometry.attributes.position, b = lower.geometry.attributes.position;
       const row = segsX + 1;
-      const strip: number[] = [], uv: number[] = [], faces: number[] = [];
+      const strip: number[] = [], uv: number[] = [], colors: number[] = [], faces: number[] = [];
       for (let i = 0; i < row; i++) {
         const j = a.count - row + i;
         strip.push(a.getX(j), a.getY(j), a.getZ(j), b.getX(i), b.getY(i), b.getZ(i));
         uv.push(i / (row - 1), 0, i / (row - 1), 1);
+        colors.push(1, 1, 1, 1, 1, 1);
         const k = 2 * i;
         if (i + 1 < row) faces.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
       }
       ledge.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
       ledge.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      ledge.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       ledge.setIndex(faces);
+      ledge.computeVertexNormals();
       const shelf = new THREE.Mesh(ledge, creekMat);
+      shelf.userData.noShadow = true;
       level.scene.add(shelf);
       const sheets = [upper, shelf, lower];
 

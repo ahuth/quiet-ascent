@@ -1027,6 +1027,7 @@ function createMainModule() {
       this.cameraOccluders = [...this.level.cameraOccluders, ...this.world.cameraOccluders] as THREE.Mesh[];
       this.allWallColliders = [...this.level.wallColliders, ...this.world.wallColliders];
       this._buildSpatialGrids();
+      QA.Water.buildFlowMap(this.world, { wallColliders: this.allWallColliders, pier: this.level.pier });
 
       // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
       this.scene.updateMatrixWorld(true);

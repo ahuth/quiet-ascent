@@ -33,8 +33,14 @@ function createWorldModule() {
     c=celSun(c,n,p,1.3,1.,area);
   `;
   // st carries metres across the current and seconds along it. ink: steepness, edge, flow.
+  // Baked waterFlow (RG: deflected world velocity, B: boulder/wake turbulence foam, A: obstacle mask)
+  // drives dual-phase flow advection around rocks and logs, combined with true vertex depth (vDepth).
   const stream = `
     float current=max(ink.z,0.);
+    vec4 wf=texture2D(waterFlow,mapUv(p.xz));
+    vec2 wVel=(wf.rg*2.-1.)*7.0;
+    float wSpeed=length(wVel);
+    float obsFoam=wf.b;
     vec2 drift=p.xz*vec2(.35,1.25)+vec2(time*.05,0.);
     vec2 flowUV=vec2(st.x,(st.y-time)*1.5);
     if(ink.z<0.) {
@@ -43,7 +49,17 @@ function createWorldModule() {
       current=gather*(1.-smoothstep(3.5,8.5,abs(st.x)));
       flowUV.y-=.13*pow(max(0.,5.-st.y),2.);
     }
-    // Blend the patterns, so their different velocities never stretch the seam over time.
+    // Dual-phase world-space flowmap advection so water visibly wraps around boulders & bends.
+    float fPhase0=fract(time*.52), fPhase1=fract(time*.52+.5);
+    float fBlend=abs(2.*fPhase0-1.);
+    vec2 adv0=p.xz*.58-wVel*fPhase0*.55;
+    vec2 adv1=p.xz*.58-wVel*fPhase1*.55;
+    float m0=noise(adv0*1.35+noise(adv0*2.6)*.9);
+    float m1=noise(adv1*1.35+noise(adv1*2.6)*.9);
+    float mapRipple=mix(m0,m1,fBlend);
+    float mapWave=mix(noise(adv0*.55+m0*.45),noise(adv1*.55+m1*.45),fBlend);
+
+    // Blend ribbon-aligned streaks with obstacle-deflected flowmap advection.
     vec2 a=current>0.?flowUV:drift;
     float r=noise(vec2(a.x*4.6,a.y*.62)+noise(a*1.4)*1.3), wave=noise(a*vec2(.9,.30)+r*.4);
     if(current>0. && current<1.) {
@@ -51,13 +67,28 @@ function createWorldModule() {
       wave=mix(noise(drift*vec2(.9,.30)+ripple*.4),wave,current);
       r=mix(ripple,r,current);
     }
-    float calm=1.-current;
+    float useMap=smoothstep(.15,1.2,wSpeed)*(.45+.55*smoothstep(.08,.45,obsFoam));
+    wave=mix(wave,mapWave,useMap);
+    r=mix(r,mapRipple,useMap);
+
+    float calm=1.-max(current,smoothstep(.2,1.6,wSpeed)*.75);
+    float shallow=1.-smoothstep(.03,.58,vDepth);
     vec3 v=normalize(p-cameraPosition); float beam=sunlight(p,vec3(0.,3.,0.),3.), glance=smoothstep(-.55,-.06,v.y)*area.r;
-    c=mix(vec3(.07,.33,.40),vec3(.17,.52,.57),edge(wave,.50,.08)); c=mix(c,vec3(.34,.68,.68),edge(wave+r*.2,.72+.14*calm,.05));
+    vec3 deepTone=mix(vec3(.06,.29,.37),vec3(.16,.49,.55),edge(wave,.50,.08));
+    vec3 shallowTone=mix(vec3(.24,.54,.52),vec3(.38,.66,.58),edge(wave,.46,.10));
+    c=mix(deepTone,shallowTone,shallow*.72);
+    c=mix(c,vec3(.36,.70,.70),edge(wave+r*.2,.72+.14*calm,.05));
     c=mix(c,mix(vec3(.50,.72,.80),horizonInk(v),.35),glance*.45*(.6+.4*wave));
-    c*=mix(vec3(.62,.72,.90),vec3(1.05,1.03,.98),beam); c=mix(c,vec3(1.,.97,.86),edge(wave+r*.24,.86+.17*calm,.03)*.75*beam*area.r);
-    float foam=ink.x*(.45+.9*r)+smoothstep(.80,1.,ink.y)*(.25+.5*r)*(ink.z<0.?.3*calm:.3+current);
-    c=mix(c,mix(vec3(.72,.82,.92),vec3(.98,.99,.96),beam),edge(foam,.56,.10));
+    c*=mix(vec3(.62,.72,.90),vec3(1.05,1.03,.98),beam);
+    c=mix(c,vec3(1.,.97,.86),edge(wave+r*.24,.86+.17*calm,.03)*.75*beam*area.r);
+
+    // Combine steep rapids, shoreline lapping, and baked boulder/log wakes into crisp brush foam.
+    float shoreLap=1.-smoothstep(.01,.24+.06*sin(time*2.6+p.x*.9+p.z*.7),vDepth);
+    float foam=ink.x*(.45+.9*r)
+      + smoothstep(.80,1.,ink.y)*(.22+.45*r)*(ink.z<0.?.3*calm:.25+current)
+      + obsFoam*(.68+.62*r)
+      + shoreLap*(.34+.40*r);
+    c=mix(c,mix(vec3(.72,.82,.92),vec3(.98,.99,.96),beam),edge(foam,.54,.10));
     c*=mix(vec3(.6,.66,.8),vec3(1.),area.r);
   `;
 
@@ -457,9 +488,17 @@ function createWorldModule() {
           this.scene.add(tileMesh);
         }
       }
-      const flow = paint(stream);
+      const waterUniforms = { ...paint.uniforms, ...window.QuietAscent.Water.uniforms };
+      const streamOpts = {
+        declare: 'attribute float aDepth; varying float vDepth;',
+        vertex: 'vDepth = aDepth;',
+        head: 'uniform sampler2D waterFlow; varying float vDepth;',
+        uniforms: waterUniforms,
+      };
+      const flow = paint(stream, streamOpts);
       // Draw the inlet over the opaque lake so its reflection shows through the slowing current.
       const inlet = paint(stream, {
+        ...streamOpts,
         transparent: true,
         finish: `
           if (ink.z <= .001) discard;
