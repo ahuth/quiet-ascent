@@ -933,6 +933,8 @@
       let headSpeed = 1.5;
       for (const { line, wade } of this.courses) {
         const xyz = [], uv = [], ink = [], index = [], P = line.points;
+        const end = P[P.length - 1];
+        const inlet = this.lakes.find(lake => lake.shore(end[0], end[1]) < 0 && Math.abs(end[2] - lake.level) < .01);
         // Seconds the current takes to get here. A pattern in (seconds - time) always
         // runs downstream, and stretches where the water is quick instead of shearing.
         let seconds = 0, last = 0;
@@ -946,9 +948,12 @@
           last = speed;
           for (const t of [-1, -.5, 0, .5, 1]) {
             const w = t * (p[3] + .7);
-            xyz.push(p[0] + nx * w, p[2], p[1] + nz * w);
+            const x = p[0] + nx * w, z = p[1] + nz * w;
+            xyz.push(x, p[2], z);
             uv.push(w, seconds);
-            ink.push(steep, Math.abs(t), 1);
+            // Lose the foamy margins at the shore, with a short tongue of current in the middle.
+            const current = inlet ? MU.smoothstep(inlet.shore(x, z), -2.5 + 3 * t * t, 3.5) : 1;
+            ink.push(steep, Math.abs(t), current);
           }
           if (i) for (let k = 0; k < 4; k++) {
             const q = i * 5 + k, r = q - 5;
@@ -956,6 +961,7 @@
           }
         });
         add(xyz, uv, ink, index, wade ? 'marsh' : 'hazard');
+        if (inlet) surfaces[surfaces.length - 1].inlet = true;
       }
       // Project the first reach back across the tarn in the creek's metres and seconds.
       const head = this.creek.at(0);

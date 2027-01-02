@@ -13,6 +13,8 @@
   }
 
   const { paint } = window.QuietAscent, { SUN, SPAN, CENTER, CELLS, uniforms, face } = paint;
+  // One direction across the redwood trails. Turning individual rays at bends makes them cross.
+  const SHAFT = { x: (SUN.x + SUN.z) * Math.SQRT1_2, y: SUN.y, z: (SUN.z - SUN.x) * Math.SQRT1_2 };
   const rgb = n => [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255);
 
   // Ground. ink.x: metres from the tread. ink.y: gravel and bare rock. ink.z: cut rock.
@@ -416,7 +418,15 @@
         }
       }
       const flow = paint(stream);
-      for (const surface of water) this.scene.add(surface.lake ? window.QuietAscent.Lake.surfaceMesh(this, surface) : new THREE.Mesh(surface, flow));
+      // Draw the inlet over the opaque lake so its reflection shows through the slowing current.
+      const inlet = paint(stream, {
+        transparent: true,
+        finish: `
+          if (ink.z <= .001) discard;
+          gl_FragColor=vec4(air(lamp(c,p,area.r),p),ink.z);
+        `,
+      });
+      for (const surface of water) this.scene.add(surface.lake ? window.QuietAscent.Lake.surfaceMesh(this, surface) : new THREE.Mesh(surface, surface.inlet ? inlet : flow));
     }
 
     // The normal at each corner of the grid, weighing its six triangles by their size.
@@ -610,18 +620,12 @@
     _shaftSites(region) {
       const giants = this.placedFoliage.filter(tree => tree.kind === 'giant');
       const sites = [], random = mulberry32(877);
-      const azimuth = Math.atan2(SUN.z, SUN.x), reach = Math.hypot(SUN.x, SUN.z);
       for (const id of Object.keys(region.trails)) {
         const line = this.graph.trails[id];
         if (line.faint) continue;
         for (let u = 4; u < line.length; u += 4) {
           const q = line.at(u), crossing = 6 + random() * 3, width = 1 + random() * .75;
-          // Keep the sunward side, easing shallow angles across the tread in long straight stands.
-          const along = (q.tx * SUN.x + q.tz * SUN.z) / reach;
-          const side = Math.sign(q.tx * SUN.z - q.tz * SUN.x) || 1;
-          const turn = Math.max(0, Math.PI / 3 - Math.acos(Math.min(1, Math.abs(along))));
-          const angle = azimuth + side * Math.sign(along) * turn;
-          const x = q.x - Math.cos(angle) * reach * crossing, z = q.z - Math.sin(angle) * reach * crossing;
+          const x = q.x - SHAFT.x * crossing, z = q.z - SHAFT.z * crossing;
           if (sites.some(([a, b]) => (x - a) ** 2 + (z - b) ** 2 < 9 ** 2)) continue;
           let left = 0, right = 0;
           for (const tree of giants) {
@@ -629,7 +633,7 @@
             if ((tree.z - q.z) * q.tx > (tree.x - q.x) * q.tz) left++;
             else right++;
           }
-          if (left >= 2 && right >= 2 && left + right >= 5) sites.push([x, z, width, angle]);
+          if (left >= 2 && right >= 2 && left + right >= 5) sites.push([x, z, width]);
         }
       }
       return sites;
@@ -637,14 +641,15 @@
 
     // Use canopy shadows to vary the light, leaving a faint shaft in deep shade.
     _shafts(region) {
-      const batch = new Batch(96), reach = Math.hypot(SUN.x, SUN.z);
-      for (const [x, z, width, angle] of this._shaftSites(region)) {
+      const batch = new Batch(96);
+      const axis = `const vec3 axis=vec3(${SHAFT.x},${SHAFT.y},${SHAFT.z});`;
+      for (const [x, z, width] of this._shaftSites(region)) {
         const ground = this.getGrottoGroundHeight(x, z);
         if (ground === null) continue;
         // Fade out above head height, leaving the ground to the ordinary sunlight.
         const y = ground + 2.5, length = 22;
-        const foot = [x, y, z], head = [x + Math.cos(angle) * reach * length, y + SUN.y * length, z + Math.sin(angle) * reach * length];
-        batch.quad(foot, foot, head, head, [width, Math.sin(x + z), angle]);
+        const foot = [x, y, z], head = [x + SHAFT.x * length, y + SHAFT.y * length, z + SHAFT.z * length];
+        batch.quad(foot, foot, head, head, [width, Math.sin(x + z), 0]);
       }
       const meshes = batch.draw(this.scene, paint(`
         vec3 wide=normalize(cross(axis,cameraPosition-p)); float across=abs(st.x-.5)*2., far=distance(cameraPosition,p);
@@ -660,9 +665,8 @@
         // Blend toward sunlight so overlapping shafts cannot blow out a sightline.
         c=vec3(1.,.86,.56);
       `, {
-        declare: 'varying vec3 axis;', head: 'varying vec3 axis;',
+        declare: axis, head: axis,
         vertex: `
-          axis=vec3(cos(color.b)*${reach},${SUN.y},sin(color.b)*${reach});
           p+=normalize(cross(axis,cameraPosition-p))*color.r*(uv.x-.5)*2.;
         `,
         finish: 'gl_FragColor=vec4(c,k*.34);', transparent: true, depthWrite: false,
