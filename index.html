@@ -127,7 +127,6 @@
       </div>
     </div>
 
-    <button id="hook-touch" hidden>Press in mid-air to swing</button>
     <!-- Transient touch feedback (only visible while touching) -->
     <div id="touch-feedback" aria-hidden="true">
       <div id="touch-stick-base" class="touch-stick-base">
@@ -149,9 +148,10 @@
         <div id="gamepad-badge" class="status-pill hidden">
           <span class="gp-dot"></span> Gamepad
         </div>
-        <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)">🔊</button>
-        <button id="btn-journal" class="icon-btn" title="Journal (J)" aria-label="Journal">📖</button>
-        <button id="btn-help" class="icon-btn" title="Controls (H)">?</button>
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)" data-keys="Toggle Sound ({KeyM})">🔊</button>
+        <button id="btn-journal" class="icon-btn" title="Journal (J)" data-keys="Journal ({KeyJ})" aria-label="Journal">📖</button>
+        <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">⚙</button>
+        <button id="btn-help" class="icon-btn" title="Controls (H)" data-keys="Controls ({KeyH})">?</button>
       </div>
 
       <!-- Toast Notification -->
@@ -172,7 +172,7 @@
         <div id="note-body" class="note-body"></div>
         <div id="note-signature" class="note-signature">- Arlo</div>
         <div class="note-footer">
-          <button id="note-close-btn" class="secondary-btn">Continue <span class="btn-hint">(E / A / Esc)</span></button>
+          <button id="note-close-btn" class="secondary-btn">Continue <span class="btn-hint" data-keys="({KeyE} / X / Esc)">(E / X / Esc)</span></button>
         </div>
       </div>
     </div>
@@ -263,7 +263,7 @@
 
         <div class="map-sign-footer">
           <span class="map-footer-agency">Pinehead National Forest &bull; Foothills Recreation Area</span>
-          <button id="map-close-btn" class="secondary-btn">Close Map <span class="btn-hint">(E / Esc)</span></button>
+          <button id="map-close-btn" class="secondary-btn">Close Map <span class="btn-hint" data-keys="({KeyE} / Esc)">(E / Esc)</span></button>
         </div>
       </div>
     </div>
@@ -278,11 +278,22 @@
         <button class="journal-tab" title="Back to the map (Esc)" hidden>‹ map</button>
         <button class="journal-btn journal-back" aria-label="Previous page" hidden>‹</button>
         <button class="journal-btn journal-next" aria-label="Next page" hidden>›</button>
-        <button class="journal-btn journal-close" aria-label="Close journal" title="Close (J)">×</button>
+        <button class="journal-btn journal-close" aria-label="Close journal" title="Close (J)" data-keys="Close ({KeyJ})">×</button>
       </div>
     </div>
 
     <!-- Controls Help Modal -->
+    <dialog id="settings" aria-labelledby="settings-title">
+      <header><h2 id="settings-title">Settings</h2><button class="settings-done secondary-btn">Done</button></header>
+      <div class="settings-scroll">
+        <label class="invert"><span>Invert mouse Y axis</span><input type="checkbox"></label>
+        <h2>Keyboard controls</h2>
+        <p>Select a key, then press its replacement. Keys already in use will swap.</p>
+        <div class="bindings"></div>
+      </div>
+      <footer><button class="reset-controls">Restore defaults</button><output></output></footer>
+    </dialog>
+
     <div id="help-modal" class="overlay hidden">
       <div class="help-card">
         <h2>Controls</h2>
@@ -290,18 +301,17 @@
           <div class="help-col">
             <h3>Keyboard &amp; Mouse</h3>
             <ul>
-              <li><span>Move</span><strong>W A S D</strong></li>
-              <li><span>Look Camera</span><strong>Mouse / Arrows</strong></li>
-              <li><span>Hold traverse hook</span><strong>Q</strong></li>
-              <li><span>Jump (hold for higher)</span><strong>Space</strong></li>
-              <li><span>Crouch / Slide</span><strong>C / Ctrl / Shift</strong></li>
-              <li><span>Long Jump</span><strong>Slide / Crouch + Space</strong></li>
-              <li><span>Read / Inspect</span><strong>E / F</strong></li>
-              <li><span>Journal</span><strong>J</strong></li>
-              <li><span>Pick a note on the map</span><strong>Arrows / W A S D</strong></li>
-              <li><span>Open it / Back to the map</span><strong>E / Esc</strong></li>
-              <li><span>Turn journal pages</span><strong>[ ]</strong></li>
-              <li><span>Return to Camp</span><strong>R</strong></li>
+              <li><span>Move</span><strong data-keys="{KeyW} {KeyA} {KeyS} {KeyD}">W A S D</strong></li>
+              <li><span>Look Camera</span><strong data-keys="Mouse / {ArrowLeft} {ArrowUp} {ArrowDown} {ArrowRight}">Mouse / Arrows</strong></li>
+              <li><span>Jump (hold for higher)</span><strong data-keys="{Space}">Space</strong></li>
+              <li><span>Crouch / Slide</span><strong data-keys="{ShiftLeft}">L Shift</strong></li>
+              <li><span>Long Jump</span><strong data-keys="Slide / Crouch + {Space}">Slide / Crouch + Space</strong></li>
+              <li><span>Read / Inspect</span><strong data-keys="{KeyE}">E</strong></li>
+              <li><span>Journal</span><strong data-keys="{KeyJ}">J</strong></li>
+              <li><span>Pick a note on the map</span><strong data-keys="{KeyW} {KeyA} {KeyS} {KeyD}">W A S D</strong></li>
+              <li><span>Open it / Back to the map</span><strong data-keys="{KeyE} / Esc">E / Esc</strong></li>
+              <li><span>Turn journal pages</span><strong data-keys="{BracketLeft} {BracketRight}">[ ]</strong></li>
+              <li><span>Return to Camp</span><strong data-keys="{KeyR}">R</strong></li>
             </ul>
           </div>
           <div class="help-col">
@@ -309,13 +319,12 @@
             <ul>
               <li><span>Move</span><strong>Left Stick</strong></li>
               <li><span>Look Camera</span><strong>Right Stick</strong></li>
-              <li><span>Hold traverse hook</span><strong>RT / R2</strong></li>
               <li><span>Jump (hold for higher)</span><strong>A / Cross</strong></li>
-              <li><span>Crouch / Slide</span><strong>B / LT / LB</strong></li>
+              <li><span>Crouch / Slide</span><strong>B / Circle</strong></li>
               <li><span>Long Jump</span><strong>Slide / Crouch + A</strong></li>
               <li><span>Read / Inspect</span><strong>X / Square</strong></li>
               <li><span>Journal</span><strong>D-Pad Up</strong></li>
-              <li><span>Pick a note on the map</span><strong>D-Pad / Left Stick</strong></li>
+              <li><span>Pick a note on the map</span><strong>D-Pad</strong></li>
               <li><span>Open it / Back to the map</span><strong>A / B</strong></li>
               <li><span>Turn journal pages</span><strong>LB / RB</strong></li>
               <li><span>Return to Camp</span><strong>Select / Back</strong></li>
@@ -326,7 +335,6 @@
             <ul>
               <li><span>Move</span><strong>Drag Left (Virtual Stick)</strong></li>
               <li><span>Look / Turn</span><strong>Swipe Right (longer = faster)</strong></li>
-              <li><span>Hold traverse hook</span><strong>Hold swing button</strong></li>
               <li><span>Jump</span><strong>Swipe Up Left (while moving)</strong></li>
               <li><span>Crouch / Slide</span><strong>Swipe Down Left (while moving)</strong></li>
               <li><span>Long Jump</span><strong>Quick Down → Up Left (while moving)</strong></li>

@@ -764,9 +764,9 @@ const verbose = given.includes('verbose');
     if (!t.respawning || t.recoveryPos?.distanceTo(boat.seat(new Vector3())) > .5) errors.push('Going in off the boat did not bring her back to it ' + where);
   }
   // Out on the lake she can stop, stand up, walk about while it glides, and take the oars again, as often as she likes.
-  for (const fps of [30, 60, 120, 144, 240]) for (const press of ['interactPressed', 'jumpPressed']) for (const lean of [-.6, 0, .6]) {
+  for (const fps of [30, 60, 120, 144, 240]) for (const lean of [-.6, 0, .6]) {
     boat.home();
-    const where = `at ${fps} Hz, ${press}, turning ${lean}`;
+    const where = `at ${fps} Hz, turning ${lean}`;
     const t = Object.assign(Object.create(game), {
       playerPos: new Vector3(pier.end.x, pier.y, pier.end.z), safeGround: null, playerVel: new Vector3(), grounded: true, currentCamp: level.campsites[1],
       _checkCampsitesAndInteractables: QA.QuietAscentGame.prototype._checkCampsitesAndInteractables, _notice() {},
@@ -782,7 +782,9 @@ const verbose = given.includes('verbose');
       go(5, { moveZ: -1, moveX: lean });
       const speed = boat.speed;
       if (boat.landing()) { errors.push('Not in open water ' + where); break; }
-      go(1, {}, press);
+      go(1 / fps, {}, 'jumpPressed');
+      if (!t.aboard || t.boarding) { errors.push('Jump without a direction took Ada off the oars ' + where); break; }
+      go(1, {}, 'interactPressed');
       if (!standing()) { errors.push(`She could not stand up out on the lake ${where}, round ${round}`); break; }
       const from = [boat.x, boat.z]; go(1);
       if (!(speed > 1 && Math.hypot(boat.x - from[0], boat.z - from[1]) > .5)) errors.push('The boat stopped dead when she stood up ' + where);

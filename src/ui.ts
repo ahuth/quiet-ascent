@@ -4,7 +4,8 @@
 
   class UIManager {
     [key: string]: any;
-    constructor() {
+    constructor(input) {
+      this.input = input;
       this.hud = document.getElementById('hud');
       this.fadeOverlay = document.getElementById('fade-overlay');
       this.cinemaTop = document.getElementById('cinema-top');
@@ -161,7 +162,7 @@
         ? 'Swipe Down'
         : gamepadConnected
           ? (gamepadType === 'playstation' ? 'Circle' : 'B')
-          : 'Shift';
+          : this.input.keyLabel('ShiftLeft');
       this.noteTitle.textContent = noteData.title;
       this.noteHeading.textContent = noteData.heading || '';
       this.noteHeading.hidden = !noteData.heading;
@@ -235,7 +236,7 @@
               } else if (inputMode === 'gamepad') {
                 this.pinnedNoteCta.textContent = `Press ${gamepadType === 'playstation' ? '✕' : 'A'} to read`;
               } else {
-                this.pinnedNoteCta.textContent = 'Click or Space to read';
+                this.pinnedNoteCta.textContent = `Click or ${this.input.keyLabel('Space')} to read`;
               }
             }
             this.mapPinnedNote.classList.remove('hidden');

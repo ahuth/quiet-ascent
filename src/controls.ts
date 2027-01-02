@@ -7,12 +7,6 @@
     [key: string]: any;
     constructor(canvas) {
       this.canvas = canvas;
-      this.hookButton = document.getElementById('hook-touch');
-      this.hookButton.addEventListener('pointerdown', e => {
-        this.hookButton.setPointerCapture(e.pointerId);
-        this.touchHook = true;
-      });
-      this.hookButton.addEventListener('lostpointercapture', () => { this.touchHook = false; });
       this.keys = {};
       this.prevKeys = {};
 
@@ -139,7 +133,6 @@
       s.lookY = clamp1(input.lookY);
       s.lookDeltaX = finite(input.lookDeltaX);
       s.lookDeltaY = finite(input.lookDeltaY);
-      s.hook = !!input.hook;
       s.jump = !!input.jump;
       s.crouch = !!input.crouch;
       s.interact = !!input.interact;
@@ -150,21 +143,140 @@
       s.journal = !!input.journal;
     }
 
+    keyLabel(action) {
+      const code = this.bindings?.[action] || action;
+      const names = { BracketLeft: '[', BracketRight: ']', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+        ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl' };
+      return names[code] || code.replace(/^(Key|Digit)/, '');
+    }
+
+    bindSettings() {
+      const dialog = this.settings = document.querySelector<HTMLDialogElement>('#settings');
+      const invert = dialog.querySelector('input'), status = dialog.querySelector('output');
+      const groups = {
+        Movement: { KeyW: 'Forward', KeyS: 'Backward', KeyA: 'Left', KeyD: 'Right', Space: 'Jump', ShiftLeft: 'Crouch / slide' },
+        Camera: { ArrowUp: 'Look up', ArrowDown: 'Look down', ArrowLeft: 'Look left', ArrowRight: 'Look right' },
+        Actions: { KeyE: 'Read / inspect', KeyR: 'Return to camp', KeyJ: 'Journal',
+          BracketLeft: 'Previous page', BracketRight: 'Next page', KeyH: 'Controls', KeyM: 'Toggle sound' },
+      };
+      // Logical codes stay stable for the game, including journal navigation and alternate keys.
+      const actions = Object.values(groups).flatMap(group => Object.keys(group));
+      const defaults = () => Object.fromEntries(actions.map(code => [code, code]));
+      const storage = 'quiet-ascent.controls.v1';
+      const allowed = /^(Key[A-Z]|Digit\d|Numpad\d|Arrow(Up|Down|Left|Right)|(Shift|Control|Bracket)(Left|Right)|Space|Enter|Comma|Period|Slash|Backslash|Minus|Equal|Quote|Semicolon)$/;
+      this.bindings = defaults();
+      try {
+        const saved = JSON.parse(localStorage.getItem(storage) || 'null');
+        invert.checked = saved?.invert === true;
+        const bindings = saved?.bindings;
+        // Older profiles used KeyC for crouch and sometimes stored Shift as an alternate.
+        if (bindings?.KeyC) {
+          const shiftTaken = actions.some(code => code !== 'ShiftLeft' && bindings[code] === 'ShiftLeft');
+          bindings.ShiftLeft = bindings.KeyC === 'KeyC' && !shiftTaken ? 'ShiftLeft' : bindings.KeyC;
+        }
+        const keys = actions.map(code => bindings?.[code]);
+        if (keys.every(key => typeof key === 'string' && allowed.test(key)) && new Set(keys).size === actions.length)
+          actions.forEach((code, i) => this.bindings[code] = keys[i]);
+      } catch { /* Defaults also work without browser storage. */ }
+
+      const buttons = new Map<string, HTMLButtonElement>();
+      let listening = '';
+      const refresh = () => {
+        this.invertMouseY = invert.checked;
+        this.physicalKeys = new Map(actions.map(code => [this.bindings[code], code]));
+        for (const [code, button] of buttons) {
+          button.textContent = listening === code ? 'Press a key' : this.keyLabel(code);
+          button.setAttribute('aria-pressed', String(listening === code));
+        }
+        for (const el of document.querySelectorAll<HTMLElement>('[data-keys]')) {
+          const text = el.dataset.keys.replace(/\{(\w+)\}/g, (_, code) => this.keyLabel(code));
+          if (el.tagName === 'BUTTON') el.title = text;
+          else el.textContent = text;
+        }
+      };
+      const save = () => {
+        listening = '';
+        refresh();
+        try {
+          localStorage.setItem(storage, JSON.stringify({ invert: invert.checked, bindings: this.bindings }));
+          status.textContent = 'Saved on this device';
+        } catch { status.textContent = 'Changes apply only until you reload.'; }
+      };
+      for (const [group, entries] of Object.entries(groups)) {
+        const section = document.createElement('section'), heading = document.createElement('h3');
+        heading.textContent = group;
+        section.append(heading);
+        for (const [code, label] of Object.entries(entries)) {
+          const row = document.createElement('label'), button = document.createElement('button');
+          row.append(label, button);
+          button.onclick = () => {
+            listening = listening === code ? '' : code;
+            status.textContent = listening ? 'Press a key or Esc to cancel.' : '';
+            refresh();
+          };
+          buttons.set(code, button);
+          section.append(row);
+        }
+        dialog.querySelector('.bindings').append(section);
+      }
+      invert.onchange = save;
+      dialog.querySelector<HTMLButtonElement>('.reset-controls').onclick = () => {
+        this.bindings = defaults();
+        invert.checked = false;
+        save();
+      };
+      dialog.onkeydown = e => {
+        e.stopPropagation();
+        if (!listening) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.code === 'Escape') {
+          listening = '';
+          status.textContent = '';
+          refresh();
+        } else if (!allowed.test(e.code) || e.metaKey || e.altKey || (e.ctrlKey && !e.code.startsWith('Control'))) {
+          status.textContent = 'Choose a letter, number, arrow or another gameplay key.';
+        } else {
+          const other = this.physicalKeys.get(e.code);
+          if (other) this.bindings[other] = this.bindings[listening];
+          this.bindings[listening] = e.code;
+          save();
+          if (other && other !== listening && status.textContent.startsWith('Saved')) status.textContent = 'Keys swapped and saved';
+        }
+      };
+      document.getElementById('btn-settings').onclick = () => {
+        if (document.pointerLockElement) document.exitPointerLock();
+        this.keys = {};
+        this.prevKeys = {};
+        this.isDragging = false;
+        this.mouseDeltaX = this.mouseDeltaY = 0;
+        listening = '';
+        status.textContent = '';
+        refresh();
+        dialog.showModal();
+      };
+      dialog.querySelector<HTMLButtonElement>('.settings-done').onclick = () => dialog.close();
+      refresh();
+    }
+
     _bindEvents() {
       window.addEventListener('keydown', (e) => {
         if ((e.target as HTMLElement | null)?.id === 'map-sheet' && (e.code.startsWith('Arrow') || e.code === 'Space')) return;
-        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
-          e.preventDefault();
+        if (e.metaKey) {
+          // macOS screenshot shortcuts can swallow the Shift keyup.
+          this.keys = {};
+          return;
         }
-        this.keys[e.code] = true;
-        // Cmd+Shift is a system shortcut (macOS screenshots), not a crouch. Dropping Shift here, rather than
-        // checking for Cmd in poll(), keeps Ada standing whichever key is let go first.
-        if (e.metaKey) this.keys.ShiftLeft = this.keys.ShiftRight = false;
+        const code = e.code === 'Escape' || !this.physicalKeys ? e.code : this.physicalKeys.get(e.code);
+        if (!code || e.altKey) return;
+        if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Enter') e.preventDefault();
+        this.keys[code] = true;
         this.lastInputMode = 'keyboard';
       });
 
       window.addEventListener('keyup', (e) => {
-        this.keys[e.code] = false;
+        const code = e.code === 'Escape' || !this.physicalKeys ? e.code : this.physicalKeys.get(e.code);
+        if (code) this.keys[code] = false;
       });
 
       window.addEventListener('blur', () => {
@@ -650,7 +762,6 @@
         this.lookY = ly;
         this.hasLookInput = Math.abs(lx) > 0.0004 || Math.abs(ly) > 0.0004;
 
-        this.hookHeld = s.hook;
         this.jumpHeld = s.jump;
         this.jumpPressed = s.jump && !p.jump;
         this.crouchHeld = s.crouch;
@@ -688,7 +799,7 @@
 
       // Mouse, Touch & Arrow look
       let lookX = (this.mouseDeltaX + this.touchLookDeltaX) * 0.0027;
-      let lookY = (this.mouseDeltaY + this.touchLookDeltaY) * 0.0023;
+      let lookY = (this.mouseDeltaY * (this.invertMouseY ? -1 : 1) + this.touchLookDeltaY) * 0.0023;
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
       this.touchLookDeltaX = 0;
@@ -700,33 +811,20 @@
       if (this.keys['ArrowUp']) lookY -= arrowSpeed * 0.78;
       if (this.keys['ArrowDown']) lookY += arrowSpeed * 0.78;
 
-      this.hookHeld = this.touchHook || !!this.keys.KeyQ;
       let jumpHeld = !!this.keys['Space'];
       let jumpPressed = this._keyJustPressed('Space');
 
-      // Crouch: C, Left/Right Ctrl, or Left/Right Shift (super comfortable for Shift+Space or Ctrl+Space Long Jump!)
-      let crouchHeld =
-        !!this.keys['KeyC'] ||
-        !!this.keys['ControlLeft'] ||
-        !!this.keys['ControlRight'] ||
-        !!this.keys['ShiftLeft'] ||
-        !!this.keys['ShiftRight'];
-      let crouchPressed =
-        this._keyJustPressed('KeyC') ||
-        this._keyJustPressed('ControlLeft') ||
-        this._keyJustPressed('ControlRight') ||
-        this._keyJustPressed('ShiftLeft') ||
-        this._keyJustPressed('ShiftRight');
-
-      let interactPressed = this._keyJustPressed('KeyE') || this._keyJustPressed('KeyF');
+      let crouchHeld = !!this.keys.ShiftLeft;
+      let crouchPressed = this._keyJustPressed('ShiftLeft');
+      let interactPressed = this._keyJustPressed('KeyE');
       let respawnPressed = this._keyJustPressed('KeyR');
       let cancelPressed = this._keyJustPressed('Escape');
       this.mapStep = Number(this._keyJustPressed('BracketRight')) - Number(this._keyJustPressed('BracketLeft'));
       let helpPressed = this._keyJustPressed('KeyH');
       let mutePressed = this._keyJustPressed('KeyM');
       let journalPressed = this._keyJustPressed('KeyJ');
-      this.pageStep = Number(this._keyJustPressed('ArrowRight')) - Number(this._keyJustPressed('ArrowLeft'));
-      this.rowStep = Number(this._keyJustPressed('ArrowDown')) - Number(this._keyJustPressed('ArrowUp'));
+      this.pageStep = 0;
+      this.rowStep = 0;
 
       // 2. Gamepad polling
       let gpMoveX = 0;
@@ -771,17 +869,13 @@
         }
 
         // A / Cross (0) = Jump
-        if (btnJust(14) || btnJust(15)) this.mapStep = this.pageStep = btnJust(15) ? 1 : -1;
-        if (btn(7)) this.hookHeld = true;
+        if (btnJust(14) || btnJust(15)) this.pageStep = btnJust(15) ? 1 : -1;
         if (btn(0)) jumpHeld = true;
         if (btnJust(0)) jumpPressed = true;
 
-        // B / Circle (1), LT (6), LB (4) = Crouch (LT/LB+A or B+A makes Long Jump effortless!)
-        if (btn(1) || btn(6) || btn(4)) crouchHeld = true;
-        if (btnJust(1) || btnJust(6) || btnJust(4)) crouchPressed = true;
-
-        // X / Square (2) or Y / Triangle (3) = Interact
-        if (btnJust(2) || btnJust(3)) interactPressed = true;
+        if (btn(1)) crouchHeld = true;
+        if (btnJust(1)) crouchPressed = true;
+        if (btnJust(2)) interactPressed = true;
 
         // D-pad up (12) = Journal
         if (btnJust(12)) journalPressed = true;
@@ -792,8 +886,8 @@
         // Select / Back (8) = Respawn at last camp
         if (btnJust(8)) respawnPressed = true;
 
-        // B (1) or Start (9) = Cancel modal / exit vista
-        if (btnJust(1) || btnJust(9)) cancelPressed = true;
+        // B (1) = Cancel modal / exit vista
+        if (btnJust(1)) cancelPressed = true;
 
         this.prevGpButtons.length = gp.buttons.length;
         for (let i = 0; i < gp.buttons.length; i++) {

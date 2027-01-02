@@ -527,17 +527,16 @@
     }
 
     input(input) {
-      const sideways = Math.abs(input.moveX) >= Math.abs(input.moveZ), push = Math.max(Math.abs(input.moveX), Math.abs(input.moveZ)) > .5;
+      const sideways = Math.abs(input.moveX) >= Math.abs(input.moveZ), push = input.lastInputMode !== 'gamepad' && Math.max(Math.abs(input.moveX), Math.abs(input.moveZ)) > .5;
       const dx = input.pageStep || (push && !this.held && sideways ? Math.sign(input.moveX) : 0);
       const dy = input.rowStep || (push && !this.held && !sideways ? Math.sign(input.moveZ) : 0);
       this.held = push;
-      const button = document.activeElement?.closest?.('.journal-btn, .journal-tab');
+      const confirm = input.lastInputMode === 'gamepad' ? input.jumpPressed : input.interactPressed;
       // Up on the D-pad opens the journal, but once it is open it is a direction.
       if (input.journalPressed && !input.rowStep) this.close();
       else if (input.cancelPressed) this.onMap ? this.close() : this.goTo(this.chartOf(this.picked));
-      else if (input.jumpPressed && button && !(button as HTMLElement).hidden) (button as HTMLElement).click();
-      else if (input.interactPressed || input.jumpPressed) { if (!this.onMap) this.goTo(this.chartOf(this.picked)); else if (pages[this.picked]) this.goTo(this.picked); }
-      else if (dx || dy) { if (this.onMap) this.move(dx, dx ? 0 : dy); else if (dx) this.turn(dx); }
+      else if (confirm && this.onMap && pages[this.picked]) this.goTo(this.picked);
+      else if (this.onMap && (dx || dy)) this.move(dx, dx ? 0 : dy);
       else if (input.mapStep) this.turn(input.mapStep);
     }
 

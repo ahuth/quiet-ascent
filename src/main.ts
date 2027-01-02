@@ -51,7 +51,7 @@
       // Core non-world modules
       this.sound = new QA.SoundManager();
       this.input = new QA.InputManager(this.canvas);
-      this.ui = new QA.UIManager();
+      this.ui = new QA.UIManager(this.input);
       this.loadingScreen = document.getElementById('loading-screen');
       this.loadingStatus = document.getElementById('loading-status');
       this.btnContinue = document.getElementById('btn-continue');
@@ -210,7 +210,6 @@
           // Pages with something new on them, and whether the drawing is new too.
           unread: Object.fromEntries(Object.entries(parsed.unread || {}).filter(([key]) => QA.Journal.pages[key] && parsed.knowledge?.[key] === true).map(([key, isNew]) => [key, isNew === true])),
           startedOn: Number.isFinite(parsed.startedOn) ? parsed.startedOn : undefined,
-          hasHook: !!parsed.hasHook,
           maxCampId: parsed.maxCampId,
           campName: typeof parsed.campName === 'string' ? parsed.campName : '',
           camps,
@@ -238,7 +237,6 @@
           knowledge: { ...this.knowledge },
           unread: Object.fromEntries(this.journal.fresh),
           startedOn: this.startedOn,
-          hasHook: this.hasHook,
           maxCampId: nextMax, campName: nextName, camps,
         };
         window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
@@ -264,7 +262,7 @@
       this._saveProgress(this.highestCampId, this.currentCamp.name);
       if (!isNew && !told) return;
       this.sound.playPencil();
-      const opens = { touch: '📖', gamepad: 'D-Pad ↑' }[this.input.lastInputMode] || 'J';
+      const opens = { touch: '📖', gamepad: 'D-Pad ↑' }[this.input.lastInputMode] || this.input.keyLabel('KeyJ');
       this.ui.showToast(!isNew ? 'Written in your journal' : QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', 5000, opens, key);
     }
 
@@ -858,6 +856,7 @@
     }
 
     _bindUIEvents() {
+      this.input.bindSettings();
       this.ui.noteCloseBtn.addEventListener('click', () => this.ui.closeNote());
       this.ui.mapCloseBtn.addEventListener('click', () => this.ui.closeMap());
       if (this.ui.mapPinnedNote) {
@@ -896,7 +895,7 @@
       if (this.ui.isModalOpen() || this.hikers?.active || this.respawning || !this._gameStarted && !this.playtestMode) return;
       this.sound.playPageTurn();
       // Busy hands, or no wish for movement: straight to the page.
-      const busy = !this.grounded || this.clamberState || this.swing || this.isSliding || this.benchState && this.benchState.phase !== 'seated';
+      const busy = !this.grounded || this.clamberState || this.isSliding || this.benchState && this.benchState.phase !== 'seated';
       this.journal.from = null;
       if (busy || this.journal.still) { this.ui.openJournal(); return; }
       this.playerVel.set(0, 0, 0);
@@ -966,7 +965,6 @@
 
     _updateContextualHints(dt) {
       if (this.ui.isModalOpen()) {
-        this.input.hookButton.hidden = true;
         this.ui.hideHint();
         return;
       }
@@ -976,31 +974,10 @@
       const isPlayStation = this.input.gamepadType === 'playstation';
 
       if (this.interactionTarget) {
-        this.input.hookButton.hidden = true;
-        const key = isTouch ? 'Tap' : isGamepad ? (isPlayStation ? '□' : 'X') : 'E';
+        const key = isTouch ? 'Tap' : isGamepad ? (isPlayStation ? '□' : 'X') : this.input.keyLabel('KeyE');
         const { promptText, jumpText } = this.interactionTarget, hints = [{ key, label: promptText }];
-        if (jumpText) hints.push({ key: isTouch ? 'Jump' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: jumpText });
+        if (jumpText) hints.push({ key: isTouch ? 'Jump' : isGamepad ? (isPlayStation ? '✕' : 'A') : this.input.keyLabel('Space'), label: jumpText });
         this.ui.showHint(hints, { interactive: true });
-        return;
-      }
-
-      const nearRing = this.swing || (this._nearCrossing(4));
-      if (nearRing && !this.hasHook) {
-        this.ui.showHint([{ key:'Traverse hook', label:'Check the trail crew shelter' }]);
-        return;
-      }
-      this.input.hookButton.hidden = !(nearRing && isTouch && this.hasHook);
-      if (nearRing && this.hasHook) {
-        const transfer = this.hookCrossing?.rings && !this.transferred;
-        const label = transfer ? (this.swing ? 'Release on the upswing, then hold again' : 'Hold to catch the next ring')
-          : this.swing ? 'Release on the upswing' : 'in mid-air to swing';
-        if (isTouch) {
-          this.input.hookButton.textContent = transfer ? (this.swing ? 'Release and hold again' : 'Catch next ring') : this.swing ? 'Release on the upswing' : 'Press in mid-air to swing';
-          this.ui.hideHint();
-          return;
-        }
-        this.ui.showHint([{key:isGamepad ? (isPlayStation ? 'R2' : 'RT') : 'Q',
-          prefix: !transfer && !this.swing ? 'Press' : '', label}]);
         return;
       }
 
@@ -1009,7 +986,7 @@
         this._rowed = (this._rowed || 0) + Math.abs(this.aboard.speed) * dt;
         if (this._rowed > 9) this.rowHintDone = true;
         this.ui.showHint(isTouch ? [{ key: 'Drag Left', label: 'Row and steer' }] : isGamepad ? [{ key: 'L Stick', label: 'Row and steer' }]
-          : [{ key: 'W S', label: 'Row' }, { key: 'A D', label: 'Steer' }]);
+          : [{ key: ['KeyW', 'KeyS'].map(code => this.input.keyLabel(code)).join(' '), label: 'Row' }, { key: ['KeyA', 'KeyD'].map(code => this.input.keyLabel(code)).join(' '), label: 'Steer' }]);
         return;
       }
 
@@ -1053,13 +1030,13 @@
           ]);
         } else {
           this.ui.showHint([
-            { key: 'WASD', label: 'Move' },
+            { key: ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(code => this.input.keyLabel(code)).join(' '), label: 'Move' },
             { key: 'Click / Drag', label: 'Look' },
           ]);
         }
       } else if (atJumpHint) {
         this.ui.showHint([
-          { key: isTouch ? 'Swipe Up Left (while moving)' : isGamepad ? (isPlayStation ? '✕' : 'A') : 'Space', label: 'Jump' },
+          { key: isTouch ? 'Swipe Up Left (while moving)' : isGamepad ? (isPlayStation ? '✕' : 'A') : this.input.keyLabel('Space'), label: 'Jump' },
         ]);
       } else {
         this.ui.hideHint();
@@ -1288,9 +1265,6 @@
 
     _triggerRespawn(retryFrom = null, waterY = null) {
       if (this.respawning) return;
-      this.hookCrossing = null;
-      this._clearSwing();
-      this.hookUsed = false;
       this.respawning = true;
       this.recoveryPos = retryFrom;
       this.splashY = retryFrom ? waterY : null;
@@ -1370,11 +1344,7 @@
       this.ui.setLetterbox(false);
       this.ui.hideHint();
 
-      this.hookUsed = false;
-      this.hookCrossing = null;
-      this._clearSwing();
       this.splashY = this.recoveryPos = this.safeGround = null;
-      this.hasHook = idx >= 3 || !!this._savedProgress?.hasHook;
       this.currentCamp = camp;
       if (idx === 0) {
         this.highestCampId = 0;
@@ -1488,17 +1458,7 @@
       if (this.fromBoat && this.grounded) nearest = this.level.boat; // Standing in it, she means the boat.
       this.interactionTarget = nearest;
       if (nearest && this.input.interactPressed) {
-        if (nearest.type === 'hook' || nearest.type === 'note') {
-          // The hut restocks with each fresh level instance, even for returning owners.
-          if (nearest.type === 'hook' && !nearest.collected) {
-            nearest.collected = true;
-            nearest.promptText = 'Read maintenance notice';
-            for (const part of this.level.hookModel) part.visible = false;
-            if (!this.hasHook) {
-              this.hasHook = true;
-              this._saveProgress(this.highestCampId, this.currentCamp.name);
-            }
-          }
+        if (nearest.type === 'note') {
           if (nearest.find) { this._read(nearest.find); return; }
           this.sound.playNoteOpen();
           if (nearest.id === 'pass-map') this.record('map');
@@ -1701,7 +1661,7 @@
         const { interactPressed, jumpPressed } = this.input, heading = Math.hypot(this.input.moveX, this.input.moveZ) > .2;
         if (this._landing && interactPressed) this._stepAshore(this._landing);
         else if (jumpPressed && heading) this._leapFrom(boat);
-        else if (interactPressed || jumpPressed) this._standUp();
+        else if (this._landing ? jumpPressed : interactPressed) this._standUp();
         else if (this.input.respawnPressed) { this.aboard = null; this._triggerRespawn(); return; }
       }
       boat.update(dt, !!this.aboard && !rising);
@@ -1750,87 +1710,6 @@
       this.sound.playJump();
     }
 
-    _nearCrossing(extra) {
-      const p = this.playerPos;
-      return this.level.crossings.find(c => Math.abs(p.y-c.y)<4 &&
-        Math.abs(c.north ? p.x-c.x : p.z-c.z)<3.4 &&
-        Math.abs(c.north ? p.z-c.z : p.x-c.x)<=c.r+extra);
-    }
-
-    _clearSwing() {
-      this.swing = null;
-      if (this.rope) this.rope.visible = false;
-    }
-
-    _updateHook() {
-      if (!this.hasHook) return;
-      if (!this.input.hookHeld) {
-        if (this.swing) {
-          this.isLongJumping = !this.grounded;
-          if (this.hookCrossing.rings && !this.transferred && this.playerVel.y > 0) {
-            // Push off the first swing to jump between rings without reeling in.
-            this.playerVel.y = Math.max(10.4, this.playerVel.y);
-          }
-        }
-        this._clearSwing();
-        this.hookUsed = false;
-      } else if (!this.hookUsed && !this.swing) {
-        const c = this._nearCrossing(this.grounded ? .12 : 1);
-        if (!c || this.playerPos.y < c.y-1.5) return;
-        let anchor = c.anchor;
-        if (c.rings) {
-          const along = this.playerPos.clone().sub(c.anchor).dot(c.axis);
-          if (this.hookCrossing !== c) {
-            if (Math.abs(along) < c.r-3) return;
-            this.firstRing = along < 0 ? 0 : 1;
-            this.transferred = false;
-          } else {
-            // Buffer the second press until the opposite ring comes into reach.
-            const progress = along * (this.firstRing === 0 ? 1 : -1);
-            const offset = c.rings[0].distanceTo(c.anchor);
-            if (this.transferred || progress < offset-6 || progress > offset) return;
-            this.transferred = true;
-          }
-          anchor = c.rings[this.transferred ? 1-this.firstRing : this.firstRing];
-        }
-        const pivot = anchor.clone();
-        pivot.y -= 1.55; // Player coordinates are measured at the boots.
-        this.swing = {pivot, anchor, length:this.playerPos.distanceTo(pivot)};
-        this.hookCrossing = c;
-        this.hookUsed = true;
-        this.isSliding = this.isCrouching = false;
-      }
-    }
-
-    _catchBank() {
-      const c = this.hookCrossing;
-      if (!c || this.grounded) return false;
-      const p = this.playerPos;
-      const d = (p.x-c.x)*c.axis.x + (p.z-c.z)*c.axis.z;
-      const side = Math.sign(d);
-      if (Math.abs(d) < c.r-.85 || Math.abs(d) > c.r+.1 ||
-          this.playerVel.dot(c.axis)*side < 0 || p.y < c.y-(c.rings && this.transferred ? 2.25 : 1.8) || p.y > c.y+.15) return false;
-      const target = p.clone().addScaledVector(c.axis,side*(c.r+.7)-d);
-      target.y = c.rockBanks ? c.y : this.world.getGrottoGroundHeight(target.x,target.z);
-      this.hookCrossing = null;
-      this._clearSwing();
-      this.clamberState = {startPos:p.clone(), endPos:target, timer:0, duration:.22};
-      this.playerVel.set(0,0,0);
-      this.isLongJumping = false;
-      this.sound.playClamber();
-      return true;
-    }
-
-    _constrainRope() {
-      const {pivot,length} = this.swing;
-      const radial = this.playerPos.clone().sub(pivot);
-      if (radial.length() < length) return; // Slack during a jump.
-      radial.normalize();
-      this.playerPos.copy(pivot).addScaledVector(radial,length);
-      // Tension cancels outward velocity only. Tangential momentum survives release.
-      this.playerVel.addScaledVector(radial,-Math.max(0,this.playerVel.dot(radial)));
-    }
-
     _updatePlayer(dt) {
       if (this.respawning) return;
 
@@ -1877,7 +1756,6 @@
       const inputMag = Math.min(1, inputDir.length());
       if (inputMag > 0.01) inputDir.normalize();
 
-      this._updateHook();
       // Crouch & Running Slide state (stays low if under an overhang like the Fallen Cedar or Stone Arch!)
       if (this.input.crouchPressed) {
         this.crouchGraceTimer = 0.24;
@@ -1950,11 +1828,7 @@
       }
 
       // Horizontal acceleration (preserves forward burst cleanly during a Slide or Long Jump!)
-      if (this.swing) {
-        this.playerVel.addScaledVector(inputDir, inputMag*dt*13);
-        const speed = this.playerVel.length();
-        if (speed > 16) this.playerVel.multiplyScalar(16/speed);
-      } else if (this.isSliding && this.grounded) {
+      if (this.isSliding && this.grounded) {
         // Smooth momentum slide: downhill reduces friction (or gently accelerates on steep slopes), uphill brakes faster
         const spd = Math.hypot(this.playerVel.x, this.playerVel.z);
         if (spd > 0.01) {
@@ -2081,7 +1955,7 @@
       }
 
       // Variable jump height cut on early release (for normal jumps)
-      if (!this.swing && !this.isLongJumping && !this.input.jumpHeld && this.playerVel.y > 4.2) {
+      if (!this.isLongJumping && !this.input.jumpHeld && this.playerVel.y > 4.2) {
         this.playerVel.y *= Math.pow(0.45, dt * 10);
       }
 
@@ -2097,12 +1971,6 @@
       this.playerPos.x += this.playerVel.x * dt;
       this.playerPos.z += this.playerVel.z * dt;
       this.playerPos.y += this.playerVel.y * dt;
-
-      if (this.swing) this._constrainRope();
-      if (this._catchBank()) {
-        this._syncAdaVisuals(dt);
-        return;
-      }
 
       // Resolve solid wall & prop colliders + continuous heightfield slope cliffs (zero wall gaps!)
       this._resolveWallCollisions();
@@ -2188,10 +2056,6 @@
         // From here on the boat is where she ends up if she goes in.
         this.fromBoat = !!deck;
         if (deck && !wasGrounded && this.playerVel.y < -3) deck.tread(-this.playerVel.y);
-        if (!wasGrounded) {
-          this.hookCrossing = null;
-          this._clearSwing();
-        }
         const impact = -this.playerVel.y;
         const wasLongJumping = this.isLongJumping;
         this.playerPos.y = landedY;
@@ -2210,7 +2074,7 @@
         this.groundSurface = landedSurface;
         this.onTerrain = landedOnTerrain;
 
-        // Land directly into a sleek Slide if holding Crouch/Shift after a Jump or Long Jump!
+        // Land directly into a sleek Slide if holding Crouch after a Jump or Long Jump!
         const landHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
         if (marshY === null && !wasGrounded && this.input.crouchHeld && (wasLongJumping || landHorizSpeed >= 2.8 || inputMag > 0.25)) {
           this._startSlide(inputDir, inputMag, true);
@@ -2321,20 +2185,6 @@
       this.ada.updateAnimation(dt, s);
       if (this.aboard && !this.boarding) this.ada.row(this.aboard.stroke);
 
-      if (this.swing) {
-        this.ada.leftArm.rotation.x = this.ada.rightArm.rotation.x = -2.85;
-        if (!this.rope) {
-          this.rope = new THREE.Mesh(new THREE.BoxGeometry(.055,.055,1),
-            new THREE.MeshBasicMaterial({color:0xffce76}));
-          this.scene.add(this.rope);
-        }
-        const hand = this.playerPos.clone();
-        hand.y += 1.55;
-        this.rope.visible = true;
-        this.rope.position.lerpVectors(hand,this.swing.anchor,.5);
-        this.rope.scale.z = hand.distanceTo(this.swing.anchor);
-        this.rope.lookAt(this.swing.anchor);
-      }
       this.ada.updateTrail(dt, this.isLongJumping && !this.grounded, this.playerPos);
 
       const belowY = this.aboard ? this.playerPos.y + .04 : this._findSurfaceBelow(this.playerPos.x, this.playerPos.y, this.playerPos.z);
@@ -2663,6 +2513,7 @@
     }
 
     _step(dt, render = true) {
+      if (this.input.settings?.open) return;
       this.elapsedTime += dt;
 
       this.input.setPlayerContext(Math.hypot(this.playerVel.x, this.playerVel.z));
@@ -2708,7 +2559,7 @@
         return;
       }
       if (this.ui.noteOpen) {
-        if (this.input.journalPressed || this.input.interactPressed || this.input.cancelPressed || this.input.jumpPressed) {
+        if (this.input.interactPressed || this.input.cancelPressed) {
           this.ui.closeNote();
         }
         this.ui.hideHint();
@@ -2717,7 +2568,7 @@
         const board = this.ui.activeMapData;
         if (this.input.mapStep && board?.trailMap) {
           board.trailMap.step(this.input.mapStep);
-        } else if ((this.input.jumpPressed || this.input.respawnPressed) && board?.note && !this.ui.mapPinnedNote.classList.contains('hidden')) {
+        } else if (this.input.jumpPressed && board?.note && !this.ui.mapPinnedNote.classList.contains('hidden')) {
           this._openPinnedNoteFromMap();
         } else if (this.input.interactPressed || this.input.cancelPressed) {
           this.ui.closeMap();
@@ -2725,7 +2576,7 @@
         this.ui.hideHint();
         return; // Freeze 3D rendering while viewing the trail map
       } else if (this.ui.helpOpen) {
-        if (this.input.cancelPressed || this.input.jumpPressed) {
+        if (this.input.cancelPressed) {
           this.ui.closeHelp();
         }
         this.ui.hideHint();

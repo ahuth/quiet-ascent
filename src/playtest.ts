@@ -382,8 +382,6 @@
           crouching: g.isCrouching,
           sliding: g.isSliding,
           longJumping: g.isLongJumping,
-          hasHook: !!g.hasHook,
-          swinging: !!g.swing,
           clambering: !!g.clamberState,
           respawning: g.respawning,
           headroom: g._hasStandingHeadroom(),

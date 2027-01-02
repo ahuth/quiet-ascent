@@ -185,18 +185,6 @@
       this.options=this.dialog.querySelector('.responses');
       this.dialog.querySelector('.leave-chat').onclick=()=>this.close();
       this.dialog.oncancel=e=>{e.preventDefault();this.close();};
-      // On the window, so keys still work after a click on the speech takes focus off the replies.
-      window.addEventListener('keydown',e=>{
-        if(!this.active || e.repeat || e.ctrlKey || e.metaKey || e.altKey)return;
-        const digit=/^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-        if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
-          e.preventDefault();
-          this.select(/Up|Left/.test(e.key)?-1:1);
-        }else if(digit && this.options.children[Number(digit[1])-1]){
-          e.preventDefault();
-          this.options.children[Number(digit[1])-1].click();
-        }
-      });
       this.people=hikers.map(spec=>{
         spec=placed(spec,game.level);
         const model=makeHiker(spec);
@@ -268,7 +256,6 @@
         key.className='reply-key';
         key.textContent=i+1+'.';
         button.append(key,text);
-        button.setAttribute('aria-keyshortcuts',i+1);
         button.onclick=()=>{
           if(!reply) return this.close();
           if(typeof reply==='function'){this.active=null;this.dialog.close();return reply();}
@@ -290,10 +277,9 @@
     input(input){
       const axis=Math.abs(input.moveZ)>.5?input.moveZ:input.moveX;
       if(input.cancelPressed)return this.close();
-      if(input.mapStep)this.select(input.mapStep);
-      else if(Math.abs(axis)>.5 && !this.stickHeld)this.select(Math.sign(axis));
+      if(Math.abs(axis)>.5 && !this.stickHeld)this.select(Math.sign(axis));
       this.stickHeld=Math.abs(axis)>.5;
-      if(input.interactPressed || input.jumpPressed)(document.activeElement as HTMLElement | null)?.click();
+      if(input.interactPressed)(document.activeElement as HTMLElement | null)?.click();
     }
 
     close(){

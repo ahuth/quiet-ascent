@@ -1018,7 +1018,6 @@
     }
 
     build(level) {
-      level.crossings = [];
       QA.Features.build(level, this.plan);
     }
 
