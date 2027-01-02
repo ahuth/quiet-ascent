@@ -46,13 +46,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) return 'vendor-three';
-          if (
-            id.includes('/src/sketch') ||
-            id.includes('/src/journal') ||
-            id.includes('/src/trail-map')
-          ) {
-            return 'journal-art';
-          }
           if (id.includes('/src/playtest')) return 'playtest';
         },
       },
