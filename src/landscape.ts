@@ -109,7 +109,7 @@ window.QuietAscent.landscape = {
     ridgeHome: [
       [-111, -94, 46, 1.7], [-101, -104, 45.4, 1.6], [-97, -119, 44, 1.6], [-89, -131, 42.4, 1.5], [-76, -140, 40.6, 1.5],
       [-56, -154, 37.4, 1.5], [-34, -166, 34.8, 1.5], [-12, -174, 33.2, 1.6], [12, -180, 33, 1.6],
-      [40, -181, 33.6, 1.6], [58, -172, 34.2, 1.7], [68, -160, 34.5, 2.6],
+      [40, -181, 33.6, 1.6], [52, -173, 34, 1.6], [57, -162, 34.4, 1.7], [66, -151, 34.5, 2.6],
     ],
     canyon: [
       [4, 78, 12, 2.6], [24, 77, 12.8, 1.8], [46, 73, 13.6, 1.7], [68, 71, 15.6, 1.6], [90, 65.5, 18.4, 1.5],
@@ -136,7 +136,7 @@ window.QuietAscent.landscape = {
   tower: { x: -88, z: 6, y: 42, r: 11, height: 48, shed: [-95, 12.5, 2.1],
     // Poles follow the trail up from the valley [x, z, lean]
     poles: [[-30, 88, .3], [-52, 74, -.2], [-78, 62, .4], [-88, 44, .1], [-103, 30, -.5], [-114, 11, .2], [-97.5, 8]] },
-  camp: { name: 'Cinder Ridge', x: 72, z: -152, y: 34.5, r: 9, seat: [62.5, -157.5] },
+  camp: { name: 'Cinder Ridge', x: 72, z: -152, y: 34.5, r: 9, seat: [71, -156] },
   bridge: { from: [-140, -70], to: [-112, -92], y: 46, width: 2.6, sag: 1.5, gaps: [[.3, .42], [.6, .73]] },
   // Water leaves the lip, strikes a shelf, then falls to the pool. `out` faces the tower.
   falls: { x: 112, z: -103, out: [-.887, .461], pool: 21.8, shelf: 39, lip: 55, radius: 7 },
@@ -155,7 +155,7 @@ window.QuietAscent.landscape = {
     towerBridge: { from: [-84, -8, 43.4], to: [-126, -81, 43], near: 5, far: 20 },
     canyonFalls: { from: [97, -46, 22.8], to: [111, -101, 25], near: 4, far: 8 },
     creekCamp: { from: [0, 74, 13.4], to: [70, -148, 35.4], near: 4, far: 9 },
-    campMountain: { from: [63, -152, 36.4], to: [85, -230, 49.3], near: 12, far: 34 },
+    campMountain: { from: [72, -152, 36.4], to: [77, -230, 49.3], near: 12, far: 34 },
     benchTower: { from: [-8, 146, 55], to: [-88, 6, 46], near: 5, far: 10 },
   },
   // Lines kept open by the trees alone. The ground is not touched. The trail walks west

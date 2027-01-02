@@ -25,6 +25,7 @@ function createLevelModule() {
     spawnPos: THREE.Vector3;
     lookTarget?: THREE.Vector3;
     triggerRadius: number;
+    gate?: boolean;
     visited: boolean;
   }
   interface CampsiteConfig {
@@ -39,6 +40,7 @@ function createLevelModule() {
     spawnPos: THREE.Vector3;
     lookTarget?: THREE.Vector3;
     triggerRadius?: number;
+    gate?: boolean;
   }
 
   class Phase1Level {
@@ -579,6 +581,7 @@ function createLevelModule() {
         spawnPos: spawnPos.clone(),
         lookTarget: cfg.lookTarget,
         triggerRadius: triggerRadius || 6.5,
+        gate: cfg.gate,
         visited: id === 0,
       });
     }

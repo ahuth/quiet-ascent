@@ -5,9 +5,9 @@
   const log = console.log;
   const given = process.argv.slice(2);
   const verbose = given.includes('verbose');
-  const available = ['routes', 'leap', 'ridge'];
+  const available = ['routes', 'leap', 'ridge', 'gate'];
   const selected = given.filter(arg => arg !== 'verbose');
-  if (selected.some(arg => !available.includes(arg))) throw new Error('Expected routes, leap, ridge or verbose');
+  if (selected.some(arg => !available.includes(arg))) throw new Error('Expected routes, leap, ridge, gate or verbose');
   const parts = selected.length ? selected : available;
   const plan = QA.landscape, graph = world.graph;
   const ground = (x, z) => world.getGrottoGroundHeight(x, z);
@@ -79,8 +79,10 @@
   // The old station's corner is shut in. Spread over the ground as far as running, jumping and even long
   // jumping could possibly carry, with nothing in the way: only the split rock lets anyone through, the broken
   // trunk needs the long jump, and there is no way back up the ridge from the shore.
-  if (parts.includes('ridge')) {
-    const X0 = -327, X1 = -96, Z0 = -572, Z1 = -150, W = X1 - X0 + 1, H = Z1 - Z0 + 1, high = new Float32Array(W * H), footing = new Uint8Array(W * H);
+  // Everywhere running, jumping and even long jumping could possibly carry over one stretch of ground,
+  // with nothing in the way.
+  const flood = (X0, X1, Z0, Z1) => {
+    const W = X1 - X0 + 1, H = Z1 - Z0 + 1, high = new Float32Array(W * H), footing = new Uint8Array(W * H);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const x = X0 + i, z = Z0 + j, k = j * W + i, g = graph.outline.inside(x, z) ? ground(x, z) : null;
       if (g === null || graph.barred(x, z) || world.getHazardWaterLevel(x, z) !== null) { high[k] = g ?? 99; footing[k] = 0; continue; }
@@ -127,12 +129,36 @@
         return null;
       };
     };
+    return spread;
+  };
+
+  // The old station's corner is shut in: only the split rock lets anyone through, the broken
+  // trunk needs the long jump, and there is no way back up the ridge from the shore.
+  if (parts.includes('ridge')) {
+    const spread = flood(-327, -96, -572, -150);
     const { at: rock } = plan.splitRock, inRock = (x, z) => Math.hypot(x - rock[0], z - rock[1]) < 9;
     const hollow = [spot.oldStation, [-226, -400], [-212, -398]], floor = [[-180, -430], [-173, -405]], bench = [[-148, -417], [-150, -391]], outside = [[-110, -436], [-120, -250], [-240, -562]];
     const around = spread(outside, { shut: inRock, long: true }), through = spread(outside, { long: true }), plainly = spread([...floor, ...bench], { steps: true });
     for (const p of [...hollow, ...floor, ...bench]) { const way = around(p); if (way) errors.push(`The ridge can be got round to ${p}${verbose ? ' by ' + way.join(' < ') : ''}`); }
     for (const p of bench) if (!through(p)) errors.push(`The split rock does not let anyone through to ${p}`);
     for (const p of hollow) { const way = plainly(p); if (way) errors.push(`The old station can be reached without a long jump, at ${p}${verbose ? ' by ' + way.join(' < ') : ''}`); }
+  }
+
+  // A campsite that is a gate is the only way on to the next country. Shut the ground where Ada is
+  // noted as having reached it, and nothing she does from this side gets there.
+  if (parts.includes('gate')) for (const camp of level.campsites.filter(c => c.gate)) {
+    const { minX, maxX } = graph.outline.bounds, Z0 = Math.round(camp.pos.z) - 90, Z1 = Math.round(camp.pos.z) + 50;
+    const spread = flood(minX + 1, maxX - 1, Z0, Z1);
+    const near = [], far = [];
+    for (let x = minX + 1; x < maxX; x++) {
+      if (graph.outline.inside(x, Z1) && ground(x, Z1) !== null && !graph.barred(x, Z1)) near.push([x, Z1]);
+      for (let z = Z0; z < Z0 + 15; z += 3) if (graph.outline.inside(x, z)) far.push([x, z]);
+    }
+    const shut = (x, z) => Math.hypot(x - camp.pos.x, z - camp.pos.z) <= camp.triggerRadius;
+    const around = spread(near, { shut, long: true, steps: true }), through = spread(near, { long: true });
+    const leak = far.find(p => around(p));
+    if (leak) errors.push(`${camp.name} can be passed by to reach ${leak}${verbose ? ' by ' + around(leak).join(' < ') : ''}`);
+    if (!far.some(p => through(p))) errors.push(`${camp.name} does not let anyone through`);
   }
 
   if (errors.length) throw new Error('\n' + errors.join('\n'));

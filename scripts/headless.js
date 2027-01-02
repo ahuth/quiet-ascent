@@ -70,6 +70,8 @@
     camYaw: 0, ada: silent, sound: silent, ui: silent, knowledge: {}, record() {},
     _checkCampsitesAndInteractables() {}, _spawnDust() {}, _syncAdaVisuals() {},
   });
+  // Water is drawn and splashed only in the browser.
+  QA.Water = new Proxy({}, { get: () => () => {} });
   game._buildSpatialGrids();
   globalThis.headless = { QA, scene, world, level, game, silent, Vector3, MathUtils };
 })();

@@ -150,7 +150,7 @@ function createLandformsModule(QA: Window['QuietAscent']) {
     bridge: { from: [number, number]; to: [number, number]; y: number; width: number; sag: number };
     falling?: string[];
     sheer?: string[];
-    ramparts?: { line: number[][]; up: [number, number]; gaps?: [number, number, number][] }[];
+    ramparts?: { line: number[][]; up: [number, number]; gaps?: [number, number, number][]; clear?: number }[];
     scarps: { line: number[][]; up: [number, number]; drop: number; reach: number }[];
     water: Record<string, { points: number[][]; marsh?: boolean }>;
     leaps: { water: string; at: [number, number] }[];
@@ -223,7 +223,7 @@ function createLandformsModule(QA: Window['QuietAscent']) {
     falls: { line: TerrainLine; out: number }[];
     sheer: TerrainLine[];
     gorge: Record<string, TerrainLine>;
-    ramparts: { line: TerrainLine; gaps: [number, number, number][]; up: number }[];
+    ramparts: { line: TerrainLine; gaps: [number, number, number][]; up: number; clear: number }[];
     scarps: { line: TerrainLine; up: number; drop: number; reach: number }[];
     courses: { id: string; wade: boolean; line: TerrainLine; depth: number }[];
     creek: TerrainLine;
@@ -308,9 +308,9 @@ function createLandformsModule(QA: Window['QuietAscent']) {
       this.falls = [{ line: this.chasm, out: 10 }, ...(plan.falling || []).map(id => ({ line: cut[id], out: 26 }))];
       this.sheer = (plan.sheer || []).map(id => cut[id]);
       this.gorge = cut;
-      this.ramparts = (plan.ramparts || []).map(({ line: points, up, gaps = [] }) => {
+      this.ramparts = (plan.ramparts || []).map(({ line: points, up, gaps = [], clear = 9 }) => {
         const line = new T.Line(points.map(p => [...p, -99]), 40) as unknown as TerrainLine;
-        return { line, gaps, up: line.nearest(up[0], up[1])!.side };
+        return { line, gaps, clear, up: line.nearest(up[0], up[1])!.side };
       });
       this.scarps = plan.scarps.map(s => {
         const line = new T.Line(s.line, 40) as unknown as TerrainLine;
@@ -418,24 +418,23 @@ function createLandformsModule(QA: Window['QuietAscent']) {
       }
     }
 
-    // Metres on to the high side of the nearest stretch of a rampart, and how high it stands there.
-    _rampart(x: number, z: number) {
-      let best: { d: number; q: number; high: number; near: number; foot: number } | null = null;
-      for (const { line, gaps, up } of this.ramparts) {
+    // Metres on to the high side of each rampart in reach, and how high it stands there.
+    _rampartsAt(x: number, z: number) {
+      const found: { q: number; high: number; near: number; foot: number; clear: number }[] = [];
+      for (const { line, gaps, up, clear } of this.ramparts) {
         const n = line.nearest(x, z, this._hit);
-        if (!n || best && n.d > best.d) continue;
+        if (!n) continue;
         let high = n.v(2), near = Infinity;
         for (const [gx, gz, r] of gaps) { const d = Math.hypot(x - gx, z - gz); high *= MU.smoothstep(d, r - 1.4, r); near = Math.min(near, d); }
-        best = { d: n.d, q: n.d * n.side * up, high, near, foot: n.v(3) };
+        found.push({ q: n.d * n.side * up, high, near, foot: n.v(3), clear });
       }
-      return best;
+      return found;
     }
 
     // Ground too sheer for a foothold, so nobody gets up it in hops.
     slippery(x: number, z: number) {
       if (this.bluffWeight(x, z) > .1) return true;
-      const r = this.ramparts.length ? this._rampart(x, z) : null;
-      if (r && r.high > 1 && Math.abs(r.q) < 4) return true;
+      if (this._rampartsAt(x, z).some(r => r.high > 1 && Math.abs(r.q) < 4)) return true;
       return this.sheer.some(line => { const n = line.nearest(x, z, this._hit); if (!n || n.d > n.v(3) + 20) return false; const p = line.points; return n.d > n.v(3) - 1.5 || Math.abs(p[n._at + 1][2] - p[n._at][2]) > 1.5; });
     }
 
@@ -772,14 +771,14 @@ function createLandformsModule(QA: Window['QuietAscent']) {
         const p = pads[i], dx = x - p.x, dz = z - p.z, d2 = dx * dx + dz * dz;
         if (d2 < p.maxR2) h = lerp(p.y, h, s(Math.sqrt(d2) + 1.2 * noise(x * .15, z * .15), p.r, p.r + 6));
       }
-      if (this.ramparts.length) {
-        const r = this._rampart(x, z);
-        if (r) {
-          // It stands its full height over the ground outside it, whichever way the land falls. The way in through a gap is left alone.
-          const q = r.q + 1.1 * noise(x * .14, z * .14), way = Math.max(s(trail.dist, 1.6, 9), s(r.near, 75, 95));
-          h += way * Math.max(r.high, r.high > 1 ? r.foot + r.high - h : 0) * s(q, -.5, 1) * (1 - s(q, 4, 30));
-        }
+      // A rampart stands its full height over the ground outside it, whichever way the land falls. The way
+      // in through a gap is left alone. Where two meet, the higher one carries on through.
+      let lift = 0;
+      for (const r of this._rampartsAt(x, z)) {
+        const q = r.q + 1.1 * noise(x * .14, z * .14), way = Math.max(s(trail.dist, 1.6, r.clear), s(r.near, 75, 95));
+        lift = Math.max(lift, way * Math.max(r.high, r.high > 1 ? r.foot + r.high - h : 0) * s(q, -.5, 1) * (1 - s(q, 4, 30)));
       }
+      h += lift;
       // Before the water, so a creek leaves through its own notch and fills it.
       h = this._raiseRim(x, z, h);
       // Raise every bank before cutting any bed, so a side stream cannot dam the creek.

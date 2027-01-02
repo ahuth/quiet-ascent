@@ -163,7 +163,7 @@ module.exports = function routesReport({ QA, world, level, game, Vector3, MathUt
     ...plan.washouts.map(([wx, wz, r]) => (x, z) => Math.hypot(x - wx, z - wz) - r - 2.5),
     ...plan.crags.map(({ at, size, steps }) => (x, z) => Math.hypot(x - at[0], z - at[1]) - size * steps * .6 - 2),
     (x, z) => toSegment(x, z, bridge.from, bridge.to) - .5,
-    (x, z) => { const r = graph._rampart(x, z); return r && r.high > 1 ? r.d - 4.5 : 9; },
+    (x, z) => Math.min(9, ...graph._rampartsAt(x, z).filter(r => r.high > 1 && r.clear === 9).map(r => Math.abs(r.q) - 4.5)),
   ];
   const plainTrail = (x, z) => {
     const t = graph.sampleSpine(x, z);

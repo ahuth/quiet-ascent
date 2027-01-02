@@ -8,6 +8,7 @@ The map is the finished level seen from above, turned like the sketch: the way i
 
 ## What changed from the plan
 
+- **Cinder Ridge is a crag.** It runs the width of the country between the two valleys, and the only way over is the notch behind the campsite. `node scripts/validate-level.js gate` checks that nothing gets past the camp unnoticed. Any camp marked `gate` is checked.
 - **Mirrored.** The plan first had the cabins and lake on the wrong sides. The level was flipped to match the sketch. [geography.json](geography.json) is the first model, from before that, and nothing reads it.
 - **Everything loads up front.** Building in slices while Ada walks was not needed. Loading takes about 2 s where it took 0.7 s.
 - **No tree changes between solid and flat near Ada.** Far neighbourhoods of trees are pictures, and the land hides the rest ([hidden.js](../../js/hidden.js)).

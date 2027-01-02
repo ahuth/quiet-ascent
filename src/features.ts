@@ -70,7 +70,7 @@ function createFeaturesModule(QA: Window['QuietAscent']) {
     _addOutcrop(pos: THREE.Vector3, radius: number): unknown;
     _addGearShed(spec: { id: string; x: number; z: number; rotY: number }): void;
     _registerVirtualLight(pos: THREE.Vector3, color: number, intensity: number, dist: number): void;
-    _addCampsiteFurnishings(cfg: { id: number; name: string; elevationLabel?: string; pos: THREE.Vector3; tentOffset?: XZ; tentRot?: number; tentMat?: THREE.Material; fireOffset: THREE.Vector3; spawnPos: THREE.Vector3; lookTarget?: THREE.Vector3; triggerRadius?: number }): void;
+    _addCampsiteFurnishings(cfg: { id: number; name: string; elevationLabel?: string; pos: THREE.Vector3; tentOffset?: XZ; tentRot?: number; tentMat?: THREE.Material; fireOffset: THREE.Vector3; spawnPos: THREE.Vector3; lookTarget?: THREE.Vector3; triggerRadius?: number; gate?: boolean }): void;
     _addBench(pos: THREE.Vector3, rotY: number): void;
     _addTrailFork(x: number, z: number, left: string | null, right: string | null, yaw: number): void;
   }
@@ -733,7 +733,7 @@ function createFeaturesModule(QA: Window['QuietAscent']) {
       const { level, plan } = this, { x, z, name } = plan.camp, look = new V(plan.mountain.x, 210, plan.mountain.z);
       level._addCampsiteFurnishings({
         id: 1, name, pos: this.at(x, z), spawnPos: this.at(x - 1, z + 4.5), tentOffset: new V(2.6, 0, -2.4), tentRot: -.55,
-        fireOffset: new V(-1.8, 0, .6), triggerRadius: 8, lookTarget: look,
+        fireOffset: new V(-1.8, 0, .6), triggerRadius: 16, lookTarget: look, gate: true,
       });
       const fire = this.at(x - 1.8, z + .6);
       const c = document.createElement('canvas'), ink = window.QuietAscent.canvas2D(c);
