@@ -1,4 +1,3 @@
-window.QuietAscent = window.QuietAscent || {};
 // WOODLAND 1. Data only: js/landforms.js compiles it, js/features.js builds it.
 //
 // +Z is the top of the design sketch (start) and -Z the bottom (campsite).
@@ -241,4 +240,4 @@ window.QuietAscent.landscape = {
     [5.6, -.6, 1.5, .9], [5, 1.2, 1.05, 1], [4.8, -.8, 1.3, 1.05], [5, .9, 1.1, 1], [5.2, -.8, 1.6, .9], [5.8, 1, 1.1, .8],
     [8.6, 0, 1.25, .9, 8, .4], [8.4, -.6, 1.5, .8],
   ],
-};
+} satisfies RegionPlan;

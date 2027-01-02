@@ -5,11 +5,11 @@
 //
 // `knowledge` is the record. Its keys are pages, things people have told her, or lengths of
 // trail and water on the map.
-(function (QA) {
+function journalPages() {
   // The words never describe the drawing. They are what it cannot show: how it felt, what
   // she heard, what she wonders, or something worth knowing later.
   // `told` adds a line for each thing she actually heard.
-  const pages = {
+  return {
     overlook: {
       title: 'Hemlock Point',
       text: 'It’s a lot further than I pictured. Nice to stop for a minute, though.',
@@ -199,60 +199,129 @@
       alt: 'The edge of an enormous canyon, wall behind wall, with the snowy summit beyond it.',
     },
   };
-  const facts = (Object.values(pages) as any[]).flatMap(page => Object.keys(page.told || {}));
+}
+type JournalPages = ReturnType<typeof journalPages>;
+type PageId = keyof JournalPages;
+type JournalFact = { [P in PageId]: JournalPages[P] extends { told: infer T } ? keyof T : never }[PageId];
+
+function createJournalModule(QA: Window['QuietAscent']) {
+  type JournalPageDef = { title: string; text: string; alt: string; told?: Record<string, string>; image?: string; photo?: string };
+  const pages: Record<string, JournalPageDef> = journalPages();
+  const facts = Object.values(pages).flatMap(page => page.told ? Object.keys(page.told) : []);
+
+  interface JournalPlan {
+    overlook: { x: number; y: number; z: number; r: number };
+    tower: { x: number; y: number; z: number; r: number };
+    falls: { x: number; z: number; pool: number; radius: number };
+    camp: { x: number; y: number; z: number; r: number };
+    bridge: { from: [number, number]; to: [number, number]; y: number };
+    gorges: { redrock: [number, number, number, number][] };
+    water: { creek: { points: [number, number, number][] } };
+    places: Record<string, [number, number]>;
+    spanner: { at: [number, number] };
+  }
+  interface JournalGraph {
+    getGroundHeight(x: number, z: number): number | null;
+    insideCave(p: { x: number; y: number; z: number }): boolean;
+    gorge: { ravine: { nearest(x: number, z: number): { d: number; v(i: number): number } | null } };
+  }
+  interface JournalInput {
+    moveX: number;
+    moveZ: number;
+    lastInputMode: string;
+    pageStep: number;
+    rowStep: number;
+    jumpPressed: boolean;
+    interactPressed: boolean;
+    journalPressed: boolean;
+    cancelPressed: boolean;
+    mapStep: number;
+  }
+  type SheetArticle = HTMLElement & { drawn?: Set<string> };
+  type DrawnCanvas = HTMLCanvasElement & { drawn?: boolean };
 
   // Where each place is met. Everything comes from the level plan, so a landmark that
   // moves takes its page with it. `rise` keeps a cliff top apart from the canyon under it.
-  function places(plan, graph) {
+  function places(plan: JournalPlan, graph: JournalGraph) {
     const { overlook, tower, falls, camp, bridge, gorges, water } = plan;
-    const round = (key, x, z, r, y, rise = 7) =>
-      ({ key, near: p => Math.hypot(p.x - x, p.z - z) < r && Math.abs(p.y - (y ?? graph.getGroundHeight(x, z))) < rise });
+    const round = (key: string, x: number, z: number, r: number, y: number | undefined, rise = 7) =>
+      ({ key, near: (p: { x: number; y: number; z: number }) => Math.hypot(p.x - x, p.z - z) < r && Math.abs(p.y - (y ?? graph.getGroundHeight(x, z) ?? 0)) < rise });
     const [cx, cz, cy, half] = gorges.redrock[2], [ux, uz, uy] = water.creek.points[10];
     const span = Math.hypot(bridge.to[0] - bridge.from[0], bridge.to[1] - bridge.from[1]);
-    const spot = (key, name, r, rise?) => { const p = plan.places[name]; return round(key, p[0], p[1], r, undefined, rise); }, beck = graph.gorge.ravine, [bx, , bz] = [plan.spanner.at[0], 0, plan.spanner.at[1]];
+    const spot = (key: string, name: string, r: number, rise?: number) => { const p = plan.places[name]; return round(key, p[0], p[1], r, undefined, rise); }, beck = graph.gorge.ravine, [bx, , bz] = [plan.spanner.at[0], 0, plan.spanner.at[1]];
     return [
       round('overlook', overlook.x, overlook.z, overlook.r + 3, overlook.y),
       round('tower', tower.x, tower.z, tower.r + 5, tower.y),
       round('canyon', cx, cz, half + 5, cy),
       round('falls', falls.x, falls.z, falls.radius * 3, falls.pool),
-      { key: 'cave', near: p => graph.insideCave(p) },
+      { key: 'cave', near: (p: { x: number; y: number; z: number }) => graph.insideCave(p) },
       round('creek', ux, uz, 9, uy),
       round('bridge', (bridge.from[0] + bridge.to[0]) / 2, (bridge.from[1] + bridge.to[1]) / 2, span / 2 + 4, bridge.y),
       round('camp', camp.x, camp.z, camp.r - 1, camp.y),
       spot('pass', 'pass', 8), spot('cabins', 'cabins', 17), spot('station', 'station', 17), spot('view', 'overlook', 9), spot('lake', 'dock', 15), spot('island', 'island', 13),
-      spot('rock', 'splitRock', 7), { key: 'ravine', near: p => { const n = beck.nearest(p.x, p.z); return !!n && Math.hypot(p.x - bx, p.z - bz) < 32 && n.d < n.v(3) + 1 && p.y < n.v(2) + 5; } },
+      spot('rock', 'splitRock', 7), { key: 'ravine', near: (p: { x: number; y: number; z: number }) => { const n = beck.nearest(p.x, p.z); return !!n && Math.hypot(p.x - bx, p.z - bz) < 32 && n.d < n.v(3) + 1 && p.y < n.v(2) + 5; } },
       spot('upper', 'oldStation', 11), spot('rim', 'lip', 8),
     ];
   }
 
-  const charts = {
+  const charts: Record<string, { title: string; alt: string }> = {
     chart: { title: 'The way so far', alt: 'Ada’s pencil map of where she has been.' },
     chart2: { title: 'Past Cinder Ridge', alt: 'Ada’s pencil map of the old forest past Cinder Ridge.' },
   };
-  const seedOf = key => [...key].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0) | 0, 5);
-  const make = (tag, className?, text?) => {
+  const seedOf = (key: string) => [...key].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0) | 0, 5);
+  function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
     const el = document.createElement(tag);
     if (className) el.className = className;
     if (text) el.textContent = text;
     return el;
-  };
+  }
 
   // Gone round twice in a hurry, and a star in red pencil.
   const RING = '<svg class="note-ring" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M14 9C36 1 74 1 90 11S95 34 62 37 8 35 4 22 22 4 56 3 99 13 96 23 78 36 50 37"/></svg>';
   const STAR = '<svg class="note-star" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l.6 16M3 6l14 8.5M17 5.5L3.5 14"/></svg>';
 
   class Journal {
-    [key: string]: any;
-    constructor(knowledge, { still = false, started } : any = {}) {
+    static pages = pages;
+    static places = places;
+    static knows = (key: string) => Object.hasOwn(pages, key) || facts.includes(key) || QA.journalMap.stretches.some((stretch: { key: string }) => stretch.key === key);
+
+    knowledge: () => Record<string, unknown>;
+    started?: () => number | string | null;
+    motion: MediaQueryList | null;
+    modal: HTMLElement;
+    book: HTMLElement;
+    sides: HTMLElement[];
+    tab: HTMLElement;
+    back: HTMLElement;
+    next: HTMLElement;
+    wide: MediaQueryList;
+    sheets: Map<string, SheetArticle>;
+    fresh: Map<string, boolean>;
+    strokes: Set<string>;
+    picked: string | null;
+    at: number;
+    shown: string[];
+    open: boolean;
+    ready: Promise<unknown>;
+    press: number | null = null;
+    held = false;
+    leaf: Animation | null = null;
+    growing: Animation | null = null;
+    from: { x: number; y: number } | null = null;
+    onclose?: () => void;
+    onread?: () => void;
+    onturn?: () => void;
+
+    constructor(knowledge: () => Record<string, unknown>, { still = false, started }: { still?: boolean; started?: () => number | string | null } = {}) {
       this.knowledge = knowledge;
       this.started = started;
       this.motion = still ? null : window.matchMedia('(prefers-reduced-motion: reduce)');
-      this.modal = document.getElementById('journal-modal');
-      this.book = this.modal.querySelector('.journal-book');
-      this.sides = [...this.modal.querySelectorAll('.journal-side')];
-      this.tab = this.modal.querySelector('.journal-tab');
-      this.back = this.modal.querySelector('.journal-back');
-      this.next = this.modal.querySelector('.journal-next');
+      this.modal = document.getElementById('journal-modal')!;
+      this.book = this.modal.querySelector('.journal-book') as HTMLElement;
+      this.sides = [...this.modal.querySelectorAll('.journal-side')] as HTMLElement[];
+      this.tab = this.modal.querySelector('.journal-tab') as HTMLElement;
+      this.back = this.modal.querySelector('.journal-back') as HTMLElement;
+      this.next = this.modal.querySelector('.journal-next') as HTMLElement;
       this.wide = window.matchMedia('(min-aspect-ratio: 11/10)');
       this.sheets = new Map();
       // Pages with something on them she hasn't looked at, and whether the drawing is new too.
@@ -272,7 +341,7 @@
       this.wide.addEventListener('change', () => {
         if (!this.open) return;
         this.leaf?.finish();
-        this.at = this.leafOf(this.onMap ? this.chartOf(this.picked) : this.shown.includes(this.picked) ? this.picked : this.shown[0]);
+        this.at = this.leafOf(this.onMap ? this.chartOf(this.picked) : this.picked && this.shown.includes(this.picked) ? this.picked : this.shown[0]);
         this.lay();
         this.hold();
       });
@@ -285,7 +354,7 @@
         this.press = null;
         if (Math.abs(moved) > 36) this.turn(moved < 0 ? 1 : -1);
         // A tap that misses a note shouldn't leave the map.
-        else if (Math.abs(moved) < 8 && !e.target.closest('.journal-map')) this.turn(e.clientX > box.left + box.width / 2 ? 1 : -1);
+        else if (Math.abs(moved) < 8 && !(e.target as Element | null)?.closest('.journal-map')) this.turn(e.clientX > box.left + box.width / 2 ? 1 : -1);
       };
       this.book.onpointercancel = () => { this.press = null; };
     }
@@ -293,32 +362,32 @@
     get still() { return !this.motion || this.motion.matches; }
     get per() { return this.wide.matches ? 2 : 1; }
 
-    get onMap() { return this.shown.some(key => charts[key]); }
+    get onMap() { return this.shown.some(key => Boolean(charts[key])); }
     // The map that has the note for a page on it.
-    chartOf(key) { return QA.journalMap.notes[key]?.sheet || 'chart'; }
-    found() { return Object.keys(this.knowledge()).filter(key => pages[key]); }
+    chartOf(key: string | null) { return (key && QA.journalMap.notes[key]?.sheet) || 'chart'; }
+    found() { return Object.keys(this.knowledge()).filter(key => Boolean(pages[key])); }
 
     // The line the game opens on, dated the day this climb began, faces the map. On a narrow
     // screen there is one page at a time, and the map is first. It is `chart` here, as `map` is
     // the page for the one she finds in the cave. Once she is over the pass there is a second map,
     // and the two lie open side by side.
     entries() {
-      const known = this.knowledge(), further = Object.keys(known).some(key => this.chartOf(key) === 'chart2' || QA.journalMap.stretches.some(s => s.key === key && s.sheet === 'chart2'));
+      const known = this.knowledge(), further = Object.keys(known).some(key => this.chartOf(key) === 'chart2' || QA.journalMap.stretches.some((s: { key: string; sheet?: string }) => s.key === key && s.sheet === 'chart2'));
       return [...(further ? ['chart', 'chart2', 'intro'] : this.per === 2 ? ['intro', 'chart'] : ['chart', 'intro']), ...this.found()];
     }
 
-    leafOf(key) { const i = Math.max(0, this.entries().indexOf(key)); return i - i % this.per; }
+    leafOf(key: string) { const i = Math.max(0, this.entries().indexOf(key)); return i - i % this.per; }
 
-    add(key, isNew = true) { this.fresh.set(key, isNew || !!this.fresh.get(key)); if (isNew) this.strokes.add(key); }
-    walked(key) { this.strokes.add(key); }
+    add(key: string, isNew = true) { this.fresh.set(key, isNew || !!this.fresh.get(key)); if (isNew) this.strokes.add(key); }
+    walked(key: string) { this.strokes.add(key); }
     clear() { this.sheets.clear(); this.fresh.clear(); this.strokes.clear(); this.picked = null; this.shown = []; this.at = 0; }
 
     // Opens at the page asked for, or at the map with a hand on the first new note if there is one.
-    show(page = null) {
+    show(page: string | null = null) {
       const found = this.found();
       if (page) this.picked = page;
-      else if (this.fresh.size) this.picked = found.find(key => this.fresh.has(key));
-      else if (!found.includes(this.picked)) this.picked = found[found.length - 1] || null;
+      else if (this.fresh.size) this.picked = found.find(key => this.fresh.has(key)) || null;
+      else if (!this.picked || !found.includes(this.picked)) this.picked = found[found.length - 1] || null;
       this.at = this.leafOf(page || this.chartOf(this.picked));
       this.modal.classList.replace('hidden', 'visible');
       this.open = true;
@@ -329,10 +398,10 @@
     }
 
     // The page grows out of the book in her hand, or shrinks back to it.
-    grow(way) {
+    grow(way: number) {
       this.growing?.cancel();
       if (this.still || !this.from) return;
-      const frame = this.modal.querySelector('.journal-frame');
+      const frame = this.modal.querySelector('.journal-frame') as HTMLElement;
       const small = { transform: `translate(${this.from.x - innerWidth / 2}px, ${this.from.y - innerHeight / 2}px) scale(.12)`, opacity: 0 };
       const full = { transform: 'none', opacity: 1 };
       this.growing = frame.animate(way > 0 ? [small, { opacity: 1, offset: .5 }, full] : [full, { opacity: 1, offset: .5 }, small],
@@ -357,7 +426,7 @@
       this.next.hidden = this.at + this.per >= entries.length;
       this.tab.hidden = this.onMap;
       // Back at the map, her hand is on the note for the page she was last reading.
-      if (!this.onMap && !this.shown.includes(this.picked)) this.picked = this.shown.find(key => pages[key]) || this.picked;
+      if (!this.onMap && (!this.picked || !this.shown.includes(this.picked))) this.picked = this.shown.find(key => Boolean(pages[key])) || this.picked;
       const unread = this.shown.some(key => this.fresh.has(key));
       for (const key of this.shown) if (charts[key]) this.sketchMap(key); else this.sketch(key);
       if (unread) this.onread?.();
@@ -365,24 +434,28 @@
 
     // Keyboard focus goes with the note she has picked out.
     hold() {
-      const note = this.onMap && this.sheets.get(this.chartOf(this.picked))?.querySelector('.picked');
+      const note = this.onMap ? this.sheets.get(this.chartOf(this.picked))?.querySelector('.picked') as HTMLElement | null : null;
       if (note) note.focus({ preventScroll: true });
-      else if (this.modal.contains(document.activeElement) && document.activeElement.closest('.journal-note, .journal-tab')) (document.activeElement as HTMLElement).blur();
+      else if (document.activeElement && this.modal.contains(document.activeElement) && document.activeElement.closest('.journal-note, .journal-tab')) (document.activeElement as HTMLElement).blur();
     }
 
-    pick(key) {
+    pick(key: string) {
       this.picked = key;
-      for (const chart of Object.keys(charts)) for (const note of this.sheets.get(chart)?.querySelectorAll('.journal-note') || []) note.classList.toggle('picked', note.dataset.key === key);
+      for (const chart of Object.keys(charts)) for (const note of this.sheets.get(chart)?.querySelectorAll('.journal-note') || []) {
+        note.classList.toggle('picked', (note as HTMLElement).dataset.key === key);
+      }
     }
 
     // To the nearest note that way, straight ahead before off to one side.
-    move(dx, dy) {
+    move(dx: number, dy: number) {
       // The second map lies to the right of the first.
-      const { notes, WIDTH } = QA.journalMap, where = key => notes[key] && [notes[key].at[0] + (notes[key].sheet ? WIDTH : 0), notes[key].at[1]], from = where(this.picked);
+      const { notes, WIDTH } = QA.journalMap, where = (key: string | null): [number, number] | null => key && notes[key] ? [notes[key].at[0] + (notes[key].sheet ? WIDTH : 0), notes[key].at[1]] : null, from = where(this.picked);
       if (!from) return;
-      let best = null, least = Infinity;
+      let best: string | null = null, least = Infinity;
       for (const key of this.found()) {
-        const to = where(key), u = to[0] - from[0], v = to[1] - from[1];
+        const to = where(key);
+        if (!to) continue;
+        const u = to[0] - from[0], v = to[1] - from[1];
         const ahead = u * dx + v * dy, aside = Math.abs(u * dy - v * dx), cost = ahead + aside * 1.6;
         if (ahead > 12 && cost < least) [best, least] = [key, cost];
       }
@@ -391,33 +464,33 @@
       if (this.shown.includes(this.chartOf(best))) this.hold(); else this.goTo(this.chartOf(best));
     }
 
-    goTo(key) {
+    goTo(key: string) {
       if (pages[key]) this.picked = key;
       this.leaf?.finish();
       this.toLeaf(this.leafOf(key));
     }
 
-    turn(step) {
+    turn(step: number) {
       this.leaf?.finish();
       this.toLeaf(this.at + step * this.per);
     }
 
-    toLeaf(to) {
+    toLeaf(to: number) {
       if (to === this.at || to < 0 || to >= this.entries().length) return;
       const step = Math.sign(to - this.at);
-      const old = this.sides.map(side => side.firstChild);
+      const old = this.sides.map(side => side.firstChild as Element);
       this.at = to;
       this.onturn?.();
       if (this.still || this.per === 1) {
         this.lay();
         this.hold();
-        if (!this.still) this.sides[0].firstChild.animate([{ opacity: 0, transform: `translateX(${step * 5}%)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+        if (!this.still) (this.sides[0].firstChild as Element).animate([{ opacity: 0, transform: `translateX(${step * 5}%)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
         return;
       }
       // One leaf swings over the spine: the old page on its face, the new one on its back.
       const forward = step > 0, leaf = make('div', 'journal-leaf ' + (forward ? 'forward' : 'backward')), face = make('div', 'journal-face'), back = make('div', 'journal-face behind');
       this.lay();
-      const [left, right] = this.sides, lands = (forward ? left : right).firstChild;
+      const [left, right] = this.sides, lands = (forward ? left : right).firstChild as Element;
       face.append(old[forward ? 1 : 0]);
       back.append(lands);
       (forward ? left : right).replaceChildren(old[forward ? 0 : 1]);
@@ -437,48 +510,58 @@
     }
 
     // One side of a leaf. Each is made once and kept, drawing and all.
-    sheet(key) {
+    sheet(key: string | undefined): SheetArticle {
       if (!key) return make('article', 'journal-page');
       if (charts[key]) return this.mapSheet(key);
       const page = pages[key];
       if (!this.sheets.has(key)) {
-        const el = make('article', 'journal-page');
+        const el: SheetArticle = make('article', 'journal-page');
         if (page?.told) el.classList.add('journal-person');
         if (!page) {
           el.classList.add('journal-words');
-          const day = this.started();
+          const day = this.started?.();
           if (day) el.append(make('h2', '', new Date(day).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })));
-          el.append(make('p', '', document.querySelector('.loading-quote')?.textContent.trim()));
+          el.append(make('p', '', document.querySelector('.loading-quote')?.textContent?.trim()));
         } else {
-          const art = page.photo ? QA.Finds.album.copy(page.photo) : make(page.image ? 'img' : 'canvas', page.image ? 'journal-found' : 'journal-art');
-          if (page.photo) { art.className = 'journal-found journal-photo'; art.drawn = true; art.setAttribute('role', 'img'); art.setAttribute('aria-label', page.alt); } else if (page.image) { art.src = page.image; art.alt = page.alt; art.draggable = false; } else {
-            art.width = 1300; art.height = 910;
-            art.setAttribute('role', 'img');
-            art.setAttribute('aria-label', page.alt);
+          let art: HTMLElement;
+          if (page.photo && QA.Finds.album) {
+            const photo = QA.Finds.album.copy(page.photo) as DrawnCanvas;
+            photo.className = 'journal-found journal-photo'; photo.drawn = true; photo.setAttribute('role', 'img'); photo.setAttribute('aria-label', page.alt);
+            art = photo;
+          } else if (page.image) {
+            const img = make('img', 'journal-found');
+            img.src = page.image; img.alt = page.alt; img.draggable = false;
+            art = img;
+          } else {
+            const canvas = make('canvas', 'journal-art');
+            canvas.width = 1300; canvas.height = 910;
+            canvas.setAttribute('role', 'img');
+            canvas.setAttribute('aria-label', page.alt);
+            art = canvas;
           }
           el.append(make('h2', '', page.title), art, make('p', '', page.text), make('div', 'journal-told'));
         }
         this.sheets.set(key, el);
       }
-      const el = this.sheets.get(key), told = Object.entries(page?.told || {}).filter(([fact]) => this.knowledge()[fact]);
+      const el = this.sheets.get(key)!, told = Object.entries(page?.told || {}).filter(([fact]) => this.knowledge()[fact]);
       el.classList.toggle('journal-full', told.length > 3); // The drawing makes room for a long list.
       el.querySelector('.journal-told')?.replaceChildren(...told.map(([, line]) => make('p', '', line)));
       return el;
     }
 
     // The map, with a note for each page she has written. New pages have a star by theirs.
-    mapSheet(chart) {
+    mapSheet(chart: string): SheetArticle {
       if (!this.sheets.has(chart)) {
-        const el = make('article', 'journal-page journal-map'), art = make('canvas');
+        const el: SheetArticle = make('article', 'journal-page journal-map'), art = make('canvas');
         art.width = 1300; art.height = 1560;
         art.setAttribute('role', 'img');
         art.setAttribute('aria-label', charts[chart].alt);
         el.append(make('h2', '', charts[chart].title), make('p', 'map-hint', '(pick a landmark to go to its note)'), art);
         this.sheets.set(chart, el);
       }
-      const el = this.sheets.get(chart), { notes, WIDTH, HEIGHT } = QA.journalMap, here = this.found().filter(key => this.chartOf(key) === chart);
+      const el = this.sheets.get(chart)!, { notes, WIDTH, HEIGHT } = QA.journalMap, here = this.found().filter(key => this.chartOf(key) === chart);
       for (const old of el.querySelectorAll('.journal-note')) old.remove();
-      el.querySelector('.map-hint').hidden = !here.length || chart !== 'chart'; // Nothing to pick yet, or she has said so already
+      (el.querySelector('.map-hint') as HTMLElement).hidden = !here.length || chart !== 'chart'; // Nothing to pick yet, or she has said so already
       for (const key of here) {
         const { text, at: [x, y], aside } = notes[key], note = make('button', 'journal-note' + (aside ? ' aside' : ''), text);
         note.dataset.key = key;
@@ -498,10 +581,10 @@
     }
 
     // Only what isn't on the map yet is added, and what is new since last time is drawn in front of her.
-    async sketchMap(chart) {
-      const el = this.sheets.get(chart), canvas = el.querySelector('canvas');
+    async sketchMap(chart: string) {
+      const el = this.sheets.get(chart)!, canvas = el.querySelector('canvas')!;
       await this.ready;
-      const ctx = canvas.getContext('2d'), scale = canvas.width / QA.journalMap.WIDTH, done = el.drawn ??= new Set();
+      const ctx = window.QuietAscent.canvas2D(canvas), scale = canvas.width / QA.journalMap.WIDTH, done = el.drawn ??= new Set();
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       for (const { key, draw } of QA.journalMap.marks(this.knowledge(), chart)) {
         if (done.has(key)) continue;
@@ -513,20 +596,20 @@
     }
 
     // A new page is drawn while she watches. After that it is simply there.
-    async sketch(key) {
-      const canvas = this.sheets.get(key)?.querySelector('canvas'), isNew = this.fresh.get(key);
+    async sketch(key: string) {
+      const canvas = this.sheets.get(key)?.querySelector('canvas') as DrawnCanvas | null | undefined, isNew = this.fresh.get(key);
       this.fresh.delete(key);
       if (!canvas || canvas.drawn) return;
       canvas.drawn = true;
       await this.ready;
-      const ctx = canvas.getContext('2d'), seed = seedOf(key);
+      const ctx = window.QuietAscent.canvas2D(canvas), seed = seedOf(key);
       ctx.scale(canvas.width / 1000, canvas.width / 1000);
       const sketch = new QA.Pencil(seed);
       QA.sketches[key](sketch);
       sketch.draw(ctx, isNew && !this.still ? 2600 : 0);
     }
 
-    input(input) {
+    input(input: JournalInput) {
       const sideways = Math.abs(input.moveX) >= Math.abs(input.moveZ), push = input.lastInputMode !== 'gamepad' && Math.max(Math.abs(input.moveX), Math.abs(input.moveZ)) > .5;
       const dx = input.pageStep || (push && !this.held && sideways ? Math.sign(input.moveX) : 0);
       const dy = input.rowStep || (push && !this.held && !sideways ? Math.sign(input.moveZ) : 0);
@@ -535,17 +618,17 @@
       // Up on the D-pad opens the journal, but once it is open it is a direction.
       if (input.journalPressed && !input.rowStep) this.close();
       else if (input.cancelPressed) this.onMap ? this.close() : this.goTo(this.chartOf(this.picked));
-      else if (confirm && this.onMap && pages[this.picked]) this.goTo(this.picked);
+      else if (confirm && this.onMap && this.picked && pages[this.picked]) this.goTo(this.picked);
       else if (this.onMap && (dx || dy)) this.move(dx, dx ? 0 : dy);
       else if (input.mapStep) this.turn(input.mapStep);
     }
 
     // What the open pages say, for playtest mode.
     read() {
-      return this.shown.map(key => [...this.sheets.get(key).children].map(el => el.textContent).filter(Boolean).join('\n'));
+      return this.shown.map(key => [...(this.sheets.get(key)?.children || [])].map(el => el.textContent).filter(Boolean).join('\n'));
     }
   }
 
-  Object.assign(Journal, { pages, places, knows: key => Object.hasOwn(pages, key) || facts.includes(key) || QA.journalMap.stretches.some(stretch => stretch.key === key) });
-  QA.Journal = Journal;
-})(window.QuietAscent);
+  return Journal;
+}
+window.QuietAscent.Journal = createJournalModule(window.QuietAscent);

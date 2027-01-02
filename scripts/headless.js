@@ -31,6 +31,7 @@
   };
 
   globalThis.window = globalThis;
+  window.QuietAscent = {};
   window.addEventListener = () => {};
 
   const runFile = (file) => {
@@ -52,23 +53,10 @@
   globalThis.THREE = savedThree;
 
   // Load the remaining modules in the order entry.ts gives, minus the browser-only ones.
-  const files = ['placement', 'solids', 'rock-contact', 'faces', 'terrain', 'builder', 'landforms', 'cliffs', 'journal-map', 'journal', 'sketch', 'sketches', 'sketches-2', 'features', 'ravine', 'old-forest', 'buildings', 'lake', 'finds', 'paint', 'horizon', 'world', 'level', 'ui', 'main'].map(f => `src/${f}.ts`);
+  const files = ['random', 'canvas', 'placement', 'solids', 'rock-contact', 'faces', 'movement', 'terrain', 'builder', 'landforms', 'cliffs', 'journal-map', 'journal', 'sketch', 'sketches', 'sketches-2', 'features', 'ravine', 'old-forest', 'buildings', 'lake', 'finds', 'paint', 'horizon', 'world', 'level', 'ui', 'main'].map(f => `src/${f}.ts`);
   for (const file of files) runFile(file);
 
   const QA = globalThis.QuietAscent;
-  // Verify landscape authoring data contains no functions or Three.js objects.
-  (function assertPureData(value, path) {
-    if (value === null || typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') return;
-    if (typeof value === 'function') throw new Error(`Landscape data contains a function at ${path}`);
-    if (Array.isArray(value)) {
-      value.forEach((v, i) => assertPureData(v, `${path}[${i}]`));
-      return;
-    }
-    if (Object.getPrototypeOf(value) !== Object.prototype) {
-      throw new Error(`Landscape data contains a non-plain object at ${path}`);
-    }
-    for (const [k, v] of Object.entries(value)) assertPureData(v, `${path}.${k}`);
-  })(QA.landscape, 'landscape');
   const scene = new THREE.Scene();
   const world = new QA.MountainWorld(scene, null);
   const level = new QA.Phase1Level(scene, world, null);

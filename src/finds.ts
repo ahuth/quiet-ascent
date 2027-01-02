@@ -3,10 +3,19 @@
 //
 // The photographs are of the real country. The camera stands where the photographer did, and the
 // print is made from what it sees, so a picture can't drift from the place when something moves.
-(function (QA) {
+function createFindsModule(QA: Window['QuietAscent']) {
   const V = THREE.Vector3, MU = THREE.MathUtils;
 
   // `page` is the journal page a find belongs to, and `fact` the line it adds there.
+  type Find = {
+    title: string;
+    page: PageId | [PageId, ...PageId[]];
+    fact?: JournalFact;
+    photo?: keyof typeof shots | 'district';
+    drawn?: keyof typeof drawings;
+    body: string;
+    [field: string]: unknown;
+  };
   const items = {
     crew: { page: 'station', fact: 'station-crew', promptText: 'Look at the photo', photo: 'crew', title: 'Station crew, 1936', body: 'Written underneath in white ink: “Hats on, by order.”' },
     split: { page: 'split', promptText: 'Look at the photo', photo: 'split', title: 'Crew at the Split Rock, 1938', body: 'On the mount: “Two days to clear the way through. Nobody would touch the cedar.”' },
@@ -23,7 +32,7 @@
     rangers: { page: 'rangers', promptText: 'Look at the photo', photo: 'rangers', title: 'A photograph', body: 'On the back: “Forty crates since May. My back has asked to be transferred.”' },
 
     marks: { page: 'cabins', fact: 'cabins-marks', promptText: 'Look at the door frame', drawn: 'marks', title: 'Marks on the door frame', body: 'Three children, every summer from 1969 to 1974. After that nobody grew.' },
-  };
+  } satisfies Record<string, Find & { promptText: string }>;
 
   // What is in the tin. Each can be taken out and looked at on its own.
   const box = [
@@ -32,35 +41,53 @@
     { id: 'drawing', fact: 'box-drawing', page: 'box', label: 'A drawing', drawn: 'lake', title: 'A drawing', body: 'Crayon. The fish is bigger than the boat.' },
     { id: 'marble', fact: 'box-marble', page: 'box', label: 'A marble', drawn: 'marble', title: 'A glass marble', body: 'Blue, with a white twist through it and a chip on one side. It’s still cold from the ground.' },
     { id: 'note', fact: 'box-note', page: 'box', label: 'A note', title: 'August 9, 1974', body: 'Peter, Ruth and Annie buried this. Annie is six so she only dug a bit.\n\nWe are coming back when we are old.' },
-  ];
+  ] satisfies (Find & { id: string, label: string })[];
 
   // ------------------------------------------------------------- PHOTOGRAPHS
   // Where the photographer stood, what at, and who was in the way. `people` are [x, z, facing, size].
-  const at = (site, u, v) => { const p = site.at(u, 0, v); return [p.x, p.z]; };
-  const shots = {
+  interface PhotoSite { at(u: number, y: number, v: number): THREE.Vector3; yaw: number }
+  interface PhotoLevel {
+    sites: { station: PhotoSite; forgotten: PhotoSite };
+    pier: { yaw: number; y: number; start: XZ; end: XZ };
+    boat?: { model?: { group: THREE.Object3D } };
+    pictures?: { id: string; mesh: THREE.Mesh }[];
+    finds?: Record<string, { position: THREE.Vector3; reach: number }>;
+    interactables: Record<string, unknown>[];
+  }
+  interface ShotSpec {
+    from: [number, number, number];
+    look: [number, number, number];
+    fov: number;
+    years: number;
+    people: [number, number, number, number, number?][];
+  }
+  type ShotFn = (level: PhotoLevel, plan: { splitRock: { at: [number, number] } }) => ShotSpec;
+
+  const at = (site: PhotoSite, u: number, v: number): [number, number] => { const p = site.at(u, 0, v); return [p.x, p.z]; };
+  const shots: Record<string, ShotFn> = {
     crew: ({ sites: { station: s } }) => ({ from: [...at(s, -4, 17), 1.7], look: [...at(s, -5, 2), 2.2], fov: 40, years: 1936,
-      people: [[-6.9, 7.1], [-5.9, 7.3], [-4.9, 7.0], [-3.9, 7.35], [-2.9, 7.1]].map(([u, v], i) => [...at(s, u, v), s.yaw + (i - 2) * -.05, [1.02, .95, 1.08, 1, .97][i]]) }),
+      people: [[-6.9, 7.1], [-5.9, 7.3], [-4.9, 7.0], [-3.9, 7.35], [-2.9, 7.1]].map(([u, v], i): [number, number, number, number] => [...at(s, u, v), s.yaw + (i - 2) * -.05, [1.02, .95, 1.08, 1, .97][i]]) }),
     split: (_, { splitRock: { at: [x, z] } }) => ({ from: [x + 15, z - 1, 1.7], look: [x, z, 4.3], fov: 58, years: 1938,
       people: [[x + 5.9, z - 3.4, 1.4, 1], [x + 6.3, z - 2.1, 1.5, .95], [x + 6.5, z + .9, 1.6, 1.05], [x + 6.2, z + 2.3, 1.7, 1]] }),
     before: () => ({ from: [-172.5, -586, 2.2], look: [-238, -676, 5], fov: 42, years: 1931, people: [] }),
     rangers: ({ sites: { forgotten: s } }) => ({ from: [...at(s, -6.4, 8.6), 1.7], look: [...at(s, -4.2, 0), 1.3], fov: 42, years: 1951,
       people: [[...at(s, -4, 3.7), s.yaw - .2, 1.05], [...at(s, -3.1, 3.9), s.yaw - .35, .97]] }),
-    family: ({ pier }) => { const s = Math.sin(pier.yaw), c = Math.cos(pier.yaw), { start: a, end: b } = pier, p = (along, off, turn, size) => [MU.lerp(a.x, b.x, along) + c * off, MU.lerp(a.z, b.z, along) - s * off, pier.yaw + Math.PI + turn, size, pier.y];
+    family: ({ pier }) => { const s = Math.sin(pier.yaw), c = Math.cos(pier.yaw), { start: a, end: b } = pier, p = (along: number, off: number, turn: number, size: number): [number, number, number, number, number] => [MU.lerp(a.x, b.x, along) + c * off, MU.lerp(a.z, b.z, along) - s * off, pier.yaw + Math.PI + turn, size, pier.y];
       return { from: [a.x - s * 2.4 - c * .5, a.z - c * 2.4 + s * .5, 2], look: [b.x + s * 14, b.z + c * 14, 2.6], fov: 46, years: 1974, people: [p(.44, -.42, 0, 1.12), p(.47, .06, .1, .86), p(.43, .42, -.2, .78), p(.5, .62, 1.9, .58)] }; },
   };
   const COATS = [0x6b5b48, 0x3d4a52, 0x8a7a60, 0x55403a, 0x4d5a48], HAIR = [0x2a2024, 0x6a4a34, 0x3a2c28, 0x8a6a48, 0x4a3a38], SKIN = [0xe2b394, 0xc08a66, 0x8a5a44, 0xe8c0a0, 0xa87454];
   const W = 840, H = 600, EDGE = 26;
 
   // A print of its age: brown and soft before the war, faded orange by the seventies.
-  function develop(source, years) {
-    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  function develop(source: HTMLCanvasElement, years: number) {
+    const canvas = document.createElement('canvas'), ctx = window.QuietAscent.canvas2D(canvas, { willReadFrequently: true });
     canvas.width = W + EDGE * 2; canvas.height = H + EDGE * 2;
     ctx.fillStyle = years > 1960 ? '#f1eadb' : '#ece0c8'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     const { width: sw, height: sh } = source, wide = Math.min(sw, sh * W / H), high = wide * H / W;
     ctx.imageSmoothingQuality = 'high'; ctx.drawImage(source, (sw - wide) / 2, (sh - high) / 2, wide, high, EDGE, EDGE, W, H);
     const image = ctx.getImageData(EDGE, EDGE, W, H), d = image.data, rand = QA.seeded(years, 7), colour = years > 1960;
     // Whoever printed it chose the paper to suit: the darkest and lightest things in it come out dark and light.
-    const tone = i => (d[i] * .34 + d[i + 1] * .5 + d[i + 2] * .16) / 255, tones = []; for (let i = 0; i < d.length; i += 404) tones.push(tone(i)); tones.sort((a, b) => a - b); const low = tones[tones.length * .01 | 0], high_ = tones[tones.length * .985 | 0];
+    const tone = (i: number) => (d[i] * .34 + d[i + 1] * .5 + d[i + 2] * .16) / 255, tones: number[] = []; for (let i = 0; i < d.length; i += 404) tones.push(tone(i)); tones.sort((a, b) => a - b); const low = tones[tones.length * .01 | 0], high_ = tones[tones.length * .985 | 0];
     const dark = [52, 38, 32], mid = [150, 122, 94], light = [240, 226, 196];
     for (let i = 0; i < d.length; i += 4) {
       const x = (i / 4 % W) / W - .5, y = (i / 4 / W | 0) / H - .5, edge = 1 - .9 * Math.max(0, x * x + y * y - .12), grain = (rand() - .5) * 15;
@@ -73,30 +100,30 @@
   }
 
   // The map on the office wall, drawn from the ground itself. Trails nobody keeps up are not on it.
-  function district(world) {
+  function district(world: { graph: { inChasm(x: number, z: number): boolean }; getGrottoGroundHeight(x: number, z: number): number | null }) {
     const plan = QA.woodland2, graph = world.graph, x0 = -322, x1 = 236, z0 = -878, z1 = -196, k = 1.5, w = Math.round((x1 - x0) * k), h = Math.round((z1 - z0) * k);
-    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'), pad = 34; canvas.width = h + pad * 2; canvas.height = Math.round((h + pad * 2) * .76);
+    const canvas = document.createElement('canvas'), ctx = window.QuietAscent.canvas2D(canvas), pad = 34; canvas.width = h + pad * 2; canvas.height = Math.round((h + pad * 2) * .76);
     // It hangs the long way, with north at the left.
-    const X = (x, z) => pad + (z1 - z) * k, Y = x => pad + (x - x0) * k * (canvas.height - pad * 2) / w;
+    const X = (_x: number, z: number) => pad + (z1 - z) * k, Y = (x: number) => pad + (x - x0) * k * (canvas.height - pad * 2) / w;
     ctx.fillStyle = '#e9ddbf'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const step = 4, high = (x, z) => graph.inChasm(x, z) ? -20 : world.getGrottoGroundHeight(x, z) ?? 60, old = [];
+    const step = 4, high = (x: number, z: number) => graph.inChasm(x, z) ? -20 : world.getGrottoGroundHeight(x, z) ?? 60, old: { was?: number; now: number }[] = [];
     for (let x = x0; x < x1; x += step) for (let z = z0, i = 0; z < z1; z += step, i++) {
-      const y = high(x, z), band = Math.floor(y / 8), near = old[i], left = i && old[i - 1]?.now; old[i] = { was: near?.now, now: band };
+      const y = high(x, z), band = Math.floor(y / 8), near = old[i], left = i ? old[i - 1]?.now : undefined; old[i] = { was: near?.now, now: band };
       const t = MU.clamp((y + 20) / 110, 0, 1); ctx.fillStyle = `rgb(${205 + 28 * t | 0},${212 - 8 * t | 0},${172 + 8 * t | 0})`;
       if (near && near.now !== band || i && left !== band) ctx.fillStyle = '#b79a70';
       ctx.fillRect(X(x, z + step), Y(x), step * k + .6, step * k * (canvas.height - pad * 2) / w + .6);
     }
-    const line = (pts, style, width, dash = []) => { ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.lineJoin = ctx.lineCap = 'round'; ctx.beginPath(); QA.Sketch.trace(pts.flatMap(([x, z]) => [X(x, z), Y(x)])).forEach(([u, v], i) => i ? ctx.lineTo(u, v) : ctx.moveTo(u, v)); ctx.stroke(); };
+    const line = (pts: number[][], style: string, width: number, dash: number[] = []) => { ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.lineJoin = ctx.lineCap = 'round'; ctx.beginPath(); (QA.Sketch.trace(pts.flatMap(([x, z]) => [X(x, z), Y(x)])) as [number, number][]).forEach(([u, v], i) => i ? ctx.lineTo(u, v) : ctx.moveTo(u, v)); ctx.stroke(); };
     ctx.save(); ctx.beginPath(); ctx.rect(pad, pad, canvas.width - pad * 2, canvas.height - pad * 2); ctx.clip();
     for (const { pts, island } of plan.lakes) {
-      ctx.fillStyle = '#9fc0c0'; ctx.beginPath(); QA.Sketch.trace(pts.flatMap(([x, z]) => [X(x, z), Y(x)]), { close: true }).forEach(([u, v], i) => i ? ctx.lineTo(u, v) : ctx.moveTo(u, v)); ctx.fill(); ctx.strokeStyle = '#4f7c86'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#9fc0c0'; ctx.beginPath(); (QA.Sketch.trace(pts.flatMap(([x, z]) => [X(x, z), Y(x)]), { close: true }) as [number, number][]).forEach(([u, v], i) => i ? ctx.lineTo(u, v) : ctx.moveTo(u, v)); ctx.fill(); ctx.strokeStyle = '#4f7c86'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = '#d3d6ae'; ctx.beginPath(); ctx.ellipse(X(0, island.z), Y(island.x), 24, 17, 0, 0, 7); ctx.fill(); ctx.stroke();
     }
-    for (const { points } of Object.values(plan.water) as any[]) line(points, '#4f7c86', 2);
+    for (const { points } of Object.values(plan.water)) line(points, '#4f7c86', 2);
     for (const [id, pts] of Object.entries(plan.trails)) if (!plan.faint.includes(id)) line(pts, '#9c3f2b', 2.6, [9, 7]);
     line(plan.homes.poles, '#6d6356', 1.2, [2, 6]);
     ctx.setLineDash([]); ctx.fillStyle = '#3b2c22'; ctx.textAlign = 'center';
-    const { places } = plan, name = (text, [x, z], dx, dy, size = 24, dot = true) => { ctx.font = `italic ${size}px Georgia, serif`; if (dot) { ctx.beginPath(); ctx.arc(X(x, z), Y(x), 4.5, 0, 7); ctx.fill(); } ctx.strokeStyle = '#e4dbba'; ctx.lineWidth = 5; ctx.strokeText(text, X(x, z) + dx, Y(x) + dy); ctx.fillText(text, X(x, z) + dx, Y(x) + dy); };
+    const { places } = plan, name = (text: string, [x, z]: number[], dx: number, dy: number, size = 24, dot = true) => { ctx.font = `italic ${size}px Georgia, serif`; if (dot) { ctx.beginPath(); ctx.arc(X(x, z), Y(x), 4.5, 0, 7); ctx.fill(); } ctx.strokeStyle = '#e4dbba'; ctx.lineWidth = 5; ctx.strokeText(text, X(x, z) + dx, Y(x) + dy); ctx.fillText(text, X(x, z) + dx, Y(x) + dy); };
     name('Cabins', places.cabins, 0, 34); name('Ranger Station', places.station, 20, 36); name('Overlook', places.overlook, 0, 34); name('Canyon Rim', places.camp, -52, 36); name('Dock', places.dock, -42, 6); name('Split Rock', places.splitRock, 0, -14); name('The pass', places.pass, 30, 34);
     name('The Lake', [-205, -640], 0, 0, 32, false);
     ctx.restore(); ctx.strokeStyle = '#3b2c22'; ctx.lineWidth = 3; ctx.strokeRect(pad, pad, canvas.width - pad * 2, canvas.height - pad * 2);
@@ -104,11 +131,11 @@
   }
 
   // ---------------------------------------------------------- DRAWN BY HAND
-  const sheet = (w, h, paper): [HTMLCanvasElement, CanvasRenderingContext2D] => { const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'); canvas.width = w; canvas.height = h; ctx.fillStyle = paper; ctx.fillRect(0, 0, w, h); return [canvas, ctx]; };
-  const drawings = {
+  const sheet = (w: number, h: number, paper: string): [HTMLCanvasElement, CanvasRenderingContext2D] => { const canvas = document.createElement('canvas'), ctx = window.QuietAscent.canvas2D(canvas); canvas.width = w; canvas.height = h; ctx.fillStyle = paper; ctx.fillRect(0, 0, w, h); return [canvas, ctx]; };
+  const drawings: Record<string, () => HTMLCanvasElement> = {
     // Annie, aged six: everything from the side, and the sun in the corner.
     lake() {
-      const [canvas, ctx] = sheet(900, 620, '#f4ecd8'), s = new QA.Sketch(1974), crayon = (color, w = 11) => ({ color, w, wobble: 3.4, grain: [-.25, 1.5] });
+      const [canvas, ctx] = sheet(900, 620, '#f4ecd8'), s = new QA.Sketch(1974), crayon = (color: string, w = 11) => ({ color, w, wobble: 3.4, grain: [-.25, 1.5] as [number, number] });
       for (let i = 0; i < 11; i++) s.line([30, 392 + i * 19, 240, 384 + i * 19 + s.vary(8), 480, 396 + i * 19, 700, 386 + i * 19 + s.vary(8), 872, 394 + i * 19], crayon(i % 3 ? '#3f86b8' : '#5aa7c9', 13));
       s.line([560, 392, 600, 340, 660, 316, 740, 330, 800, 392], crayon('#4f8f4a', 14)); for (let i = 0; i < 9; i++) s.line([582 + i * 23, 384, 594 + i * 23, 348 - 16 * Math.sin(i / 8 * 3.14)], crayon('#5c9f52', 15));
       s.line([700, 322, 716, 250, 770, 206, 838, 196], crayon('#7a4a2c', 15)); for (const [x, y] of [[838, 190], [804, 184], [858, 212], [780, 196]]) s.line([x - 26, y, x, y - 18, x + 26, y, x, y + 14, x - 22, y - 4], crayon('#2f7344', 13));
@@ -141,26 +168,41 @@
     },
   };
 
+  interface AlbumGame {
+    scene: THREE.Scene;
+    renderer: THREE.WebGLRenderer;
+    camera: THREE.Camera;
+    world: { graph: { inChasm(x: number, z: number): boolean }; getGrottoGroundHeight(x: number, z: number): number | null; flora: { update(p: THREE.Vector3): void }; sky: { position: THREE.Vector3 } };
+    level: PhotoLevel;
+    ada: { group: THREE.Object3D; dropShadow: THREE.Object3D };
+    hikers: { people: { root: THREE.Object3D }[] };
+    dustPuffs: { mesh: THREE.Object3D }[];
+  }
+
   // ----------------------------------------------------------------- ALBUM
   // Prints and drawings, each made once, when somebody is about to look at it.
   class Album {
-    [key: string]: any;
-    constructor(game) { this.game = game; this.made = {}; this.wall = game.level.pictures || []; }
+    game: AlbumGame;
+    made: Record<string, HTMLCanvasElement>;
+    wall: { id: string; mesh: THREE.Mesh }[];
+    spot?: THREE.Vector3;
 
-    get(id) {
+    constructor(game: AlbumGame) { this.game = game; this.made = {}; this.wall = game.level.pictures || []; }
+
+    get(id: string) {
       if (!this.made[id]) this.made[id] = drawings[id] ? drawings[id]() : id === 'district' ? district(this.game.world) : this.take(id);
       return this.made[id];
     }
     // A second copy, since a canvas can only be in one place on a page.
-    copy(id) { const from = this.get(id), to = document.createElement('canvas'); to.width = from.width; to.height = from.height; to.getContext('2d').drawImage(from, 0, 0); return to; }
+    copy(id: string) { const from = this.get(id), to = document.createElement('canvas'); to.width = from.width; to.height = from.height; window.QuietAscent.canvas2D(to).drawImage(from, 0, 0); return to; }
 
-    take(id, shot = shots[id]) {
-      const { game } = this, { scene, renderer, world, level } = game, { from, look, fov, people, years } = shot(level, QA.landscape), ground = (x, z) => world.getGrottoGroundHeight(x, z);
+    take(id: string, shot: ShotFn = shots[id]) {
+      const { game } = this, { scene, renderer, world, level } = game, { from, look, fov, people, years } = shot(level, QA.landscape as unknown as { splitRock: { at: [number, number] } }), ground = (x: number, z: number) => world.getGrottoGroundHeight(x, z) ?? 0;
       const aspect = renderer.domElement.width / renderer.domElement.height, lens = new THREE.PerspectiveCamera(fov, aspect, .2, 6000);
       if (aspect < W / H) { lens.fov = 2 * MU.RAD2DEG * Math.atan(Math.tan(fov * MU.DEG2RAD / 2) * W / H / aspect); lens.updateProjectionMatrix(); }
       lens.position.set(from[0], Math.max(ground(from[0], from[1]), id === 'family' ? level.pier.y : -99) + from[2], from[1]);
       const aim = new V(look[0], id === 'before' || id === 'family' ? look[2] : ground(look[0], look[1]) + look[2], look[1]); lens.lookAt(aim); lens.layers.enable(1); lens.updateMatrixWorld(true);
-      const posed = people.map(([x, z, yaw, size, y = ground(x, z)], i) => { const { root, legs, arms } = QA.makeHiker({ skin: SKIN[i % 5], hair: HAIR[(i * 2 + years) % 5], coat: COATS[(i + years) % 5], trim: COATS[(i * 3 + 1) % 5], style: years < 1960 ? 'hat' : 'plain', pack: false }); root.scale.multiplyScalar(size); root.position.set(x, y, z); root.rotation.y = yaw; arms[0].rotation.z = -.12; arms[1].rotation.z = .12; legs[0].rotation.x = .05; scene.add(root); return root; });
+      const posed = people.map(([x, z, yaw, size, y = ground(x, z)], i: number) => { const { root, legs, arms } = QA.makeHiker({ skin: SKIN[i % 5], hair: HAIR[(i * 2 + years) % 5], coat: COATS[(i + years) % 5], trim: COATS[(i * 3 + 1) % 5], style: years < 1960 ? 'hat' : 'plain', pack: false }); root.scale.multiplyScalar(size); root.position.set(x, y, z); root.rotation.y = yaw; arms[0].rotation.z = -.12; arms[1].rotation.z = .12; legs[0].rotation.x = .05; scene.add(root); return root; });
       // Nobody from today is in it, and the boat came later than some.
       const away = [game.ada.group, game.ada.dropShadow, ...game.hikers.people.map(p => p.root), ...game.dustPuffs.map(p => p.mesh), ...(years < 1960 && level.boat?.model ? [level.boat.model.group] : [])].filter(o => o?.visible);
       for (const o of away) o.visible = false;
@@ -175,7 +217,7 @@
     }
 
     // Pictures on a wall are printed one at a time as she comes near.
-    update(pos) {
+    update(pos: THREE.Vector3) {
       if (!this.wall.length) return;
       const i = this.wall.findIndex(({ mesh }) => mesh.getWorldPosition(this.spot ??= new V()).distanceTo(pos) < 30);
       if (i < 0) return;
@@ -185,12 +227,14 @@
   }
 
   // Everything that was left lying about becomes something to read.
-  function place(level) {
-    for (const [id, { position, reach }] of Object.entries(level.finds || {}) as [string, any][]) {
-      if (!items[id]) throw new Error('Nothing is written on ' + id);
-      level.interactables.push({ type: 'note', id, position, radius: reach, promptText: items[id].promptText, find: items[id] });
+  function place(level: PhotoLevel) {
+    const itemMap: Record<string, Find & { promptText: string }> = items;
+    for (const [id, { position, reach }] of Object.entries(level.finds || {})) {
+      if (!itemMap[id]) throw new Error('Nothing is written on ' + id);
+      level.interactables.push({ type: 'note', id, position, radius: reach, promptText: itemMap[id].promptText, find: itemMap[id] });
     }
   }
 
-  QA.Finds = { items, box, place, Album, shots, drawings };
-})(window.QuietAscent);
+  return { items, box, place, Album, shots, drawings, album: undefined as InstanceType<typeof Album> | undefined };
+}
+window.QuietAscent.Finds = createFindsModule(window.QuietAscent);

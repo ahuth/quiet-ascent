@@ -1,11 +1,41 @@
 // Player Character: Ada — adult climber with flowing dark wavy hair, explorer backpack & bedroll
 // Animations: Idle, Run, Crouch, Jump, Long Jump (with stylized white wind trail), and Ledge Clamber
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createAdaModule() {
 
+  type Group = import('three').Group;
+  type CharacterTextures = { toonRamp: import('three').Texture, toonRampSoft: import('three').Texture, softShadowTex: import('three').Texture };
+  interface Pose {
+    horizSpeed: number; vy: number; grounded: boolean; crouching: boolean; sliding: boolean;
+    longJumping: boolean; clambering: boolean; sitBlend?: number; splashTime?: number | null;
+  }
   class AdaCharacter {
-    [key: string]: any;
-    constructor(scene, textures) {
+    scene: import('three').Scene;
+    textures: CharacterTextures;
+    group: Group;
+    bodyPivot: Group;
+    animTime: number; squash: number; crouchBlend: number; slideTilt: number;
+    maxTrailPoints: number; trailCount: number;
+    trailPool: import('three').Vector3[];
+    _rowed = false;
+    wavyStrands: {pivot: Group, angle: number, phase: number}[] = [];
+    bookHalves: Group[] = [];
+    dropShadow!: import('three').Mesh<import('three').BufferGeometry, import('three').MeshBasicMaterial>;
+    trailLine!: import('three').Line<import('three').BufferGeometry, import('three').LineBasicMaterial>;
+    leftLeg!: Group;
+    leftKnee!: Group;
+    leftFoot!: Group;
+    rightLeg!: Group;
+    rightKnee!: Group;
+    rightFoot!: Group;
+    torso!: Group;
+    scarfTail!: Group;
+    leftArm!: Group;
+    book!: Group;
+    rightArm!: Group;
+    walkingStick!: Group;
+    headGroup!: Group;
+    hairGroup!: Group;
+    constructor(scene: import('three').Scene, textures: CharacterTextures) {
       this.scene = scene;
       this.textures = textures;
       this.group = new THREE.Group();
@@ -29,7 +59,7 @@
       // Ada uses her dedicated crisp stylized dropShadow decal, so skip dynamic 3D shadow-casting on her sub-meshes
       // (allows the world directional shadow map to stay static throughout the climb without leaving ghost shadows!)
       this.bodyPivot.traverse((obj) => {
-        if (obj.isMesh) obj.castShadow = false;
+        if (obj instanceof THREE.Mesh) obj.castShadow = false;
       });
       this._buildDropShadow(scene);
       this._buildJumpTrail(scene);
@@ -37,7 +67,7 @@
     }
 
     // Build a smooth tapered S-wave hair ribbon/strand along a 3D curve (no spheres!)
-    _createWavyStrandGeometry(points, baseRadiusX, baseRadiusZ, tubularSegs = 16, radialSegs = 7) {
+    _createWavyStrandGeometry(points: import('three').Vector3[], baseRadiusX: number, baseRadiusZ: number, tubularSegs = 16, radialSegs = 7) {
       const curve = new THREE.CatmullRomCurve3(points);
       const frames = curve.computeFrenetFrames(tubularSegs, false);
       const positions = [];
@@ -113,7 +143,7 @@
       const matCheek = new THREE.MeshToonMaterial({ color: 0xeda090, gradientMap: rampSoft });
 
       // Articulated legs (thigh -> knee -> shin -> ankle/boot; standing height ~1.30m, sole at y = 0)
-      const buildLeg = (side) => {
+      const buildLeg = (side: number) => {
         const hip = new THREE.Group();
         hip.position.set(side * 0.105, 0.37, 0);
 
@@ -506,7 +536,7 @@
       this.bodyPivot.add(this.torso);
     }
 
-    _buildDropShadow(scene) {
+    _buildDropShadow(scene: import('three').Scene) {
       const hasSoft = this.textures && this.textures.softShadowTex;
       const geo = hasSoft ? new THREE.PlaneGeometry(1.24, 1.24) : new THREE.CircleGeometry(0.46, 24);
       geo.rotateX(-Math.PI / 2);
@@ -522,7 +552,7 @@
       scene.add(this.dropShadow);
     }
 
-    _buildJumpTrail(scene) {
+    _buildJumpTrail(scene: import('three').Scene) {
       const positions = new Float32Array(this.maxTrailPoints * 3);
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -545,7 +575,7 @@
     // Laid over whatever pose she is in. 0 is empty handed, 1 is reading: up and back over
     // the shoulder into the pack, then round to the front, where the book falls open.
     // `twist` turns her from the waist, for when her feet have to stay put.
-    takeJournal(k, twist = 0) {
+    takeJournal(k: number, twist = 0) {
       const { lerp, smoothstep } = THREE.MathUtils, reach = smoothstep(k, 0, 0.42), hold = smoothstep(k, 0.42, 0.92), open = smoothstep(k, 0.62, 1);
       const arm = this.leftArm.rotation, head = this.headGroup.rotation;
       arm.x = lerp(lerp(arm.x, -4.25, reach), -1.3, hold);
@@ -560,11 +590,11 @@
       for (const half of this.bookHalves) half.position.x = -0.085 * (1 - open);
     }
 
-    triggerSquash(amount) {
+    triggerSquash(amount: number) {
       this.squash = amount;
     }
 
-    updateTrail(dt, active, worldPos) {
+    updateTrail(dt: number, active: boolean, worldPos: import('three').Vector3) {
       if (active) {
         const limit = Math.min(this.trailCount, this.maxTrailPoints - 1);
         for (let i = limit; i > 0; i--) {
@@ -591,7 +621,7 @@
     }
 
     // At the oars: a long pull with the back in it, then the arms go out again.
-    row(stroke) {
+    row(stroke: { t: number, working: boolean } | null) {
       const t = stroke ? stroke.t : 0, { lerp, smoothstep } = THREE.MathUtils, still = !stroke || (!stroke.working && t < .03);
       const pull = still ? .35 : t < .08 ? 0 : t < .5 ? smoothstep(t, .08, .5) : 1 - smoothstep(t, .5, 1);
       this.leftArm.rotation.x = this.rightArm.rotation.x = lerp(-1.42, -.72, pull);
@@ -601,7 +631,7 @@
       this._rowed = true;
     }
 
-    updateAnimation(dt, state) {
+    updateAnimation(dt: number, state: Pose) {
       if (this._rowed) { this._rowed = false; if (this.walkingStick) this.walkingStick.visible = true; }
       const { horizSpeed, vy, grounded, crouching, sliding, longJumping, clambering, sitBlend = 0 } = state;
 
@@ -864,7 +894,7 @@
       }
     }
 
-    updateDropShadow(x, y, z, playerY) {
+    updateDropShadow(x: number, y: number | null, z: number, playerY: number) {
       if (y === null || y === undefined) {
         this.dropShadow.visible = false;
         return;
@@ -884,5 +914,6 @@
     }
   }
 
-  window.QuietAscent.AdaCharacter = AdaCharacter;
-})();
+  return AdaCharacter;
+}
+window.QuietAscent.AdaCharacter = createAdaModule();

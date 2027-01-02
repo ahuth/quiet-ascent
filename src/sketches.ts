@@ -1,17 +1,17 @@
 // What Ada draws, on a 1000 × 700 sheet. Each one follows what the player can see
 // at that spot. If a landmark changes its looks, change it here too.
-(function (QA) {
+function createSketchesModule() {
   // What colour things are. The pencil only takes how dark to shade them from it.
   const C = {
     purple: '#8d6f93', pine: '#4f8068', aspen: '#e6b13c', grass: '#a9ab55', dry: '#d3b04e',
     water: '#4a9fae', orange: '#e58a4e', red: '#d4512f', rock: '#9a97a0', trail: '#c9784c', wood: '#a86a3e', dark: '#4b4550', sky: '#a5c6d6',
   };
-  const map = (flat, f) => { const out = []; for (let i = 0; i < flat.length; i += 2) out.push(...f(flat[i], flat[i + 1])); return out; };
-  const place = (x, y, sx, sy = sx) => flat => map(flat, (u, v) => [x + u * sx, y + v * sy]);
-  const oval = (x, y, rx, ry = rx, n = 10) => Array.from({ length: n }, (_, i) => [x + rx * Math.cos(i * 6.283 / n), y + ry * Math.sin(i * 6.283 / n)]).flat();
+  const map = (flat: number[], f: (x: number, y: number) => number[]) => { const out = []; for (let i = 0; i < flat.length; i += 2) out.push(...f(flat[i], flat[i + 1])); return out; };
+  const place = (x: number, y: number, sx: number, sy = sx) => (flat: number[]) => map(flat, (u: number, v: number) => [x + u * sx, y + v * sy]);
+  const oval = (x: number, y: number, rx: number, ry = rx, n = 10) => Array.from({ length: n }, (_, i) => [x + rx * Math.cos(i * 6.283 / n), y + ry * Math.sin(i * 6.283 / n)]).flat();
 
   // -------------------------------------------------------------- THINGS
-  function summit(s, x, y, w, h) {
+  function summit(s: JournalPencil, x: number, y: number, w: number, h: number) {
     const at = place(x, y, w, -h);
     const edge = at([-.5, 0, -.4, .17, -.31, .34, -.24, .47, -.19, .61, -.12, .74, -.075, .9, -.02, 1, .03, .97, .065, .87, .13, .78, .17, .64, .25, .52, .32, .36, .41, .19, .5, 0]);
     const snow = at([-.19, .61, -.12, .74, -.075, .9, -.02, 1, .03, .97, .065, .87, .13, .78, .17, .64, .13, .69, .1, .6, .06, .7, .02, .58, -.02, .69, -.06, .57, -.09, .68, -.14, .56]);
@@ -24,8 +24,8 @@
     return snow;
   }
 
-  function pine(s, x, y, h) {
-    const near = h > 100, w = h * (.17 + .05 * s.rand()), lean = s.vary(h * .012), rows = near ? 9 : 5, left = [], right = [], boughs = [];
+  function pine(s: JournalPencil, x: number, y: number, h: number) {
+    const near = h > 100, w = h * (.17 + .05 * s.rand()), lean = s.vary(h * .012), rows = near ? 9 : 5, left: number[][] = [], right: number[][] = [], boughs = [];
     for (let i = 0; i < rows; i++) {
       const t = (i + .6) / rows, v = y - h * (.97 - .82 * t), reach = w * (.12 + .95 * t);
       for (const side of [-1, 1]) {
@@ -43,7 +43,7 @@
     }
   }
 
-  function aspen(s, x, y, h) {
+  function aspen(s: JournalPencil, x: number, y: number, h: number) {
     const top = y - h * .62, rx = h * (.17 + .05 * s.rand()), ry = h * .35, big = h > 90;
     // A lumpy crown, never an egg.
     const n = big ? 11 : 7, crown = [];
@@ -65,17 +65,17 @@
     }
   }
 
-  function woods(s, x0, x1, y, h, { slope = 0, gap = .3, gold = .3 } : any = {}) {
+  function woods(s: JournalPencil, x0: number, x1: number, y: (x: number) => number, h: number, { slope = 0, gap = .3, gold = .3 } = {}) {
     for (let x = x0; x < x1; x += h * (gap + gap * .7 * s.rand())) {
       const size = h * (.7 + .5 * s.rand()), foot = y(x) + s.vary(h * .08);
       (s.rand() < gold ? aspen : pine)(s, x, foot + slope, size);
     }
   }
 
-  function tuft(s, x, y, r) {
+  function tuft(s: JournalPencil, x: number, y: number, r: number) {
     for (let i = -2; i <= 2; i++) s.line([x + i * r * .1, y, x + i * r * .22, y - r * .6, x + i * r * .42 + s.vary(2), y - r * (1 - .13 * Math.abs(i))], { w: 1.9, wobble: .5 });
   }
-  function fern(s, x, y, r) {
+  function fern(s: JournalPencil, x: number, y: number, r: number) {
     s.wash(oval(x, y - r * .3, r, r * .42), C.pine, { strength: .7 });
     for (const a of [-1.15, -.6, 0, .6, 1.15]) {
       const tip = [x + Math.sin(a) * r, y - Math.cos(a) * r * .55 - r * .1], mid = [x + Math.sin(a) * r * .5, y - Math.cos(a) * r * .5 - r * .2];
@@ -83,16 +83,16 @@
       for (const t of [.45, .7]) s.line([x + (tip[0] - x) * t - 5, y + (tip[1] - y) * t - r * .22, x + (tip[0] - x) * t, y + (tip[1] - y) * t - r * .1, x + (tip[0] - x) * t + 6, y + (tip[1] - y) * t + 3], { w: 1.4, wobble: .3 });
     }
   }
-  function stone(s, x, y, r, color = C.rock) {
+  function stone(s: JournalPencil, x: number, y: number, r: number, color = C.rock) {
     const at = place(x, y, r), edge = at([-1, .3, -.85, -.25, -.3, -.6, .4, -.55, .9, -.1, 1, .35, .4, .5, -.5, .5]);
     s.shape(edge, color, { curve: false, w: 3, strength: .7 });
     s.line(at([-.85, -.2, -.1, -.1, .85, -.12]), { w: 1.8 }).line(at([-.1, -.1, 0, .45]), { w: 1.8 });
     s.hatch(at([0, -.08, .85, -.08, .95, .35, .4, .46, .02, .46]), { curve: false, gap: 8, slant: 1.2 });
   }
-  function ripples(s, spots) { for (const [x, y, r] of spots) s.line([x - r, y, x - r * .4, y - r * .12, x + r * .2, y + r * .06, x + r, y - r * .06], { w: 2, wobble: .8 }); }
+  function ripples(s: JournalPencil, spots: number[][]) { for (const [x, y, r] of spots) s.line([x - r, y, x - r * .4, y - r * .12, x + r * .2, y + r * .06, x + r, y - r * .06], { w: 2, wobble: .8 }); }
 
-  function tower(s, x, y, h, fine = h > 250) {
-    const half = t => h * (.082 - .07 * t), X = (side, t) => x + side * half(t), Y = t => y - h * t, bays = fine ? 9 : 5;
+  function tower(s: JournalPencil, x: number, y: number, h: number, fine = h > 250) {
+    const half = (t: number) => h * (.082 - .07 * t), X = (side: number, t: number) => x + side * half(t), Y = (t: number) => y - h * t, bays = fine ? 9 : 5;
     s.rub([X(-1, 0), y, X(1, 0), y, X(1, 1), Y(1), X(-1, 1), Y(1)], { curve: false });
     for (let k = 0; k < bays; k++) {
       const a = k / bays, b = (k + 1) / bays, red = Math.floor(k / (fine ? 1.5 : 1)) % 2 === 0;
@@ -112,7 +112,7 @@
     }
   }
 
-  function bench(s, x, y, w) {
+  function bench(s: JournalPencil, x: number, y: number, w: number) {
     const at = place(x, y, w);
     s.shape(at([-.5, -.2, .48, -.28, .54, -.2, -.44, -.11]), C.orange, { curve: false, w: 3.4 });
     s.shape(at([-.44, -.11, .54, -.2, .54, -.15, -.44, -.06]), C.wood, { curve: false });
@@ -120,7 +120,7 @@
   }
 
   // The two drops, the ledge between them and the pool.
-  function falls(s, x, top, ledge, pool, w) {
+  function falls(s: JournalPencil, x: number, top: number, ledge: number, pool: number, w: number) {
     const upper = [x - w * .32, top, x + w * .32, top, x + w * .42, ledge, x - w * .4, ledge], lower = [x - w * .5, ledge + w * .1, x + w * .5, ledge + w * .1, x + w * .62, pool, x - w * .58, pool];
     for (const part of [upper, lower]) {
       s.rub(part, { curve: false }).wash(part, C.water, { curve: false, strength: .8 });
@@ -134,26 +134,26 @@
       for (let i = 0; i < n; i++) s.line(oval(cx + (i / (n - 1) - .5) * 2 * r, cy + s.vary(5), r * .2, r * .13, 6).slice(0, 10), { w: 1.8 });
   }
 
-  function flecks(s, x0, x1, y0, y1, count) {
+  function flecks(s: JournalPencil, x0: number, x1: number, y0: number, y1: number, count: number) {
     for (let i = 0; i < count; i++) {
       const y = y0 + (y1 - y0) * s.rand(), x = x0 + (x1 - x0) * s.rand(), r = 6 + 9 * (y - 300) / 400;
       s.line([x - r * .5, y, x - r * .7, y - r], { w: 1.6, wobble: .2 }).line([x, y, x + 1, y - r * 1.2], { w: 1.6, wobble: .2 }).line([x + r * .5, y, x + r * .8, y - r * .9], { w: 1.6, wobble: .2 });
     }
   }
 
-  function trees(s, list) { for (const [kind, x, y, h] of list) (kind ? aspen : pine)(s, x, y, h); }
+  function trees(s: JournalPencil, list: number[][]) { for (const [kind, x, y, h] of list) (kind ? aspen : pine)(s, x, y, h); }
 
   // -------------------------------------------------------------- PAGES
-  const sketches = {
-    overlook(s) {
+  const sketches: Record<string, (s: JournalPencil) => void> = {
+    overlook(s: JournalPencil) {
       s.line([20, 318, 90, 296, 160, 306, 240, 276, 300, 292, 380, 268, 450, 292, 540, 300], { w: 2.2 });
       s.wash([20, 318, 90, 296, 160, 306, 240, 276, 300, 292, 380, 268, 450, 292, 540, 300, 540, 340, 20, 350], C.purple, { strength: .55 });
       summit(s, 690, 330, 430, 268);
       s.wash([15, 380, 130, 345, 260, 322, 380, 330, 500, 372, 640, 350, 760, 345, 760, 520, 15, 520], C.grass, { strength: .8 });
       s.line([15, 382, 130, 345, 260, 322, 380, 330, 500, 372]).line([500, 372, 600, 348, 740, 342], { w: 2 });
-      woods(s, 30, 215, x => 385 - (x - 30) * .16, 52, { gold: .35 });
-      woods(s, 380, 735, x => 392 - Math.abs(x - 500) * .05, 44, { gold: .35 });
-      woods(s, 40, 480, x => 446 + 14 * Math.sin(x / 60), 60, { gap: .42, gold: .4 });
+      woods(s, 30, 215, (x: number) => 385 - (x - 30) * .16, 52, { gold: .35 });
+      woods(s, 380, 735, (x: number) => 392 - Math.abs(x - 500) * .05, 44, { gold: .35 });
+      woods(s, 40, 480, (x: number) => 446 + 14 * Math.sin(x / 60), 60, { gap: .42, gold: .4 });
       tower(s, 292, 326, 150);
       // Creek, working back up the valley
       const creek = [690, 382, 662, 402, 700, 420, 640, 446, 668, 470, 610, 500, 574, 500, 618, 470, 590, 446, 660, 418, 634, 400, 670, 380];
@@ -172,7 +172,7 @@
       s.write('some kind of tower?', 50, 132, { size: 50 }).line([210, 146, 240, 168, 272, 180], { w: 2.2 }).line([256, 166, 273, 181, 253, 186], { w: 2.2 });
     },
 
-    june(s) {
+    june(s: JournalPencil) {
       const skin = '#8f5a48', hair = '#55393c', coat = '#f0b63c', teal = '#3f8086';
       s.write('three little', 40, 130, { size: 68 }).write('clicks,', 74, 194, { size: 68 }).write('every hour', 30, 258, { size: 68 });
       // What it is about: the tower, small, talking to itself
@@ -190,7 +190,7 @@
       }
       s.hatch([600, 520, 630, 524, 662, 600, 668, 688, 606, 688], { curve: false, gap: 10 });
       // Curls, a big loose bun, and the band
-      const curls = (cx, cy, rx, ry, n) => {
+      const curls = (cx: number, cy: number, rx: number, ry: number, n: number) => {
         s.rub(oval(cx, cy, rx, ry)).wash(oval(cx, cy, rx, ry), hair, { strength: 1.9 });
         for (let i = 0; i < n; i++) {
           const a = i * 2.4, r = .92 * Math.sqrt((i + .6) / n), x = cx + rx * r * Math.cos(a), y = cy + ry * r * Math.sin(a), q = 15 + 8 * s.rand();
@@ -217,7 +217,7 @@
       s.shape([488, 588, 512, 588, 512, 612, 488, 612], C.dark, { curve: false, strength: 2 });
     },
 
-    tower(s) {
+    tower(s: JournalPencil) {
       s.line([20, 470, 110, 440, 200, 452, 300, 420], { w: 2 }).line([660, 432, 760, 402, 850, 424, 985, 396], { w: 2 });
       s.wash([20, 470, 110, 440, 200, 452, 300, 420, 300, 500, 20, 510], C.purple, { strength: .55 }).wash([660, 432, 760, 402, 850, 424, 985, 396, 985, 500, 660, 500], C.purple, { strength: .55 });
       // Clouds going by behind it
@@ -225,8 +225,8 @@
         s.wash([x - r * 1.5, y + r * .3, x - r, y - r * .5, x + r * .4, y - r * .6, x + r * 1.6, y + r * .2, x, y + r * .5], C.sky, { strength: .8 });
         s.line([x - r * 1.4, y + r * .3, x - r * 1.1, y - r * .15, x - r * .6, y - r * .2, x - r * .2, y - r * .55, x + r * .4, y - r * .4, x + r * .7, y - r * .05, x + r * 1.3, y, x + r * 1.5, y + r * .3], { w: 2, faint: true });
       }
-      woods(s, 40, 300, x => 545 - x * .1, 130, { gap: .33, gold: .25 });
-      woods(s, 690, 980, x => 500 + (x - 690) * .06, 120, { gap: .36, gold: .4 });
+      woods(s, 40, 300, (x: number) => 545 - x * .1, 130, { gap: .33, gold: .25 });
+      woods(s, 690, 980, (x: number) => 500 + (x - 690) * .06, 120, { gap: .36, gold: .4 });
       const hill = [10, 610, 160, 560, 330, 536, 500, 526, 680, 536, 840, 572, 990, 640, 990, 692, 10, 692];
       s.rub(hill).wash(hill, C.dry, { strength: 1.1 }).line(hill.slice(0, 14), { w: 3.6 });
       for (const [x, y] of [[250, 590], [860, 612]]) s.line([500, 200, (500 + x) / 2 + 4, (200 + y) / 2 + 12, x, y], { w: 1.8, wobble: .6 }).shape(oval(x, y + 6, 14, 9), C.rock);
@@ -243,7 +243,7 @@
       s.write('still switched on', 590, 74, { size: 50 }).line([580, 62, 556, 50, 522, 50], { w: 2.2 }).line([536, 40, 520, 50, 536, 60], { w: 2.2 });
     },
 
-    rowan(s) {
+    rowan(s: JournalPencil) {
       const skin = '#f0c3a0', hair = '#d2603a', coat = '#3d8fd6', navy = '#2f5fa8';
       const jacket = [320, 690, 330, 590, 368, 516, 430, 482, 500, 474, 570, 482, 632, 516, 670, 590, 680, 690];
       s.shape(jacket, coat, { w: 4, strength: 1.1 });
@@ -254,9 +254,9 @@
       s.hatch([600, 520, 634, 524, 668, 600, 674, 688, 606, 688], { curve: false, gap: 10 });
       // Long hair either side
       for (const side of [-1, 1]) {
-        const lock = map([96, 218, 150, 250, 172, 320, 160, 390, 178, 450, 150, 520, 112, 500, 100, 430, 92, 330], (u, v) => [500 + side * u, v]);
+        const lock = map([96, 218, 150, 250, 172, 320, 160, 390, 178, 450, 150, 520, 112, 500, 100, 430, 92, 330], (u: number, v: number) => [500 + side * u, v]);
         s.shape(lock, hair, { strength: 1.5 });
-        for (let i = 0; i < 6; i++) s.line(map([112 + i * 8, 250, 122 + i * 9, 320, 108 + i * 9, 390, 122 + i * 8, 440, 114 + i * 7, 494], (u, v) => [500 + side * (u + s.vary(4)), v]), { w: 2 });
+        for (let i = 0; i < 6; i++) s.line(map([112 + i * 8, 250, 122 + i * 9, 320, 108 + i * 9, 390, 122 + i * 8, 440, 114 + i * 7, 494], (u: number, v: number) => [500 + side * (u + s.vary(4)), v]), { w: 2 });
       }
       s.shape([410, 440, 450, 428, 500, 440, 550, 428, 590, 440, 604, 484, 550, 508, 500, 514, 450, 508, 396, 484], navy, { strength: 1.3 }).line([418, 466, 500, 482, 582, 464], { w: 1.8 });
       const face = [366, 300, 376, 236, 430, 212, 500, 206, 570, 212, 624, 236, 634, 300, 620, 374, 572, 424, 500, 440, 428, 424, 380, 374];
@@ -285,7 +285,7 @@
       s.write('Rowan’s', 730, 336, { size: 68, turn: -.07 }).write('is better', 734, 400, { size: 68, turn: -.07 }).line([826, 430, 822, 466, 784, 496], { w: 2.2 }).line([804, 476, 782, 498, 806, 502], { w: 2.2 });
     },
 
-    canyon(s) {
+    canyon(s: JournalPencil) {
       summit(s, 500, 400, 260, 170);
       s.line([380, 402, 640, 400], { w: 2, faint: true });
       trees(s, [[0, 404, 430, 70], [0, 432, 426, 60], [1, 590, 432, 62]]);
@@ -315,7 +315,7 @@
       s.write('straight up!', 420, 110, { size: 50 }).line([390, 124, 384, 80, 378, 40], { w: 2.4 }).line([364, 58, 377, 38, 394, 54], { w: 2.4 }).line([640, 116, 650, 76, 664, 38], { w: 2.4 }).line([644, 50, 665, 36, 676, 58], { w: 2.4 });
     },
 
-    falls(s) {
+    falls(s: JournalPencil) {
       summit(s, 175, 372, 300, 220);
       s.line([20, 380, 120, 366, 260, 372, 330, 360], { w: 2 });
       trees(s, [[0, 270, 398, 120], [1, 60, 404, 90], [0, 118, 402, 84], [1, 212, 404, 80]]);
@@ -341,7 +341,7 @@
       stone(s, 760, 634, 30); stone(s, 200, 652, 26); stone(s, 830, 656, 20); tuft(s, 906, 668, 40); tuft(s, 110, 664, 34);
     },
 
-    creek(s) {
+    creek(s: JournalPencil) {
       summit(s, 560, 286, 370, 226);
       s.line([330, 290, 430, 280, 700, 284, 780, 268], { w: 2 });
       woods(s, 390, 760, () => 318, 46, { gold: .5 });
@@ -352,7 +352,7 @@
       s.rub(left, { curve: false }).wash(left, C.grass, { curve: false, strength: .9 }).line(left.slice(0, 10), { w: 3 });
       flecks(s, 40, 330, 460, 560, 16);
       flecks(s, 780, 960, 380, 670, 18);
-      woods(s, 40, 440, x => 420 - x * .16, 190, { gap: .27, gold: .55 });
+      woods(s, 40, 440, (x: number) => 420 - x * .16, 190, { gap: .27, gold: .55 });
       const creek = [560, 344, 520, 380, 440, 460, 280, 570, 100, 692, 640, 692, 700, 600, 690, 520, 640, 440, 610, 392, 616, 346];
       s.rub(creek).wash(creek, C.water, { strength: 1.4 }).line(creek.slice(0, 10), { w: 3.6 }).line(creek.slice(10), { w: 3.6 });
       s.hatch([520, 380, 440, 460, 280, 570, 130, 680, 100, 676, 260, 552, 420, 440], { gap: 9, slant: 1.4 });
@@ -370,11 +370,11 @@
       tuft(s, 860, 480, 40); tuft(s, 900, 620, 48); fern(s, 830, 580, 46); tuft(s, 90, 610, 44); pine(s, 930, 420, 150);
     },
 
-    bridge(s) {
+    bridge(s: JournalPencil) {
       // Looking along it to the far side
       s.line([20, 190, 140, 150, 260, 176, 420, 130, 600, 168, 760, 140, 985, 176], { w: 2 });
       s.wash([20, 190, 140, 150, 260, 176, 420, 130, 600, 168, 760, 140, 985, 176, 985, 250, 20, 260], C.purple, { strength: .6 });
-      woods(s, 40, 980, x => 262 + 10 * Math.sin(x / 90), 150, { gap: .3, gold: .22 });
+      woods(s, 40, 980, (x: number) => 262 + 10 * Math.sin(x / 90), 150, { gap: .3, gold: .22 });
       const far = [15, 262, 220, 268, 420, 258, 640, 276, 820, 262, 985, 280, 985, 560, 860, 640, 700, 692, 300, 692, 180, 600, 15, 520];
       s.shape(far, C.rock, { curve: false, strength: .8 });
       s.wash([15, 258, 420, 254, 820, 258, 985, 276, 985, 304, 640, 300, 420, 284, 15, 292], C.grass);
@@ -385,12 +385,12 @@
       // The near bank, then the bridge between the posts
       const near = [15, 470, 120, 452, 230, 470, 280, 530, 262, 610, 300, 692, 15, 692];
       s.shape(near, C.grass);
-      const A = [196, 470], B = [830, 268], deck = t => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t + 96 * (1 - (2 * t - 1) ** 2)];
-      const gone = t => t > .3 && t < .42 || t > .6 && t < .73, wide = t => 34 - 20 * t, rail = t => (78 - 40 * t) * (1 + .5 * (2 * t - 1) ** 2);
-      const run = (from, to, f) => Array.from({ length: 13 }, (_, i) => f(from + (to - from) * i / 12)).flat();
+      const A = [196, 470], B = [830, 268], deck = (t: number) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t + 96 * (1 - (2 * t - 1) ** 2)];
+      const gone = (t: number) => t > .3 && t < .42 || t > .6 && t < .73, wide = (t: number) => 34 - 20 * t, rail = (t: number) => (78 - 40 * t) * (1 + .5 * (2 * t - 1) ** 2);
+      const run = (from: number, to: number, f: (x: number) => number[]) => Array.from({ length: 13 }, (_, i) => f(from + (to - from) * i / 12)).flat();
       for (const side of [-1, 1]) {
-        const edge = (t, up = 0) => { const [x, y] = deck(t); return [x + side * wide(t) * .35, y + side * wide(t) * .5 - up]; };
-        s.line(run(0, 1, t => edge(t, rail(t))), { w: 3.6 }).line(run(0, 1, t => edge(t)), { w: 3 });
+        const edge = (t: number, up = 0) => { const [x, y] = deck(t); return [x + side * wide(t) * .35, y + side * wide(t) * .5 - up]; };
+        s.line(run(0, 1, (t: number) => edge(t, rail(t))), { w: 3.6 }).line(run(0, 1, (t: number) => edge(t)), { w: 3 });
         for (let t = .04; t < 1; t += .064) s.line([...edge(t, rail(t)), ...edge(t)], { w: 1.8, wobble: .5 });
       }
       for (let t = .015; t < 1; t += .021 - .006 * t) {
@@ -408,12 +408,12 @@
       flecks(s, 40, 240, 500, 660, 12);
     },
 
-    cave(s) {
+    cave(s: JournalPencil) {
       const outer = [20, 20, 985, 20, 985, 692, 20, 692], mouth = [264, 612, 250, 604, 236, 430, 280, 250, 390, 150, 520, 122, 640, 160, 730, 270, 762, 430, 752, 604, 738, 612];
       // From inside, looking out through the water
       s.wash(outer, C.dark, { curve: false, strength: 1.5 }).wash(outer, C.purple, { curve: false, strength: .8 });
-      s.hatch(outer, { curve: false, gap: 14, slant: -.8, w: 2.4 });
-      s.hatch([20, 20, 985, 20, 985, 240, 760, 300, 640, 150, 390, 140, 240, 300, 20, 240], { curve: false, gap: 13, slant: .7, w: 2.4 });
+      s.hatch(outer, { curve: false, gap: 14, slant: -.8 });
+      s.hatch([20, 20, 985, 20, 985, 240, 760, 300, 640, 150, 390, 140, 240, 300, 20, 240], { curve: false, gap: 13, slant: .7 });
       s.hatch([770, 300, 985, 240, 985, 692, 770, 640], { curve: false, gap: 12, slant: 1.5 });
       s.rub(mouth).wash(mouth, C.water, { strength: .8 }).wash([290, 600, 300, 460, 520, 420, 710, 470, 724, 600], C.aspen, { strength: .45 });
       s.line(mouth, { w: 5 });
@@ -434,7 +434,7 @@
       s.line([872, 474, 886, 446, 902, 474], { w: 2.4 }).line([886, 536, 880, 522, 887, 506, 893, 522, 886, 536], { w: 2.4 });
     },
 
-    camp(s) {
+    camp(s: JournalPencil) {
       summit(s, 430, 366, 640, 336);
       s.line([20, 330, 120, 300, 200, 318, 250, 340], { w: 2.2 }).line([660, 330, 780, 296, 880, 316, 985, 290], { w: 2.2 });
       // The low crag that closes in the basin
@@ -467,7 +467,7 @@
   };
 
   // Dots for eyes, as everyone on this mountain has.
-  function face_(s, x, y, { blush, smile }) {
+  function face_(s: JournalPencil, x: number, y: number, { blush, smile }: { blush: string, smile: number }) {
     for (const side of [-1, 1]) {
       s.wash(oval(x + side * 82, y + 44, 26, 17), blush, { strength: .7 });
       s.dot(x + side * 52, y, 11, 15);
@@ -477,7 +477,8 @@
     s.line([x - smile, y + 62, x - smile * .4, y + 72, x + smile * .4, y + 72, x + smile, y + 60], { w: 3.6 });
   }
 
-  QA.sketches = sketches;
   // The ones small enough to use on a map as well.
-  QA.sketchParts = { C, oval, place, summit, pine, aspen, woods, tuft, fern, stone, ripples, flecks, tower, bench, falls, face: face_ };
-})(window.QuietAscent);
+  const sketchParts = { C, oval, place, summit, pine, aspen, woods, tuft, fern, stone, ripples, flecks, tower, bench, falls, face: face_ };
+  return { sketches, sketchParts };
+}
+Object.assign(window.QuietAscent, createSketchesModule());

@@ -1,8 +1,7 @@
 // Agent-accessible Playtesting Harness (enabled via ?playtest=true, optional overlay via &hud=true)
 // Exposes window.playtest with fixed-tick stepping, virtual controller inputs, structured perception,
 // local terrain scanning, diagnostics, reset/checkpoint jumping, and canvas screenshots.
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createPlaytestModule() {
 
   const FIXED_DT = 1 / 60;
   const MAX_TICKS_PER_CALL = 3600; // 60 simulated seconds safety cap
@@ -17,24 +16,168 @@
     'modalOpened',
   ];
 
-  function r2(n) {
+  function r2(n: number) {
     return Math.round(n * 100) / 100;
   }
 
-  function r3(n) {
+  function r3(n: number) {
     return Math.round(n * 1000) / 1000;
   }
 
-  function normalizeAngleDeg(rad) {
+  function normalizeAngleDeg(rad: number) {
     let deg = (rad * 180) / Math.PI;
     while (deg > 180) deg -= 360;
     while (deg < -180) deg += 360;
     return Math.round(deg * 10) / 10;
   }
 
+  interface PlaytestVirtualInput {
+    moveX?: number;
+    moveZ?: number;
+    lookX?: number;
+    lookY?: number;
+    jump?: boolean;
+    jumpPressed?: boolean;
+    longJump?: boolean;
+    crouch?: boolean;
+    crouchPressed?: boolean;
+    interact?: boolean;
+    cancel?: boolean;
+    respawn?: boolean;
+    journal?: boolean;
+    help?: boolean;
+    mute?: boolean;
+    mapStep?: number;
+    preserveEdges?: boolean;
+  }
+
+  interface PlaytestSegment {
+    ticks?: number;
+    input?: PlaytestVirtualInput;
+  }
+
+  interface PlaytestStepUntilOptions {
+    maxTicks?: number;
+    minTicks?: number;
+    stopOn?: string[];
+    preserveEdges?: boolean;
+  }
+
+  interface PlaytestObserveOptions {
+    nearbyRadius?: number;
+  }
+
+  interface PlaytestScanOptions {
+    radius?: number;
+    step?: number;
+    frame?: 'camera' | 'world';
+  }
+
+  interface PlaytestTransitionSnapshot {
+    grounded: boolean;
+    clambering: boolean;
+    campId: number;
+    respawning: boolean;
+    modal: 'note' | 'map' | 'help' | 'journal' | null;
+    hasPrompt: boolean;
+  }
+
+  interface PlaytestInteractable {
+    id?: string;
+    type: string;
+    promptText: string;
+    read?: boolean;
+    position: THREE.Vector3;
+    radius: number;
+  }
+
+  interface PlaytestCampsite {
+    id: number;
+    name: string;
+    visited?: boolean;
+    pos: THREE.Vector3;
+    spawnPos: THREE.Vector3;
+  }
+
+  type PlaytestPlatform =
+    | { type: 'cylinder'; surface?: string; position: THREE.Vector3; topY: number; radius: number; rotationY?: number }
+    | { type: 'box'; surface?: string; position: THREE.Vector3; topY: number; halfW: number; halfD: number; rotationY?: number; cut?: { start: number; end: number } };
+
+  type PlaytestWall =
+    | { type: 'cylinder'; cx: number; cz: number; radius: number; minY: number; maxY: number }
+    | { type: 'box'; cx: number; cz: number; halfW: number; halfD: number; rotY: number; minY: number; maxY: number };
+
+  interface PlaytestGame {
+    grounded: boolean;
+    clamberState: { timer: number; duration: number; endPos: THREE.Vector3 } | null;
+    currentCamp: { id: number; name: string } | null;
+    highestCampId: number;
+    respawning: boolean;
+    ui: {
+      noteOpen: boolean;
+      mapOpen: boolean;
+      helpOpen: boolean;
+      noteTitle: HTMLElement | null;
+      noteBody: HTMLElement | null;
+      noteSignature: HTMLElement | null;
+    };
+    journal: { open: boolean; read(): unknown };
+    hasInteractPrompt: boolean;
+    playerPos: THREE.Vector3;
+    playerVel: THREE.Vector3;
+    playerYaw: number;
+    groundSurface: string;
+    isCrouching: boolean;
+    isSliding: boolean;
+    isLongJumping: boolean;
+    elapsedTime: number;
+    camYaw: number;
+    camPitch: number;
+    currentFov: number;
+    camera: THREE.PerspectiveCamera;
+    scene: THREE.Scene;
+    canvas: HTMLCanvasElement;
+    renderer: THREE.WebGLRenderer;
+    input: {
+      setVirtualInput(input: PlaytestVirtualInput): void;
+      resetVirtualInput(): void;
+    };
+    level: {
+      interactables: PlaytestInteractable[];
+      campsites: PlaytestCampsite[];
+      platforms: PlaytestPlatform[];
+    };
+    world: {
+      getHazardWaterLevel(x: number, z: number): number | null;
+    };
+    coyoteTimer: number;
+    jumpBufferTimer: number;
+    crouchGraceTimer: number;
+    slideTimer: number;
+    respawnTimer: number;
+    allWallColliders: PlaytestWall[];
+    _wallGrid: Map<number, PlaytestWall[]>;
+    _platGrid: Map<number, PlaytestPlatform[]>;
+    cameraOccluders: THREE.Mesh[];
+    _step(dt: number, render?: boolean): void;
+    _hasStandingHeadroom(): boolean;
+    _getNearbyWalls(x: number, z: number): PlaytestWall[] | undefined;
+    _findSurfaceBelow(x: number, y: number, z: number): number | null;
+    resetToCamp(campIndex?: number): void;
+    _forget(): void;
+    renderCurrentFrame(): void;
+  }
+
   class PlaytestController {
-    [key: string]: any;
-    constructor(game) {
+    game: PlaytestGame;
+    active: boolean;
+    tickRate: number;
+    fixedDt: number;
+    tickCount: number;
+    hudEnabled: boolean;
+    _hudEl: HTMLPreElement | null;
+
+    constructor(game: PlaytestGame) {
       this.game = game;
       this.active = true;
       this.tickRate = 60;
@@ -90,7 +233,7 @@
       this._hudEl.textContent = lines.join('\n');
     }
 
-    _snapshotTransitions() {
+    _snapshotTransitions(): PlaytestTransitionSnapshot {
       const g = this.game;
       return {
         grounded: g.grounded,
@@ -102,8 +245,8 @@
       };
     }
 
-    _diffTransitions(before, after) {
-      const ev = [];
+    _diffTransitions(before: PlaytestTransitionSnapshot, after: PlaytestTransitionSnapshot): string[] {
+      const ev: string[] = [];
       if (before.grounded && !after.grounded) ev.push(this.game.playerVel.y > 0.5 ? 'jumped' : 'airborne');
       if (!before.grounded && after.grounded) ev.push('landed');
       if (!before.clambering && after.clambering) ev.push('clamberStarted');
@@ -117,7 +260,7 @@
       return ev;
     }
 
-    _runOneTick(render) {
+    _runOneTick(render: boolean): string[] {
       const before = this._snapshotTransitions();
       this.game._step(FIXED_DT, render);
       this.tickCount += 1;
@@ -125,11 +268,11 @@
       return this._diffTransitions(before, after);
     }
 
-    step(input: any = {}, ticks = 1) {
+    step(input: PlaytestVirtualInput = {}, ticks = 1) {
       const count = Math.max(1, Math.min(MAX_TICKS_PER_CALL, Math.floor(ticks || 1)));
       this.game.input.setVirtualInput(input);
 
-      const allEvents = [];
+      const allEvents: string[] = [];
       for (let i = 0; i < count; i++) {
         const isLast = i === count - 1;
         const tickEvents = this._runOneTick(isLast);
@@ -154,19 +297,19 @@
       };
     }
 
-    stepSequence(segments = []) {
+    stepSequence(segments: PlaytestSegment[] = []) {
       if (!Array.isArray(segments) || segments.length === 0) {
         return {
           ticksAdvanced: 0,
           tickCount: this.tickCount,
           elapsedTime: r3(this.game.elapsedTime),
-          events: [],
+          events: [] as string[],
           state: this.observe(),
         };
       }
 
       let totalTicks = 0;
-      const allEvents = [];
+      const allEvents: string[] = [];
 
       for (let sIdx = 0; sIdx < segments.length; sIdx++) {
         const seg = segments[sIdx] || {};
@@ -196,14 +339,14 @@
       };
     }
 
-    stepUntil(input: any = {}, options: any = {}) {
+    stepUntil(input: PlaytestVirtualInput = {}, options: PlaytestStepUntilOptions = {}) {
       const maxTicks = Math.max(1, Math.min(MAX_TICKS_PER_CALL, Math.floor(options.maxTicks || 180)));
       const minTicks = Math.max(1, Math.floor(options.minTicks || 1));
       const stopOn = new Set(Array.isArray(options.stopOn) ? options.stopOn : DEFAULT_STOP_ON);
 
       this.game.input.setVirtualInput(input);
 
-      const allEvents = [];
+      const allEvents: string[] = [];
       let ticksAdvanced = 0;
       let stoppedReason = 'maxTicks';
 
@@ -247,7 +390,7 @@
       };
     }
 
-    _relativeBearingDeg(dx, dz) {
+    _relativeBearingDeg(dx: number, dz: number) {
       // Camera forward in XZ is (-sin(camYaw), -cos(camYaw)); right is (cos(camYaw), -sin(camYaw))
       const g = this.game;
       const fwdX = -Math.sin(g.camYaw);
@@ -259,7 +402,7 @@
       return normalizeAngleDeg(Math.atan2(rightDot, forwardDot));
     }
 
-    observe(options: any = {}) {
+    observe(options: PlaytestObserveOptions = {}) {
       const g = this.game;
       const nearbyRadius = typeof options.nearbyRadius === 'number' ? options.nearbyRadius : 18;
       const p = g.playerPos;
@@ -414,7 +557,7 @@
       };
     }
 
-    _platformEdgeDist(plat, x, z) {
+    _platformEdgeDist(plat: PlaytestPlatform, x: number, z: number) {
       const dx = x - plat.position.x;
       const dz = z - plat.position.z;
       if (plat.type === 'cylinder') {
@@ -434,7 +577,7 @@
       return Math.max(ox, oz); // negative inside footprint
     }
 
-    _isWallAt(x, y, z, maxH = 1.25) {
+    _isWallAt(x: number, y: number, z: number, maxH = 1.25) {
       const g = this.game;
       const pR = 0.3;
       const pyMin = y + 0.15;
@@ -459,7 +602,7 @@
       return false;
     }
 
-    scanTerrain(options: any = {}) {
+    scanTerrain(options: PlaytestScanOptions = {}) {
       const g = this.game;
       const radius = Math.max(1, Math.min(20, Math.floor(options.radius || 8)));
       const step = Math.max(0.5, Math.min(4, Number(options.step) || 1.0));
@@ -605,7 +748,7 @@
       return this.observe();
     }
 
-    setCamera(yaw, pitch) {
+    setCamera(yaw: number, pitch: number) {
       if (typeof yaw === 'number' && Number.isFinite(yaw)) {
         this.game.camYaw = yaw;
       }
@@ -623,6 +766,18 @@
     }
   }
 
-  window.QuietAscent.PlaytestController = PlaytestController;
-})();
+  return PlaytestController;
+}
+
+window.QuietAscent.PlaytestController = createPlaytestModule();
+
+declare global {
+  interface QuietAscentNamespace {
+    PlaytestController: ReturnType<typeof createPlaytestModule>;
+  }
+  interface Window {
+    playtest?: InstanceType<ReturnType<typeof createPlaytestModule>>;
+  }
+}
+
 export {};

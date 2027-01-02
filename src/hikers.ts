@@ -1,6 +1,41 @@
-(function (QA) {
+function createHikersModule(QA: Window['QuietAscent']) {
+  interface HikerLevel {
+    sites: { aunts: { at(u: number, y: number, v: number): THREE.Vector3; yaw: number } };
+    pier: { start: XZ; yaw: number };
+    interactables: unknown[];
+  }
+  type ReplyRow = [string, (string | (() => void))?, string?];
+  interface HikerSpec {
+    name: string;
+    start?: [number, number];
+    end?: [number, number];
+    yaw?: number;
+    stand?: (level: HikerLevel) => [number, number, number];
+    style: string;
+    skin: number;
+    hair: number;
+    coat: number;
+    trim: number;
+    pack?: boolean;
+    thoughts: string[];
+    greeting: string;
+    replies: ReplyRow[];
+  }
+  interface PlacedHikerSpec extends HikerSpec {
+    start: [number, number];
+    yaw: number;
+  }
+  interface HikerLookSpec {
+    skin: number;
+    hair: number;
+    coat: number;
+    trim: number;
+    style: string;
+    pack?: boolean;
+  }
+
   // A reply that tells Ada something names the line it adds to her journal.
-  const hikers = [
+  const hikers: HikerSpec[] = [
     {
       name:'June', start:[1.8,144.2], yaw:-2.55, style:'birder',
       skin:0x704337, hair:0x241922, coat:0xe3a532, trim:0x234951,
@@ -48,7 +83,7 @@
     },
   ];
 
-  function conversation(spec, knowledge) {
+  function conversation(spec: HikerSpec, knowledge: Record<string, unknown> | undefined) {
     const replies = spec.replies.slice();
     if (spec.name === 'Ines' && knowledge) {
       if (knowledge.box) replies[1] = ['I found a tin box out on the island.', 'Did you? And you put it back how it was? Good.'];
@@ -65,18 +100,18 @@
 
   // Local +Z is forward. Limbs pivot at the shoulder and hip so a walker
   // can settle into the same standing pose as the stationary hikers.
-  function makeHiker(spec) {
+  function makeHiker(spec: HikerLookSpec) {
     const root=new THREE.Group(), body=new THREE.Group(), head=new THREE.Group();
     head.position.y=1.36;
     // Match Ada’s standing eye line, leaving hats and hair above it.
     root.scale.setScalar(.972 / (head.position.y + .006));
     root.add(body);
     body.add(head);
-    const mats=new Map();
+    const mats=new Map<number, THREE.MeshToonMaterial>();
     const round=new THREE.SphereGeometry(1,16,12), box=new THREE.BoxGeometry(2,2,2);
-    function part(parent,color,x,y,z,w,h,d,geometry: any=round) {
+    function part(parent: THREE.Object3D, color: number, x: number, y: number, z: number, w: number, h: number, d: number, geometry: THREE.BufferGeometry = round) {
       if(!mats.has(color)) mats.set(color,new THREE.MeshToonMaterial({color}));
-      const mesh=new THREE.Mesh(geometry,mats.get(color));
+      const mesh=new THREE.Mesh(geometry,mats.get(color)!);
       mesh.position.set(x,y,z);
       mesh.scale.set(w,h,d);
       parent.add(mesh);
@@ -84,7 +119,7 @@
     }
     const {skin,hair,coat,trim,style}=spec;
     const boots=0x442b25, ink=0x211c22;
-    const legs=[],arms=[];
+    const legs: THREE.Group[] = [], arms: THREE.Group[] = [];
     part(body,coat,0,.85,0,.267,.36,.19);
     const pack=spec.pack!==false && style!=='quiet';
     if(pack){
@@ -168,31 +203,82 @@
     return {root,body,head,legs,arms,shadow};
   }
 
-  const placed=(spec,level)=>{
-    if(!spec.stand)return spec;
+  const placed=(spec: HikerSpec, level: HikerLevel): PlacedHikerSpec => {
+    if(!spec.stand) return spec as PlacedHikerSpec;
     const [x,z,yaw]=spec.stand(level);
     return {...spec,start:[x,z],yaw};
   };
 
   QA.makeHiker=makeHiker;
 
+  type HikerModel = ReturnType<typeof makeHiker>;
+  interface HikerPerson extends HikerModel {
+    spec: PlacedHikerSpec;
+    bubble: HTMLDivElement;
+    _bubbleVisible: boolean;
+    _bx: number;
+    _by: number;
+    timer: number;
+    index: number;
+    travel: number;
+    direction: number;
+    wait: number;
+    phase: number;
+    position: THREE.Vector3;
+    type: 'hiker';
+    id: string;
+    radius: number;
+    promptText: string;
+  }
+  interface HikersGame {
+    level: HikerLevel;
+    scene: THREE.Scene;
+    world: {
+      getGrottoGroundHeight(x: number, z: number): number | null;
+      getTerrainGradient(x: number, z: number): { gx: number; gz: number; slope: number } | null;
+    };
+    camera: THREE.Camera;
+    playerPos: THREE.Vector3;
+    playerVel: THREE.Vector3;
+    playerYaw: number;
+    ada: { group: THREE.Object3D };
+    interactionTarget: unknown;
+    knowledge: Record<string, unknown>;
+    benchState: unknown;
+    respawning: boolean;
+    record(key: string, told?: boolean): void;
+  }
+
   class Hikers {
-    [key: string]: any;
-    constructor(game){
+    static spots = (level: HikerLevel) => hikers.map(spec => placed(spec, level).start);
+
+    game: HikersGame;
+    dialog: HTMLDialogElement;
+    line: HTMLElement;
+    options: HTMLElement;
+    people: HikerPerson[];
+    _anchor: THREE.Vector3;
+    _screen: THREE.Vector3;
+    _sample: THREE.Vector3;
+    active: HikerPerson | { done?: () => void; spec?: undefined; timer?: number } | null = null;
+    told = false;
+    stickHeld = false;
+
+    constructor(game: HikersGame){
       this.game=game;
-      this.dialog=document.getElementById('conversation');
-      this.line=this.dialog.querySelector('p');
-      this.options=this.dialog.querySelector('.responses');
-      this.dialog.querySelector('.leave-chat').onclick=()=>this.close();
+      this.dialog=document.getElementById('conversation') as HTMLDialogElement;
+      this.line=this.dialog.querySelector('p') as HTMLElement;
+      this.options=this.dialog.querySelector('.responses') as HTMLElement;
+      (this.dialog.querySelector('.leave-chat') as HTMLElement).onclick=()=>this.close();
       this.dialog.oncancel=e=>{e.preventDefault();this.close();};
-      this.people=hikers.map(spec=>{
-        spec=placed(spec,game.level);
+      this.people=hikers.map(raw=>{
+        const spec=placed(raw,game.level);
         const model=makeHiker(spec);
         const bubble=document.createElement('div');
         bubble.className='hiker-thought';
         bubble.hidden=true;
-        document.getElementById('game-container').appendChild(bubble);
-        const person={...model,spec,bubble,_bubbleVisible:false,_bx:-999,_by:-999,timer:0,index:0,travel:.38,direction:1,wait:0,
+        document.getElementById('game-container')!.appendChild(bubble);
+        const person: HikerPerson={...model,spec,bubble,_bubbleVisible:false,_bx:-999,_by:-999,timer:0,index:0,travel:.38,direction:1,wait:0,
           phase:0,position:model.root.position,type:'hiker',id:spec.name,radius:2.55,promptText:'Talk to '+spec.name};
         model.root.rotation.y=spec.yaw;
         this.place(person);
@@ -205,18 +291,20 @@
       this._sample=new THREE.Vector3();
     }
 
-    place(p){
+    place(p: HikerPerson){
       const {start,end=start}=p.spec;
       const x=THREE.MathUtils.lerp(start[0],end[0],p.travel);
       const z=THREE.MathUtils.lerp(start[1],end[1],p.travel);
       const world=this.game.world;
-      p.position.set(x,world.getGrottoGroundHeight(x,z),z);
-      const {gx,gz}=world.getTerrainGradient(x,z);
-      p.shadow.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(-gx,1,-gz).normalize());
-      p.shadow.rotateX(-Math.PI/2);
+      p.position.set(x,world.getGrottoGroundHeight(x,z) ?? 0,z);
+      const grad=world.getTerrainGradient(x,z);
+      if (grad) {
+        p.shadow.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(-grad.gx,1,-grad.gz).normalize());
+        p.shadow.rotateX(-Math.PI/2);
+      }
     }
 
-    talk(p){
+    talk(p: HikerPerson){
       this.active=p;
       this.told=false;
       for(const other of this.people){
@@ -228,7 +316,7 @@
       p.root.rotation.y=Math.atan2(delta.x,delta.z);
       this.game.playerYaw=p.root.rotation.y+Math.PI;
       this.game.ada.group.rotation.y=this.game.playerYaw;
-      this.dialog.querySelector('h2').textContent=p.spec.name;
+      (this.dialog.querySelector('h2') as HTMLElement).textContent=p.spec.name;
       const chat=conversation(p.spec,this.game.knowledge);
       this.line.textContent=chat.greeting;
       this.dialog.showModal();
@@ -237,18 +325,18 @@
     }
 
     // The same dialog, for choosing between things that aren't people. A row is [text, what happens].
-    ask(title,line,rows,done){
+    ask(title: string, line: string, rows: ReplyRow[], done?: () => void){
       this.active={done};
       this.game.interactionTarget=null;
       this.game.playerVel.set(0,0,0);
-      this.dialog.querySelector('h2').textContent=title;
+      (this.dialog.querySelector('h2') as HTMLElement).textContent=title;
       this.line.textContent=line;
       if(!this.dialog.open)this.dialog.showModal();
       this.responses(rows);
       this.stickHeld=true;
     }
 
-    responses(rows){
+    responses(rows: ReplyRow[]){
       this.options.replaceChildren();
       for(const [i,[text,reply,fact]] of rows.entries()){
         const button=document.createElement('button');
@@ -265,16 +353,16 @@
         };
         this.options.appendChild(button);
       }
-      this.options.firstChild.focus();
+      (this.options.firstChild as HTMLElement | null)?.focus();
     }
 
-    select(step){
+    select(step: number){
       const buttons=Array.from(this.options.children) as HTMLElement[];
       const i=buttons.indexOf(document.activeElement as HTMLElement);
       buttons[(i+step+buttons.length)%buttons.length].focus();
     }
 
-    input(input){
+    input(input: { moveZ: number; moveX: number; cancelPressed: boolean; interactPressed: boolean }){
       const axis=Math.abs(input.moveZ)>.5?input.moveZ:input.moveX;
       if(input.cancelPressed)return this.close();
       if(Math.abs(axis)>.5 && !this.stickHeld)this.select(Math.sign(axis));
@@ -284,15 +372,15 @@
 
     close(){
       if(!this.active)return;
-      const {spec,done}=this.active;
-      if(!spec){this.active=null;this.dialog.close();return done?.();}
+      if(!this.active.spec){const done=this.active.done;this.active=null;this.dialog.close();return done?.();}
+      const spec=this.active.spec;
       this.active.timer=10;
       this.active=null;
       this.dialog.close();
       this.game.record(spec.name.toLowerCase(),this.told);
     }
 
-    update(dt){
+    update(dt: number){
       const {playerPos,world,camera,benchState,respawning}=this.game;
       camera.updateMatrixWorld();
       const vw=window.innerWidth,vh=window.innerHeight;
@@ -301,8 +389,8 @@
         const {spec,position,root,bubble}=p;
         const distance=position.distanceTo(playerPos);
         const near=distance<2.8;
-        const walking=spec.end && !near && p.wait<=0;
-        if(walking){
+        const walking=Boolean(spec.end && !near && p.wait<=0);
+        if(walking && spec.end){
           const dx=spec.end[0]-spec.start[0],dz=spec.end[1]-spec.start[1];
           p.travel+=p.direction*dt*1.25/Math.hypot(dx,dz);
           if(p.travel>=1 || p.travel<=0){
@@ -339,7 +427,8 @@
                 let blocked=false;
                 for(let i=1;i<18;i++){
                   sample.lerpVectors(camera.position,anchor,i/18);
-                  if(world.getGrottoGroundHeight(sample.x,sample.z)>sample.y){blocked=true;break;}
+                  const gh = world.getGrottoGroundHeight(sample.x,sample.z);
+                  if(gh !== null && gh>sample.y){blocked=true;break;}
                 }
                 if(!blocked){
                   if(p.timer<=0){
@@ -367,7 +456,6 @@
       }
     }
   }
-  // Where everyone will be, for the planting to leave them in the open.
-  (Hikers as any).spots=level=>hikers.map(spec=>placed(spec,level).start);
-  QA.Hikers=Hikers;
-})(window.QuietAscent);
+  return { makeHiker, Hikers };
+}
+Object.assign(window.QuietAscent, createHikersModule(window.QuietAscent));

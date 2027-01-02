@@ -3,10 +3,10 @@
 //  - `paint(body)` makes a material. The body picks the colour `c` and the normal `n`.
 //  - Shadows are cast once, when the level stands, because nothing that casts one moves.
 // Colours are written as they appear on screen, so there is no grading afterwards.
-(function (QA) {
+function createPaintModule(QA: Window['QuietAscent']) {
   const SUN = new THREE.Vector3(-.78, .62, -.42).normalize();
-  const f = v => Number(v).toFixed(4);
-  const { regions, bounds: plan } = QA.landscape;
+  const f = (v: number) => Number(v).toFixed(4);
+  const { regions = [], bounds: plan } = QA.landscape;
   // The square that the region map covers, a little past the ground on every side.
   const TEXEL = 490 / 256, CELLS = Math.ceil((Math.max(plan.maxX - plan.minX, plan.maxZ - plan.minZ) + 24) / TEXEL / 32) * 32;
   const SPAN = CELLS * TEXEL, CENTER = [(plan.minX + plan.maxX) / 2, (plan.minZ + plan.maxZ) / 2];
@@ -23,18 +23,35 @@
     return t;
   }
 
-  const uniforms = {
+  interface PaintUniforms {
+    [key: string]: THREE.IUniform<unknown>;
+    time: THREE.IUniform<number>;
+    grain: THREE.IUniform<THREE.DataTexture | null>;
+    region: THREE.IUniform<THREE.Texture | null>;
+    plants: THREE.IUniform<THREE.Texture | null>;
+    leaves: THREE.IUniform<THREE.Texture | null>;
+    shadowOn: THREE.IUniform<number>;
+    ada: THREE.IUniform<THREE.Vector3>;
+  }
+
+  const uniforms: PaintUniforms = {
     time: { value: 0 }, grain: { value: null }, region: { value: null }, plants: { value: null }, leaves: { value: null },
     shadowOn: { value: 0 }, ada: { value: new THREE.Vector3() },
   };
+  const sunMatrices: THREE.Matrix4[] = [];
 
   // Each region has the sun cast over it separately, so none has softer shadows for the others.
-  regions.forEach((_, i) => { uniforms['sunMap' + i] = { value: null }; uniforms['sunMatrix' + i] = { value: null }; });
+  regions.forEach((_: unknown, i: number) => {
+    const mat = new THREE.Matrix4();
+    sunMatrices.push(mat);
+    uniforms['sunMap' + i] = { value: null };
+    uniforms['sunMatrix' + i] = { value: mat };
+  });
 
   const common = `
     precision highp sampler2DShadow;
     uniform sampler2D grain, region;
-    ${regions.map((_, i) => `uniform highp sampler2DShadow sunMap${i}; uniform mat4 sunMatrix${i};`).join(' ')} uniform float shadowOn, time;
+    ${regions.map((_: unknown, i: number) => `uniform highp sampler2DShadow sunMap${i}; uniform mat4 sunMatrix${i};`).join(' ')} uniform float shadowOn, time;
     const vec3 SUN=vec3(${SUN.toArray().map(f)});
     vec2 mapUv(vec2 a){ return (a-vec2(${CENTER.map(f)}))/${f(SPAN)}+.5; }
     float hash(vec2 a){ vec3 q=fract(vec3(a.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -54,7 +71,7 @@
       float lit=cloudLight(p);
       if(shadowOn<.5) return lit;
       vec4 at=vec4(p+n*.14+SUN*.08,1.); vec3 s; float k=soft/4096.;
-      ${regions.map((_, i) => `s=(sunMatrix${i}*at).xyz;
+      ${regions.map((_: unknown, i: number) => `s=(sunMatrix${i}*at).xyz;
       if(all(lessThan(abs(s-.5),vec3(.499)))) return lit*smoothstep(.22,.78,(texture(sunMap${i},s+vec3(-.7,-.35,0)*k)+texture(sunMap${i},s+vec3(.35,-.75,0)*k)+texture(sunMap${i},s+vec3(.75,.35,0)*k)+texture(sunMap${i},s+vec3(-.35,.75,0)*k))*.25);`).join('\n      ')}
       return lit;
     }
@@ -62,7 +79,7 @@
     float sunShadow1(vec3 p){
       if(shadowOn<.5) return 1.;
       vec4 at=vec4(p+SUN*.08,1.); vec3 s;
-      ${regions.map((_, i) => `s=(sunMatrix${i}*at).xyz;
+      ${regions.map((_: unknown, i: number) => `s=(sunMatrix${i}*at).xyz;
       if(all(lessThan(abs(s-.5),vec3(.499)))) return texture(sunMap${i},s);`).join('\n      ')}
       return 1.;
     }
@@ -159,8 +176,16 @@
     float hash(vec2 a){ vec3 q=fract(vec3(a.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
   `;
 
+  interface PaintOptions extends THREE.ShaderMaterialParameters {
+    declare?: string;
+    vertex?: string;
+    head?: string;
+    early?: string;
+    finish?: string;
+  }
+
   // `vertex` may move p. `early` runs before anything costly, to discard or to finish.
-  function paint(body, { declare = '', vertex = '', head = '', early = '', finish = tail, ...options } : any = {}) {
+  function paint(body: string, { declare = '', vertex = '', head = '', early = '', finish = tail, ...options }: PaintOptions = {}) {
     return new THREE.ShaderMaterial({
       uniforms, vertexColors: true, side: THREE.DoubleSide, ...options,
       vertexShader: `
@@ -194,31 +219,36 @@
 
   // ------------------------------------------------------------------ SHADOWS
   const SIZE = 4096;
-  function depthTarget(size) {
+  function depthTarget(size: number) {
     const t = new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RedFormat });
     t.depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
     t.depthTexture.minFilter = t.depthTexture.magFilter = THREE.LinearFilter;
     return t;
   }
   // Let the GPU compare and blend depths itself.
-  function comparing(renderer, texture) {
-    const gl = renderer.getContext();
+  function comparing(renderer: THREE.WebGLRenderer, texture: THREE.Texture) {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
     renderer.state.activeTexture(gl.TEXTURE0);
-    renderer.state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(texture).__webglTexture);
+    const props = renderer.properties.get(texture) as { __webglTexture?: WebGLTexture };
+    renderer.state.bindTexture(gl.TEXTURE_2D, props.__webglTexture ?? null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
     renderer.state.unbindTexture();
   }
   // Until the sun has been cast, a blank map keeps the sampler valid.
-  function prepare(renderer) {
+  function prepare(renderer: THREE.WebGLRenderer) {
     uniforms.grain.value = grain(); uniforms.shadowOn.value = 0;
     const none = depthTarget(1);
     renderer.setRenderTarget(none); renderer.clear(); renderer.setRenderTarget(null);
     comparing(renderer, none.depthTexture);
-    regions.forEach((_, i) => { uniforms['sunMatrix' + i].value = new THREE.Matrix4(); uniforms['sunMap' + i].value = none.depthTexture; });
+    regions.forEach((_: unknown, i: number) => {
+      sunMatrices[i].identity();
+      uniforms['sunMatrix' + i].value = sunMatrices[i];
+      uniforms['sunMap' + i].value = none.depthTexture;
+    });
   }
   // A view from the sun that just holds a region, from its lowest ground to its highest.
-  function sunOver({ minX, maxX, minZ, maxZ }) {
+  function sunOver({ minX, maxX, minZ, maxZ }: { minX: number; maxX: number; minZ: number; maxZ: number }) {
     const centre = new THREE.Vector3((minX + maxX) / 2, 30, (minZ + maxZ) / 2), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10);
     cam.position.copy(centre).addScaledVector(SUN, 10); cam.lookAt(centre); cam.updateMatrixWorld();
     const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
@@ -233,9 +263,9 @@
     return cam;
   }
   // Draw the whole level once from the sun using lightweight depth-only shaders. `skip` names what moves.
-  function castShadows(renderer, scene, world, skip) {
-    const hidden = [], swapped = [], moves = new Set();
-    for (const root of skip) root.traverse(o => moves.add(o));
+  function castShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene, _world: unknown, skip: THREE.Object3D[]) {
+    const hidden: THREE.Object3D[] = [], swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [], moves = new Set<THREE.Object3D>();
+    for (const root of skip) root.traverse((o: THREE.Object3D) => moves.add(o));
     scene.updateMatrixWorld(true);
     const depthOpaque = new THREE.ShaderMaterial({
       colorWrite: false, side: THREE.DoubleSide,
@@ -246,17 +276,17 @@
         gl_Position=projectionMatrix*modelViewMatrix*p; }`,
       fragmentShader: 'void main(){}',
     });
-    scene.traverse(o => {
-      if (!(o.isMesh || o.isSprite || o.isLine || o.isPoints) || !o.visible) return;
-      const m = [].concat(o.material)[0];
-      if (o.isSprite || moves.has(o) || o.userData.noShadow || m.transparent || m.opacity < 1) { hidden.push(o); o.visible = false; }
-      else if (o.isMesh) { swapped.push([o, o.material]); o.material = o.userData.shadowMaterial || depthOpaque; }
+    scene.traverse((o: THREE.Object3D) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.Line || o instanceof THREE.Points) || !o.visible) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (o instanceof THREE.Sprite || moves.has(o) || o.userData.noShadow || m.transparent || m.opacity < 1) { hidden.push(o); o.visible = false; }
+      else if (o instanceof THREE.Mesh) { swapped.push([o, o.material]); o.material = (o.userData.shadowMaterial as THREE.Material | undefined) || depthOpaque; }
     });
-    regions.forEach(({ bounds: b }, i) => {
+    regions.forEach(({ bounds: b }: { bounds: { minX: number; maxX: number; minZ: number; maxZ: number } }, i: number) => {
       const cam = sunOver(b), target = depthTarget(SIZE);
       renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
       comparing(renderer, target.depthTexture);
-      uniforms['sunMatrix' + i].value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+      sunMatrices[i].set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
       uniforms['sunMap' + i].value = target.depthTexture;
     });
     uniforms.shadowOn.value = 1;
@@ -265,5 +295,6 @@
     depthOpaque.dispose();
   }
 
-  QA.paint = Object.assign(paint, { SUN, SPAN, CENTER, CELLS, uniforms, common, face, prepare, castShadows });
-})(window.QuietAscent);
+  return Object.assign(paint, { SUN, SPAN, CENTER, CELLS, uniforms, common, face, prepare, castShadows });
+}
+window.QuietAscent.paint = createPaintModule(window.QuietAscent);

@@ -1,35 +1,111 @@
 // Natural and built features. Every one takes plan coordinates and reads its
 // heights from the terrain, a trail or a water surface. None takes a guessed Y.
-(function (QA) {
+function createFeaturesModule(QA: Window['QuietAscent']) {
   const V = THREE.Vector3, MU = THREE.MathUtils;
 
-  function seeded(x, z) {
-    let a = Math.imul(Math.round(x * 91), 73856093) ^ Math.imul(Math.round(z * 91), 19349663);
-    return () => {
-      a = a + 0x6d2b79f5 | 0;
-      let t = Math.imul(a ^ a >>> 15, 1 | a);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
+  const seeded = QA.seeded;
 
   // The ground under a bench: at both ends and the middle, front and back. `yaw` is the way it faces.
   const SEAT_FALL = .2; // The most those may differ
-  const seatHeights = (ground, x, z, yaw) => [-.9, 0, .9].flatMap(along => [-.25, .25].map(out =>
-    ground(x + Math.cos(yaw) * along + Math.sin(yaw) * out, z - Math.sin(yaw) * along + Math.cos(yaw) * out)));
+  const seatHeights = (ground: (x: number, z: number) => number | null, x: number, z: number, yaw: number) => [-.9, 0, .9].flatMap(along => [-.25, .25].map(out =>
+    ground(x + Math.cos(yaw) * along + Math.sin(yaw) * out, z - Math.sin(yaw) * along + Math.cos(yaw) * out) ?? 0));
+
+  interface FeatureTrailLine {
+    length: number;
+    faint?: boolean;
+    at(s: number): { x: number; y: number; z: number; tx: number; tz: number; w: number };
+    nearest(x: number, z: number): { s: number; d: number; side: number; v(i: number): number } | null;
+  }
+  interface FeatureSpan {
+    a: { x: number; z: number; y: number };
+    b: { x: number; z: number; y: number };
+    length: number;
+    tx: number;
+    tz: number;
+    y: number;
+    half: number;
+    board?: number;
+  }
+  interface FeaturePlan {
+    start: { x: number; z: number; name: string };
+    camp: { x: number; z: number; name: string; seat: [number, number] };
+    mountain: { x: number; z: number };
+    overlook: { x: number; z: number; name: string; pitch: number; boom: number };
+    benchLook: [number, number, number];
+    tower: { x: number; y: number; z: number; height: number; shed: [number, number, number]; poles: [number, number, number?][] };
+    bridge: { from: [number, number]; to: [number, number]; width: number; gaps: [number, number][] };
+    falls: { lip: number; shelf: number; out: [number, number] };
+    windfalls: { root: [number, number]; tip: [number, number]; r?: number; snapped?: boolean; duck?: boolean; hang?: number }[];
+    washouts: [number, number, number][];
+    crags: { at: [number, number]; yaw?: number; size?: number; rise?: number; steps?: number }[];
+    creekStart: [number, number];
+    creekRoute: [number, number, number, number, number?, number?][];
+    camps: { id: number; name: string; at: [number, number]; tent: [number, number]; tentRot?: number; fire: [number, number]; spawn: [number, number]; look: [number, number, number] }[];
+    seats?: { name: string; at?: [number, number]; corner?: [string, string]; look: [number, number, number]; pitch: number; boom: number }[];
+    signs: ([number, number, string | null, string | null, number] | { at: [number, number]; ways: Record<string, string> })[];
+    [key: string]: unknown;
+  }
+  interface FeatureLevel {
+    world: typeof window.QuietAscent.MountainWorld.prototype;
+    scene: THREE.Scene;
+    builder: typeof window.QuietAscent.WorldBuilder.prototype;
+    matWood: THREE.Material;
+    matDarkWood: THREE.Material;
+    matCliffRock: THREE.Material;
+    matDarkRock: THREE.Material;
+    matAmberGlow: THREE.Material;
+    cameraOccluders: THREE.Object3D[];
+    campsites: { id?: number; name?: string; pos?: THREE.Vector3; spawnPos?: THREE.Vector3; triggerRadius?: number; visited?: boolean; lookTarget?: THREE.Vector3 | null }[];
+    interactables: Record<string, unknown>[];
+    chimneySmoke: { mesh: THREE.Object3D; origin: THREE.Vector3; offset: number; plume?: boolean }[];
+    beacon?: THREE.Mesh;
+    waterfallMaterials: THREE.ShaderMaterial[];
+    waterfallRipples: { mesh: THREE.Mesh; offset: number; minScale: number; maxScale: number }[];
+    waterfallMist: { mesh: THREE.Mesh; origin: THREE.Vector3; offset: number; speed: number; rise: number; driftX: number; driftZ: number; baseScale: number }[];
+    sites?: { station: { at(u: number, y: number, v: number): THREE.Vector3; yaw: number }; forgotten: { at(u: number, y: number, v: number): THREE.Vector3; yaw: number }; [key: string]: { at(u: number, y: number, v: number): THREE.Vector3; yaw: number } };
+    pier?: { start: XZ; yaw: number };
+    fallen?: { root: [number, number]; tip: [number, number]; r: number; mid: [number, number] }[];
+    washoutBlocks?: { trail: FeatureTrailLine; s: number; x: number; z: number }[];
+    creekLandings?: THREE.Vector3[];
+    _addOutcrop(pos: THREE.Vector3, radius: number): unknown;
+    _addGearShed(spec: { id: string; x: number; z: number; rotY: number }): void;
+    _registerVirtualLight(pos: THREE.Vector3, color: number, intensity: number, dist: number): void;
+    _addCampsiteFurnishings(cfg: { id: number; name: string; elevationLabel?: string; pos: THREE.Vector3; tentOffset?: XZ; tentRot?: number; tentMat?: THREE.Material; fireOffset: THREE.Vector3; spawnPos: THREE.Vector3; lookTarget?: THREE.Vector3; triggerRadius?: number }): void;
+    _addBench(pos: THREE.Vector3, rotY: number): void;
+    _addTrailFork(x: number, z: number, left: string | null, right: string | null, yaw: number): void;
+  }
 
   class Builder {
-    [key: string]: any;
-    constructor(level, plan) {
+    parts: THREE.Mesh[];
+    level: FeatureLevel;
+    plan: FeaturePlan;
+    world: typeof window.QuietAscent.MountainWorld.prototype;
+    graph: typeof window.QuietAscent.Basin.prototype;
+    scene: THREE.Scene;
+    builder: typeof window.QuietAscent.WorldBuilder.prototype;
+    wood: THREE.Material;
+    bark: THREE.Material;
+    stone: THREE.Material;
+    // Mixed in by ravine.ts, buildings.ts, lake.ts
+    declare buildRavine: () => void;
+    declare buildHomes: () => void;
+    declare buildLake: () => void;
+
+    constructor(level: FeatureLevel, plan: FeaturePlan) {
       this.parts = [];
-      Object.assign(this, { level, plan, world: level.world, graph: level.world.graph, scene: level.scene, builder: level.builder });
+      this.level = level;
+      this.plan = plan;
+      this.world = level.world;
+      this.graph = level.world.graph;
+      this.scene = level.scene;
+      this.builder = level.builder;
       this.wood = this.world.timber || level.matWood;
       this.bark = this.world.barkMaterial || this.world.matBark;
       this.stone = this.world.stoneMaterial;
     }
-    ground(x, z) { return this.graph.getGroundHeight(x, z); }
-    at(x, z, lift = 0) { return new V(x, this.ground(x, z) + lift, z); }
-    add(mesh) {
+    ground(x: number, z: number) { return this.graph.getGroundHeight(x, z) ?? 0; }
+    at(x: number, z: number, lift = 0) { return new V(x, this.ground(x, z) + lift, z); }
+    add(mesh: THREE.Mesh) {
       mesh.castShadow = mesh.receiveShadow = true;
       this.scene.add(mesh);
       this.parts.push(mesh);
@@ -40,16 +116,18 @@
     // Camera occluders stay whole for their raycasts.
     merge() {
       if (!this.world.textures) return;
-      const whole = new Set(this.level.cameraOccluders), groups = new Map();
+      const whole = new Set<THREE.Object3D>(this.level.cameraOccluders), groups = new Map<string, THREE.Mesh[]>();
       for (const mesh of this.parts) {
         if (whole.has(mesh)) continue;
-        const key = [mesh.material.uuid, Math.floor(mesh.position.x / 48), Math.floor(mesh.position.z / 48)].join();
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(mesh);
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        const key = [mat.uuid, Math.floor(mesh.position.x / 48), Math.floor(mesh.position.z / 48)].join();
+        let list = groups.get(key);
+        if (!list) { list = []; groups.set(key, list); }
+        list.push(mesh);
       }
       for (const meshes of groups.values()) {
         const hasColor = !!meshes[0].geometry.attributes.color;
-        const prepared = [];
+        const prepared: THREE.BufferGeometry[] = [];
         let totalVerts = 0;
         for (const mesh of meshes) {
           mesh.updateMatrix();
@@ -63,10 +141,10 @@
         let vOff = 0;
         for (const g of prepared) {
           const vc = g.attributes.position.count;
-          pos.set(g.attributes.position.array, vOff * 3);
-          nor.set(g.attributes.normal.array, vOff * 3);
-          uv.set(g.attributes.uv.array, vOff * 2);
-          if (col) col.set(g.attributes.color.array, vOff * 3);
+          pos.set(g.attributes.position.array as Float32Array, vOff * 3);
+          nor.set(g.attributes.normal.array as Float32Array, vOff * 3);
+          uv.set(g.attributes.uv.array as Float32Array, vOff * 2);
+          if (col) col.set(g.attributes.color.array as Float32Array, vOff * 3);
           vOff += vc;
           g.dispose?.();
         }
@@ -83,7 +161,7 @@
     }
 
     // A tapered round between two points. It stops Ada unless it is told not to, as does everything here.
-    limb(a, b, r0, r1, material, sides = 7, solid = true) {
+    limb(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, material: THREE.Material, sides = 7, solid = true) {
       if (solid) this.world.solids.limb(a, b, r0, r1);
       const d = b.clone().sub(a);
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, d.length(), sides), material);
@@ -97,18 +175,18 @@
     // slope it tilts, and over a hollow it leaves room to duck underneath.
     // A sign at a fork stands in the wedge between the two ways on, as near as it can be and off both treads, and
     // faces straight back down the middle of the fork, so each arrow leans the same way off its own trail.
-    fork({ at: [x, z], ways }) {
-      const { trails } = this.graph, along = (id, d) => { const line = trails[id], q = line.at(line.nearest(x, z).s + d); return [q.x - x, q.z - z]; };
+    fork({ at: [x, z], ways }: { at: [number, number]; ways: Record<string, string> }): [number, number, string, string, number] {
+      const { trails } = this.graph, along = (id: string, d: number) => { const line = trails[id], q = line.at(line.nearest(x, z)!.s + d); return [q.x - x, q.z - z]; };
       const unit = ([a, b]: number[]) => { const l = Math.hypot(a, b) || 1; return [a / l, b / l]; };
       const [p, q] = Object.keys(ways).map(id => unit(along(id, 7))), out = unit([p[0] + q[0], p[1] + q[1]]), yaw = Math.atan2(-out[0], -out[1]);
       for (let d = 1.5; d < 9; d += .1) {
         const u = x + out[0] * d, v = z + out[1] * d, t = this.graph.sampleSpine(u, v);
-        const clear = this.plan.windfalls.every(({ root: [ax, az], tip: [bx, bz], r }) => {
+        const clear = this.plan.windfalls.every(({ root: [ax, az], tip: [bx, bz], r = .6 }) => {
           const k = MU.clamp(((u - ax) * (bx - ax) + (v - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1);
           return Math.hypot(u - ax - k * (bx - ax), v - az - k * (bz - az)) > r + .35;
         });
         if (t.dist < t.width + .45 || !clear) continue;
-        const names = Object.entries(ways).map(([id, name], i): [number, any] => [[p, q][i][0] * Math.cos(yaw) - [p, q][i][1] * Math.sin(yaw), name]).sort((a, b) => a[0] - b[0]);
+        const names = Object.entries(ways).map(([, name], i): [number, string] => [[p, q][i][0] * Math.cos(yaw) - [p, q][i][1] * Math.sin(yaw), name]).sort((a, b) => a[0] - b[0]);
         return [u, v, names[0][1], names[1][1], yaw];
       }
       throw new Error('No room for a sign at the fork at ' + [x, z]);
@@ -116,21 +194,21 @@
 
     // Giants that came down long ago and lie back from the trails, wherever the ground will take their whole length.
     fallenGiants() {
-      const { graph, level } = this, { world } = level, region = graph.regions[1], out = level.fallen = [];
+      const { graph, level } = this, { world } = level, region = graph.regions[1], out: { root: [number, number]; tip: [number, number]; r: number; mid: [number, number] }[] = level.fallen = [];
       if (!region) return;
-      const rand = seeded(53, 977), open = QA.OldForest.clearings(world, region);
+      const rand = seeded(53, 977), open = QA.OldForest.clearings(world, region as unknown as Parameters<typeof QA.OldForest.clearings>[1]) as [number, number, number][];
       for (const id of Object.keys(region.trails)) {
         const line = graph.trails[id];
         if (line.faint) continue;
         for (let u = 6; u < line.length - 6; u += 1.5) {
           const q = line.at(u), side = rand() < .5 ? -1 : 1, off = side * (q.w + 5 + 13 * rand()), r = .75 + .7 * rand(), half = r * (7.5 + 3 * rand()), turn = rand() * 6.283;
-          const mid = [q.x - q.tz * off, q.z + q.tx * off], end = k => [mid[0] + Math.sin(turn) * half * k, mid[1] + Math.cos(turn) * half * k], root = end(-1), tip = end(1);
+          const mid: [number, number] = [q.x - q.tz * off, q.z + q.tx * off], end = (k: number): [number, number] => [mid[0] + Math.sin(turn) * half * k, mid[1] + Math.cos(turn) * half * k], root = end(-1), tip = end(1);
           if (out.some(o => Math.hypot(o.mid[0] - mid[0], o.mid[1] - mid[1]) < 26)) continue;
-          const y0 = this.ground(root[0], root[1]), y1 = this.ground(tip[0], tip[1]);
+          const y0 = graph.getGroundHeight(root[0], root[1]), y1 = graph.getGroundHeight(tip[0], tip[1]);
           let lies = y0 !== null && y1 !== null && Math.abs(y1 - y0) < half * .7;
           for (let k = -1.1; k <= 1.1 && lies; k += .1) {
-            const [x, z] = end(k), t = graph.sampleSpine(x, z), y = this.ground(x, z);
-            lies = y !== null && Math.abs(y - MU.lerp(y0, y1, (k + 1) / 2)) < r * .7 && t.dist > t.width + r + (t.faint ? 9 : 1.8) && graph.biome('woods', x, z) > .5 && graph.shore(x, z) > 3 && graph.wallDepth(x, z) < .5
+            const [x, z] = end(k), t = graph.sampleSpine(x, z), y = graph.getGroundHeight(x, z);
+            lies = y !== null && y0 !== null && y1 !== null && Math.abs(y - MU.lerp(y0, y1, (k + 1) / 2)) < r * .7 && t.dist > t.width + r + (t.faint ? 9 : 1.8) && graph.biome('woods', x, z) > .5 && graph.shore(x, z) > 3 && graph.wallDepth(x, z) < .5
               && !graph.inChasm(x, z) && graph.sightCeiling(x, z) > y + r * 2.4 && !open.some(([cx, cz, c]) => Math.hypot(x - cx, z - cz) < c + r) && !this.builder.isBlockedForFoliage(x, z, r + .6);
           }
           if (!lies) continue;
@@ -139,14 +217,14 @@
       }
     }
 
-    windfall({ root, tip, r = .6, snapped = false, duck = false, hang = 0 }) {
+    windfall({ root, tip, r = .6, snapped = false, duck = false, hang = 0 }: { root: [number, number]; tip: [number, number]; r?: number; snapped?: boolean; duck?: boolean; hang?: number }) {
       const rand = seeded(root[0], root[1]);
       const len = Math.hypot(tip[0] - root[0], tip[1] - root[1]);
-      const n = Math.max(5, Math.round(len / .95)), radius = t => r * (1 - .42 * t);
-      const xz = t => [MU.lerp(root[0], tip[0], t), MU.lerp(root[1], tip[1], t)];
+      const n = Math.max(5, Math.round(len / .95)), radius = (t: number) => r * (1 - .42 * t);
+      const xz = (t: number): [number, number] => [MU.lerp(root[0], tip[0], t), MU.lerp(root[1], tip[1], t)];
       // A rigid trunk rests on the two high spots either side of its middle, so no
       // rise in the ground can swallow it.
-      const rests = [];
+      const rests: [number, number][] = [];
       for (let i = 0; i <= n * 2; i++) {
         const t = i / n / 2;
         const pt = xz(t);
@@ -155,7 +233,7 @@
       let a = 0, b = 0, sag = Infinity;
       for (const [t0, y0] of rests) for (const [t1, y1] of rests) {
         if (t0 > .5 || t1 <= .5) continue;
-        const k = (y1 - y0) / (t1 - t0), at = t => y0 + k * (t - t0);
+        const k = (y1 - y0) / (t1 - t0), at = (t: number) => y0 + k * (t - t0);
         if (at(.5) < sag && rests.every(([t, y]) => y <= at(t) + 1e-6)) { sag = at(.5); a = at(0); b = at(1); }
       }
       // Over a trail it is either an obstacle or a roof. One hanging at head height is
@@ -172,7 +250,7 @@
       const gap = duck ? 1 : hang;
       if (gap) { a += gap - low; b += gap - low; }
       else if (middle > .9 && low < 1.6) { a += 1.6 - low; b += 1.6 - low; }
-      const point = t => new V(...[xz(t)[0], MU.lerp(a, b, t), xz(t)[1]]);
+      const point = (t: number) => { const p = xz(t); return new V(p[0], MU.lerp(a, b, t), p[1]); };
       const yaw = Math.atan2(tip[0] - root[0], tip[1] - root[1]);
       const from = point(0), to = point(1);
       for (let i = 0; i < n; i++) {
@@ -212,21 +290,21 @@
 
     // What a fallen tree pulls up with it: a flat, ragged plate of earth, and roots that held it. They were flat
     // in the ground, so they keep to the plate, fork and wander, and sag where nothing holds them now.
-    _rootPlate(at, axis, across, r, rand) {
+    _rootPlate(at: THREE.Vector3, axis: THREE.Vector3, across: THREE.Vector3, r: number, rand: () => number) {
       const middle = at.clone().addScaledVector(axis, -r * .3);
       middle.y = Math.max(middle.y, this.ground(at.x, at.z) + r * .8);
       this.builder.registry.register({ layer: 'structure', type: 'circle', cx: middle.x, cz: middle.z,
         radius: r * 1.45, minY: middle.y - 3, maxY: middle.y + r * 2.1, solid: true });
-      const earth = this.world.earthMaterial, up = axis.clone().cross(across);
+      const earth = this.world.earthMaterial || this.stone, up = axis.clone().cross(across);
       if (up.y < 0) up.negate();
-      const wave = [2, 3, 5, 9].map((n, i) => [n, rand() * 6.283, [.13, .11, .09, .05][i]]);
-      const rim = t => r * 1.75 * (1 + wave.reduce((sum, [n, k, high]) => sum + high * Math.sin(n * t + k), 0));
+      const wave = [2, 3, 5, 9].map((n, i): [number, number, number] => [n, rand() * 6.283, [.13, .11, .09, .05][i]]);
+      const rim = (t: number) => r * 1.75 * (1 + wave.reduce((sum, [n, k, high]) => sum + high * Math.sin(n * t + k), 0));
       // A place on the plate: an angle, how far out, and how far off its face
-      const on = (t, d, off) => middle.clone().addScaledVector(across, Math.cos(t) * d).addScaledVector(up, Math.sin(t) * d).addScaledVector(axis, -off);
-      const face = (t, k) => r * ((.34 - .30 * k * k) + .10 * Math.sin(3 * t + wave[0][1] + k * 5) + .07 * Math.sin(7 * t - k * 9 + wave[1][1])) * (1 - .5 * k ** 4);
+      const on = (t: number, d: number, off: number) => middle.clone().addScaledVector(across, Math.cos(t) * d).addScaledVector(up, Math.sin(t) * d).addScaledVector(axis, -off);
+      const face = (t: number, k: number) => r * ((.34 - .30 * k * k) + .10 * Math.sin(3 * t + wave[0][1] + k * 5) + .07 * Math.sin(7 * t - k * 9 + wave[1][1])) * (1 - .5 * k ** 4);
 
       // Torn face, rim, and a back that draws in to the trunk.
-      const AROUND = 26, rings = [[.33, 1], [.66, 1], [.9, 1], [1, 1], [.97, -1], [.62, -1]], xyz = [...on(0, 0, face(0, 0)).toArray()], index = [];
+      const AROUND = 26, rings = [[.33, 1], [.66, 1], [.9, 1], [1, 1], [.97, -1], [.62, -1]], xyz: number[] = [...on(0, 0, face(0, 0)).toArray()], index: number[] = [];
       for (const [k, side] of rings) for (let i = 0; i < AROUND; i++) {
         const t = i / AROUND * Math.PI * 2, crumb = 1 + (rand() - .5) * (k > .8 ? .11 : .05);
         xyz.push(...on(t, rim(t) * k * crumb, side > 0 ? face(t, k) : -r * (k > .9 ? .16 : .62)).toArray());
@@ -248,9 +326,9 @@
       this.limb(middle.clone().addScaledVector(axis, r * 1.9), middle.clone().addScaledVector(axis, r * .2), r * .97, r * 1.3, this.bark, 11); // The trunk flares into it.
 
       // One root, from `k` of the way out to `far` times the rim. What is past the rim hangs by its own weight.
-      const root = (t, k, far, thick, fork) => {
-        const points = [], radii = [], steps = fork ? 7 : 5, bend = (rand() - .5) * 1.1, turn = rand() * 6.283, lean = .25 + rand() * .5;
-        let forkAt = null;
+      const root = (t: number, k: number, far: number, thick: number, fork: boolean) => {
+        const points: THREE.Vector3[] = [], radii: number[] = [], steps = fork ? 7 : 5, bend = (rand() - .5) * 1.1, turn = rand() * 6.283, lean = .25 + rand() * .5;
+        let forkAt: [number, number, number] | null = null;
         for (let i = 0; i <= steps; i++) {
           const f = i / steps, d = lerp(k, far, f), past = Math.max(0, d - .95), a = t + bend * f * f + .13 * Math.sin(f * 7 + turn);
           const p = on(a, rim(t) * d, d < 1 ? face(a, d) + thick * .25 : face(a, 1) + r * past * lean * Math.sin(turn));
@@ -273,10 +351,10 @@
     }
 
     // A tapering tube bent through some points
-    root(points, radii, sides) {
+    root(points: THREE.Vector3[], radii: number[], sides: number) {
       for (let i = 1; i < points.length; i++) this.world.solids.limb(points[i - 1], points[i], radii[i - 1], radii[i]);
       if (!this.world.textures) return;
-      const curve = new THREE.CatmullRomCurve3(points), n = (points.length - 1) * (sides > 5 ? 2 : 1), xyz = [], index = [], from = points[0];
+      const curve = new THREE.CatmullRomCurve3(points), n = (points.length - 1) * (sides > 5 ? 2 : 1), xyz: number[] = [], index: number[] = [], from = points[0];
       const ahead = new V(), a = new V(), b = new V(0, 1, 0);
       if (Math.abs(curve.getTangent(0).y) > .9) b.set(1, 0, 0);
       for (let i = 0; i <= n; i++) {
@@ -295,7 +373,7 @@
       return this.add(mesh);
     }
 
-    _splinteredStump(p, r, axis) {
+    _splinteredStump(p: THREE.Vector3, r: number, axis: THREE.Vector3) {
       const y = this.ground(p.x, p.z), h = r * 1.9;
       this.limb(new V(p.x, y - .4, p.z), new V(p.x, y + h, p.z), r * 1.35, r * 1.02, this.bark, 11);
       for (let i = 0; i < 9; i++) {
@@ -315,9 +393,9 @@
     // A joint-bounded block. Beds step in and out down its sides and it runs
     // to bedrock, so it reads as part of the slope it stands on. Nothing of it
     // sticks out past the footprint she stands on and is stopped by.
-    block(x, z, topY, halfL, halfW, yaw, material = this.stone) {
-      return this.builder.mountExtruded(depth => {
-        const rand = seeded(x, z), n = 10, rim = [];
+    block(x: number, z: number, topY: number, halfL: number, halfW: number, yaw: number, material = this.stone) {
+      return this.builder.mountExtruded((depth: number) => {
+        const rand = seeded(x, z), n = 10, rim: [number, number][] = [];
         for (let i = 0; i < n; i++) {
           const a = (i + .35 * (rand() - .5)) / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
           const k = 1 / Math.max(Math.abs(c), Math.abs(s)) ** .55 * (.9 + rand() * .3);
@@ -330,12 +408,12 @@
           y = Math.min(depth, y + .5 + rand() * 1.1);
           rings.push([y - .1, .95 + rand() * .05, .06], [y, .9 + rand() * .09, .06]);
         }
-        const xyz = [], uv = [];
-        const at = (ring, i) => {
+        const xyz: number[] = [], uv: number[] = [];
+        const at = (ring: number, i: number): [number, number, number] => {
           const [y, k] = rings[ring], [px, pz] = rim[i % n], chip = (1 + .07 * Math.sin(ring * 5.1 + i * 2.7 + x)) / 1.07;
           return [px * k * (ring ? chip : 1), -y - (ring === 1 ? .12 * (1 + Math.sin(i * 3.1 + z)) : 0), pz * k * (ring ? chip : 1)];
         };
-        const face = (...pts) => pts.forEach(p => { xyz.push(...p); uv.push(1, 0); });
+        const face = (...pts: [number, number, number][]) => pts.forEach(p => { xyz.push(...p); uv.push(1, 0); });
         for (let i = 0; i < n; i++) {
           face([0, 0, 0], at(0, i + 1), at(0, i));
           for (let r = 0; r + 1 < rings.length; r++) {
@@ -355,8 +433,8 @@
     }
 
     // Broken rock, too small to climb. It breaks up the foot of anything standing.
-    boulder(x, y, z, r, rand) {
-      const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, k = rand() * 40;
+    boulder(x: number, y: number, z: number, r: number, rand: () => number) {
+      const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position as THREE.BufferAttribute, k = rand() * 40;
       for (let i = 0; i < p.count; i++) {
         const a = p.getX(i), b = p.getY(i), c = p.getZ(i), n = 1 + .2 * Math.sin(a * 5 + k) * Math.cos(b * 4 - k) + .14 * Math.sin(c * 7 + k * 2);
         p.setXYZ(i, a * n, Math.min(b * n, .62), c * n);
@@ -370,7 +448,7 @@
       mesh.rotation.set((rand() - .5) * .5, rand() * 6.28, (rand() - .5) * .5);
       return this.add(mesh);
     }
-    scree(x, z, reach, count, rand) {
+    scree(x: number, z: number, reach: number, count: number, rand: () => number) {
       for (let i = 0; i < count; i++) {
         const a = rand() * 6.28, d = reach * (.55 + .7 * rand()), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, r = .16 + .5 * rand() ** 2;
         if (this.graph.sampleSpine(px, pz).dist > 1.7 + r) this.boulder(px, this.ground(px, pz) + r * .05, pz, r, rand);
@@ -378,7 +456,7 @@
     }
 
     // An exposed knob: one mass split into blocks that step down with the dip.
-    crag({ at: [x, z], yaw = 0, size = 3, rise = 1.7, steps = 4 }) {
+    crag({ at: [x, z], yaw = 0, size = 3, rise = 1.7, steps = 4 }: { at: [number, number]; yaw?: number; size?: number; rise?: number; steps?: number }) {
       const rand = seeded(x, z), c = Math.cos(yaw), s = Math.sin(yaw), base = this.ground(x, z);
       let along = 0;
       for (let i = 0; i < steps; i++) {
@@ -393,29 +471,30 @@
 
     // What is left of a trail bench where the slope has given way. The pieces sit
     // on the line of the lost tread and never ask for more than a running jump.
-    washout([wx, wz, r]) {
-      let trail, best = 4;
-      for (const line of Object.values(this.graph.trails) as any[]) {
+    washout([wx, wz, r]: [number, number, number]) {
+      let trail: FeatureTrailLine | undefined, best = 4;
+      for (const line of Object.values(this.graph.trails) as FeatureTrailLine[]) {
         const n = line.nearest(wx, wz);
         if (n && n.d < best) { best = n.d; trail = line; }
       }
-      const mid = trail.nearest(wx, wz).s, rand = seeded(wx, wz);
+      if (!trail) return;
+      const mid = trail.nearest(wx, wz)!.s, rand = seeded(wx, wz);
       const s0 = mid - r + .8, s1 = mid + r - .8, climb = Math.abs(trail.at(s1).y - trail.at(s0).y);
       const count = Math.max(2, Math.round((s1 - s0) / 4), Math.ceil(climb / 1.25));
       for (let i = 0; i < count; i++) {
         const s = MU.lerp(s0, s1, (i + .5) / count), p = trail.at(s), side = (i % 2 ? 1 : -1) * .45;
-        this.level.washoutBlocks.push({ trail, s, x: p.x - p.tz * side, z: p.z + p.tx * side });
+        this.level.washoutBlocks!.push({ trail, s, x: p.x - p.tz * side, z: p.z + p.tx * side });
         this.block(p.x - p.tz * side, p.z + p.tx * side, p.y + (climb > 2 ? 0 : .35 * (rand() - .4)),
           climb > 2 ? 1.25 : 1.15 + .3 * rand(), 1.25 + .3 * rand(), Math.atan2(p.tx, p.tz) + (rand() - .5) * .5);
       }
     }
 
     // The creek's own debris. [metres upstream of the last item, offset, size, lift, log length, log turn]
-    creekRoute(route) {
+    creekRoute(route: FeaturePlan['creekRoute']) {
       const line = this.graph.creek;
-      let s = line.nearest(...this.plan.creekStart).s;
+      let s = line.nearest(this.plan.creekStart[0], this.plan.creekStart[1])!.s;
       this.level.creekLandings = [];
-      for (const [step, off, size, lift, length, turn] of route) {
+      for (const [step, off, size, lift, length, turn = 0] of route) {
         s -= step;
         const p = line.at(s), x = p.x - p.tz * off, z = p.z + p.tx * off;
         // Size 0 is a gravel bar, already part of the bed.
@@ -435,14 +514,15 @@
       const rand = seeded(7, 3);
       for (let u = s; u < line.length - 40; u += 3 + rand() * 6) {
         const p = line.at(u), off = (rand() < .5 ? -1 : 1) * (p.w + .2 + rand() * 1.6), x = p.x - p.tz * off, z = p.z + p.tx * off, r = .35 + .75 * rand();
-        if (this.world.getTerrainGradient(x, z)?.slope < .8) this.boulder(x, this.ground(x, z) + r * .1, z, r, rand);
+        const grad = this.world.getTerrainGradient(x, z);
+        if (grad && grad.slope < .8) this.boulder(x, this.ground(x, z) + r * .1, z, r, rand);
       }
     }
 
     // A flood-stranded trunk, one end higher than the other.
-    driftLog(pos, r, length, yaw) {
+    driftLog(pos: THREE.Vector3, r: number, length: number, yaw: number) {
       const s = Math.sin(yaw), c = Math.cos(yaw), n = Math.round(length / .9), tilt = .5, rand = seeded(pos.x, pos.z);
-      const P = t => new V(pos.x + s * length * (t - .5), pos.y + tilt * (t - .5), pos.z + c * length * (t - .5));
+      const P = (t: number) => new V(pos.x + s * length * (t - .5), pos.y + tilt * (t - .5), pos.z + c * length * (t - .5));
       for (let i = 0; i < n; i++) {
         const p = P((i + .5) / n);
         this.builder.mountSpan(() => new THREE.Group(), { x: p.x, z: p.z, topY: p.y, width: r * 1.8, depth: length / n + .1, deckHeight: r * 1.8, rotY: yaw, surface: 'wood' });
@@ -460,14 +540,14 @@
       const { from, to, width, gaps } = this.plan.bridge, { limb, level, graph } = this, span = graph.ropeBridge;
       const { y, length: len } = span, yaw = Math.atan2(span.tx, span.tz);
       const c = Math.cos(yaw), s = Math.sin(yaw);
-      const deck = t => graph.deckAt(span, t * len);
-      const P = (t, side, h) => new V(MU.lerp(from[0], to[0], t) + c * side, deck(t) + h, MU.lerp(from[1], to[1], t) - s * side);
-      const count = Math.round(len / span.board), missing = t => gaps.some(([a, b]) => t > a && t < b);
+      const deck = (t: number) => graph.deckAt(span, t * len);
+      const P = (t: number, side: number, h: number) => new V(MU.lerp(from[0], to[0], t) + c * side, deck(t) + h, MU.lerp(from[1], to[1], t) - s * side);
+      const count = Math.round(len / (span.board ?? .5)), missing = (t: number) => gaps.some(([a, b]) => t > a && t < b);
       for (let i = 0; i < count; i++) {
         const t = (i + .5) / count;
         if (missing(t)) continue;
         const p = P(t, 0, 0), skew = .05 * Math.sin(i * 7.3);
-        this.builder.mountSpan(({ depth }) => {
+        this.builder.mountSpan(({ depth }: { depth: number }) => {
           const g = new THREE.Group();
           const plank = new THREE.Mesh(new THREE.BoxGeometry(width + .16 * Math.sin(i * 5), .11, depth - .1), this.wood);
           plank.position.y = -.055;
@@ -476,7 +556,7 @@
           return g;
         }, { x: p.x, z: p.z, topY: p.y, width, depth: len / count + .06, deckHeight: .14, rotY: yaw, surface: 'wood' });
       }
-      const w = width / 2 + .05, rope = level.matDarkWood, rail = t => 1.08 + 1.7 * (2 * t - 1) ** 2;
+      const w = width / 2 + .05, rope = level.matDarkWood, rail = (t: number) => 1.08 + 1.7 * (2 * t - 1) ** 2;
       for (const side of [-w, w]) {
         for (const t of [-.012, 1.012]) {
           const foot = P(t, side * 1.12, 0);
@@ -496,11 +576,11 @@
     }
 
     // Spans come from the terrain, which has already shaped the banks to carry them.
-    footbridge({ a, b, y, length: len, half }) {
+    footbridge({ a, b, y, length: len, half }: FeatureSpan) {
       const x0 = a.x, z0 = a.z, x1 = b.x, z1 = b.z, yaw = Math.atan2(x1 - x0, z1 - z0);
-      const c = Math.cos(yaw), s = Math.sin(yaw), at = (side, along, h) =>
+      const c = Math.cos(yaw), s = Math.sin(yaw), at = (side: number, along: number, h: number) =>
         new V((x0 + x1) / 2 + c * side + s * along, y + h, (z0 + z1) / 2 - s * side + c * along);
-      this.builder.mountSpan(({ depth, width }) => {
+      this.builder.mountSpan(({ depth, width }: { depth: number; width: number }) => {
         const g = new THREE.Group(), n = Math.round(depth / .42);
         for (let i = 0; i < n; i++) {
           const plank = new THREE.Mesh(new THREE.BoxGeometry(width + .12 * Math.sin(i * 4.1), .1, .37), this.wood);
@@ -529,9 +609,9 @@
 
     relay() {
       const { x, y, z, height } = this.plan.tower, { level } = this;
-      const tone = color => new THREE.MeshToonMaterial({ color });
+      const tone = (color: number) => new THREE.MeshToonMaterial({ color });
       const red = tone(0xd23f22), ivory = tone(0xfff0cf), steel = tone(0x46444c), dark = tone(0x33363d);
-      const point = (i, h) => {
+      const point = (i: number, h: number) => {
         const [u, v] = [[1, 1], [-1, 1], [-1, -1], [1, -1]][i % 4], r = MU.lerp(3.1, .55, h / height);
         return new V(x + u * r, y + h, z + v * r);
       };
@@ -577,13 +657,13 @@
       this.powerLine(this.plan.tower.poles);
     }
 
-    powerLine(poles) {
-      const tops = poles.map(([x, z, lean = 0], i) => {
+    powerLine(poles: [number, number, number?][]) {
+      const tops = poles.map(([x, z, lean = 0], i: number) => {
         const next = poles[i + 1] || poles[i - 1], yaw = Math.atan2(next[0] - x, next[1] - z);
         const foot = this.at(x, z, -.6), top = this.at(x, z, 7.6);
         top.x += lean;
         this.limb(foot, top, .19, .13, this.level.matDarkWood, 7);
-        const c = Math.cos(yaw), s = Math.sin(yaw), arm = side => top.clone().add(new V(c * side, -.7, -s * side));
+        const c = Math.cos(yaw), s = Math.sin(yaw), arm = (side: number) => top.clone().add(new V(c * side, -.7, -s * side));
         this.limb(arm(-1.1), arm(1.1), .08, .08, this.level.matWood, 5);
         this.builder.registry.register({ layer: 'structure', type: 'circle', cx: x, cz: z, radius: .22, minY: foot.y, maxY: foot.y + 4, solid: true });
         return [arm(-.95), arm(.95)];
@@ -601,16 +681,16 @@
 
     // The slot behind the falls gets a roof of solid rock and a dark dry shelf.
     grotto() {
-      const { falls } = this.plan, { graph, level } = this, F = (u, v, y) => graph.fallsPoint(u, v, y);
+      const { falls } = this.plan, { graph, level } = this, F = (u: number, v: number, y: number) => graph.fallsPoint(u, v, y);
       const yaw = Math.atan2(-falls.out[0], -falls.out[1]);
       const roof = 27.6, c = F(14.2, 0, 0);
-      this.block(c.x, c.z, falls.lip - .4, 8.6, 4.6, yaw).mesh.traverse(o => { if (o.isMesh) o.visible = false; });
+      this.block(c.x, c.z, falls.lip - .4, 8.6, 4.6, yaw)?.mesh.traverse((o: THREE.Object3D) => { if (o instanceof THREE.Mesh) o.visible = false; });
       const plat = this.builder.platforms[this.builder.platforms.length - 1];
       plat.height = falls.lip - .4 - roof;
       // Its visible mass: overlapping beds between cave roof and lip.
       for (let y = roof + 1.6, i = 0; y < falls.lip; y += 3.1, i++) {
         const bed = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.5, 18.2, 5, 1, 7), this.stone);
-        const p = bed.geometry.attributes.position, rand = seeded(y, i);
+        const p = bed.geometry.attributes.position as THREE.BufferAttribute, rand = seeded(y, i);
         for (let k = 0; k < p.count; k++) p.setXYZ(k, p.getX(k) + (rand() - .5) * .5, p.getY(k) + (rand() - .5) * .2, p.getZ(k) + (rand() - .5) * .7);
         bed.position.copy(F(14.6 + .55 * Math.sin(i * 2.1), 0, Math.min(y, falls.lip - 1.9)));
         bed.rotation.y = yaw + .035 * Math.sin(i * 3);
@@ -623,10 +703,10 @@
         const fp = F(u, v, falls.shelf - r * .5 + dy);
         this.boulder(fp.x, fp.y, fp.z, r, chips).rotation.x = 0;
       }
-      const xz = (u, v) => { const p = F(u, v, 0); return [p.x, p.z]; };
+      const xz = (u: number, v: number): [number, number] => { const p = F(u, v, 0); return [p.x, p.z]; };
       this.world.landscape._cascade(level, {
         source: [[...xz(34, 0), 1.9], [...xz(22, 0), 2.2], [...xz(6.4, 0), 3.2]], lip: xz(5.9, 0),
-        landing: F(3.2, 0, falls.shelf).toArray(), spill: F(1.9, 0, falls.shelf - .1).toArray(), plunge: xz(.2, 0),
+        landing: F(3.2, 0, falls.shelf).toArray() as [number, number, number], spill: F(1.9, 0, falls.shelf - .1).toArray() as [number, number, number], plunge: xz(.2, 0),
         widths: [3.3, 4.3, 4.2, 4.9], arches: [1.1, .9], lipY: falls.lip - .2,
       });
 
@@ -656,7 +736,7 @@
         fireOffset: new V(-1.8, 0, .6), triggerRadius: 8, lookTarget: look,
       });
       const fire = this.at(x - 1.8, z + .6);
-      const c = document.createElement('canvas'), ink = c.getContext('2d');
+      const c = document.createElement('canvas'), ink = window.QuietAscent.canvas2D(c);
       c.width = c.height = 64;
       const soft = ink.createRadialGradient(32, 32, 2, 32, 32, 31);
       [[0, .8], [.45, .5], [1, 0]].forEach(([t, a]) => soft.addColorStop(t, `rgba(255,255,255,${a})`));
@@ -678,8 +758,8 @@
 
     // Where one trail ends and the next turns back from it: inside the bend, as near the corner as a bench will go
     // with room to walk round it.
-    insideCorner(one, other) {
-      const [a, b] = [one, other].map(id => this.graph.trails[id]), turn = b.at(0), back = line => line === a ? a.at(a.length - 8) : b.at(8);
+    insideCorner(one: string, other: string): [number, number] {
+      const [a, b] = [one, other].map(id => this.graph.trails[id]), turn = b.at(0), back = (line: FeatureTrailLine) => line === a ? a.at(a.length - 8) : b.at(8);
       const ways = [a, b].map(line => { const q = back(line), x = q.x - turn.x, z = q.z - turn.z, d = Math.hypot(x, z); return [x / d, z / d]; });
       const x = ways[0][0] + ways[1][0], z = ways[0][1] + ways[1][1], l = Math.hypot(x, z);
       for (let d = 1; d < 20; d += .1) {
@@ -690,8 +770,8 @@
     }
 
     // A bench stands on level ground. The plan says about where, and it goes to the nearest spot that will take it.
-    levelSpot(name, x, z, lookTarget) {
-      const ground = (u, v) => this.world.getGrottoGroundHeight(u, v);
+    levelSpot(name: string, x: number, z: number, lookTarget: XZ): [number, number] {
+      const ground = (u: number, v: number) => this.world.getGrottoGroundHeight(u, v);
       for (let d = 0; d <= 8; d += .25) for (let i = 0; i < (d ? 32 : 1); i++) {
         const u = x + d * Math.cos(i * Math.PI / 16), v = z + d * Math.sin(i * Math.PI / 16), trail = this.graph.sampleSpine(u, v);
         const heights = seatHeights(ground, u, v, Math.atan2(lookTarget.x - u, lookTarget.z - v));
@@ -702,7 +782,7 @@
       throw new Error(`No level ground for the seat at ${name}`);
     }
 
-    seat(name, atX, atZ, lookTarget, camPitch, boomPitch) {
+    seat(name: string, atX: number, atZ: number, lookTarget: THREE.Vector3, camPitch: number, boomPitch: number) {
       const [x, z] = this.levelSpot(name, atX, atZ, lookTarget);
       const pos = this.at(x, z), yaw = Math.atan2(lookTarget.x - x, lookTarget.z - z);
       this.level._addBench(pos, yaw - Math.PI / 2);
@@ -711,7 +791,7 @@
     }
 
     // A later camp: a tent, a fire and somewhere to start from.
-    outpost({ id, name, at: [x, z], tent, tentRot, fire, spawn, look }) {
+    outpost({ id, name, at: [x, z], tent, tentRot, fire, spawn, look }: FeaturePlan['camps'][number]) {
       this.level._addCampsiteFurnishings({
         id, name, pos: this.at(x, z), spawnPos: this.at(x + spawn[0], z + spawn[1]), tentOffset: new V(tent[0], 0, tent[1]), tentRot,
         fireOffset: new V(fire[0], 0, fire[1]), triggerRadius: 8, lookTarget: new V(...look),
@@ -719,18 +799,16 @@
     }
 
     build() {
-      const { level, plan } = this, { start, overlook, tower } = plan;
+      const { level, plan } = this, { start, overlook } = plan;
       const spawn = this.at(start.x, start.z);
       level.campsites.push({ id: 0, name: start.name, pos: spawn, spawnPos: spawn.clone(), triggerRadius: 3, visited: true, lookTarget: null });
       this.camp();
       for (const spec of plan.camps) this.outpost(spec);
       this.seat(overlook.name, overlook.x, overlook.z, new V(...plan.benchLook), overlook.pitch, overlook.boom);
-      for (const { name, at, corner, look, pitch, boom } of plan.seats || []) { const p = at || this.insideCorner(corner[0], corner[1]); this.seat(name, p[0], p[1], new V(look[0], look[1], look[2]), pitch, boom); }
-      level.forkSigns = [];
+      for (const { name, at, corner, look, pitch, boom } of plan.seats || []) { const p = at || this.insideCorner(corner![0], corner![1]); this.seat(name, p[0], p[1], new V(look[0], look[1], look[2]), pitch, boom); }
       for (const spec of plan.signs) {
         const [x, z, left, right, yaw] = Array.isArray(spec) ? spec : this.fork(spec);
         level._addTrailFork(x, z, left, right, yaw);
-        if (spec.ways) level.forkSigns.push({ ...spec, x, z, yaw, left, right });
       }
       for (const bridge of this.graph.footbridges) this.footbridge(bridge);
       this.relay();
@@ -745,11 +823,12 @@
       this.buildRavine();
       this.buildHomes();
       this.buildLake();
-      QA.Finds.place(level);
+      QA.Finds.place(level as unknown as Parameters<typeof QA.Finds.place>[0]);
       this.world.faces.settle();
       this.merge();
     }
   }
 
-  QA.Features = { Builder, build: (level, plan) => new Builder(level, plan).build(), seatHeights, SEAT_FALL };
-})(window.QuietAscent);
+  return { Builder, build: (level: FeatureLevel, plan: FeaturePlan) => new Builder(level, plan).build(), seatHeights, SEAT_FALL };
+}
+window.QuietAscent.Features = createFeaturesModule(window.QuietAscent);

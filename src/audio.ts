@@ -1,18 +1,25 @@
 // Procedural Web Audio soundscape & tactile platforming SFX for Quiet Ascent (Phase 1)
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createAudioModule() {
 
   class SoundManager {
-    [key: string]: any;
-    constructor() {
-      this.ctx = null;
-      this.muted = false;
-      this.windGain = null;
-      this.windFilter = null;
-      this.brookGain = null;
-      this.initialized = false;
-      this._lastAmbienceUpdate = -1;
+    private context?: AudioContext;
+    private output?: GainNode;
+    private get ctx() {
+      if (!this.context) throw new Error('Audio has not been initialized');
+      return this.context;
     }
+    private get master() {
+      if (!this.output) throw new Error('Audio output has not been initialized');
+      return this.output;
+    }
+    muted = false;
+    windGain?: GainNode;
+    windFilter?: BiquadFilterNode;
+    brookGain?: GainNode;
+    stepNoiseBuf?: AudioBuffer;
+    stepCount = 0;
+    initialized = false;
+    _lastAmbienceUpdate = -1;
 
     init() {
       if (this.initialized) {
@@ -24,8 +31,8 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
 
-      this.ctx = new AudioCtx();
-      this.master = this.ctx.createGain();
+      this.context = new AudioCtx();
+      this.output = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.72;
       this.master.connect(this.ctx.destination);
 
@@ -35,9 +42,9 @@
       this.initialized = true;
     }
 
-    setMuted(muted) {
+    setMuted(muted: boolean) {
       this.muted = muted;
-      if (this.master && this.ctx) {
+      if (this.output && this.context) {
         this.master.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.05);
         if (muted && this.ctx.state === 'running') {
           this.ctx.suspend();
@@ -52,8 +59,8 @@
       return this.muted;
     }
 
-    setPaused(paused) {
-      if (!this.ctx) return;
+    setPaused(paused: boolean) {
+      if (!this.context) return;
       if (paused) {
         if (this.ctx.state === 'running') this.ctx.suspend();
       } else if (!this.muted) {
@@ -116,7 +123,7 @@
       brookSrc.start();
     }
 
-    updateAmbience(openness, brookProximity, time) {
+    updateAmbience(openness: number, brookProximity: number, time: number) {
       if (!this.initialized || this.muted || !this.windGain || !this.windFilter) return;
       if (time - this._lastAmbienceUpdate < 0.12) return;
       this._lastAmbienceUpdate = time;
@@ -350,7 +357,7 @@
 
     playPageTurn() { this._playPaper(0, .34, 900, 3200, .2); }
 
-    _playPaper(delay, length, from, to, volume) {
+    _playPaper(delay: number, length: number, from: number, to: number, volume: number) {
       if (!this.initialized || this.muted) return;
       const at = this.ctx.currentTime + delay, src = this.ctx.createBufferSource();
       const filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
@@ -468,5 +475,6 @@
     }
   }
 
-  window.QuietAscent.SoundManager = SoundManager;
-})();
+  return SoundManager;
+}
+window.QuietAscent.SoundManager = createAudioModule();

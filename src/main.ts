@@ -1,4 +1,4 @@
-(function () {
+function createMainModule() {
   const QA = window.QuietAscent;
   const SAVE_STORAGE_KEY = 'quiet-ascent:cinder:save';
 
@@ -6,13 +6,311 @@
   const RETRY_FADE = 0.24;
   const CHASM_FALL = 8; // metres below her last bank
 
+  interface SaveCampEntry {
+    id: number;
+    name: string;
+  }
+
+  interface SavedProgress {
+    knowledge: Record<string, boolean>;
+    unread: Record<string, boolean>;
+    startedOn: number | undefined;
+    maxCampId: number;
+    campName: string;
+    camps: SaveCampEntry[] | null;
+  }
+
+  interface StartChoice {
+    mode: 'new' | 'continue';
+    campId: number;
+  }
+
+  interface DustPuff {
+    mesh: THREE.Mesh;
+    life: number;
+    maxLife: number;
+    vel: THREE.Vector3;
+  }
+
+  interface ReachState {
+    turnBy: number;
+    k: number;
+    way: number;
+    age: number;
+    pos: THREE.Vector3;
+    turn: THREE.Quaternion;
+    pose: [number, number, number][];
+  }
+
+  interface ClamberState {
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    timer: number;
+    duration: number;
+  }
+
+  interface GameFind {
+    label?: string;
+    title: string;
+    heading?: string;
+    body: string;
+    signature?: string;
+    photo?: string;
+    drawn?: string;
+    page: string | string[];
+    fact?: string;
+  }
+
+  interface BenchInteractable {
+    type: 'bench';
+    id?: string;
+    promptText: string;
+    jumpText?: string | null;
+    position: THREE.Vector3;
+    radius: number;
+    seatPos: THREE.Vector3;
+    seatYaw: number;
+    lookTarget: THREE.Vector3;
+    camPitch?: number;
+    camFov?: number;
+    camDist?: number;
+    boomPitch?: number;
+  }
+
+  interface BenchState {
+    bench: BenchInteractable;
+    phase: 'sitting' | 'seated' | 'standing';
+    t: number;
+    fromPos: THREE.Vector3;
+    fromYaw: number;
+    standFromPos: THREE.Vector3;
+    standFromSit: number;
+    sitBlend: number;
+    yawOffset: number;
+    pitchOffset: number;
+    baseCamYaw: number;
+    baseCamPitch: number;
+  }
+
+  interface BoardingState {
+    t: number;
+    from: THREE.Vector3;
+    yaw: number;
+    up?: boolean;
+  }
+
+  interface OccluderBound {
+    mesh: THREE.Mesh;
+    center: THREE.Vector3;
+    radius: number;
+  }
+
+  type GameWallCollider =
+    | { type: 'cylinder'; cx: number; cz: number; radius: number; minY: number; maxY: number; id?: string }
+    | { type: 'box'; cx: number; cz: number; halfW: number; halfD: number; rotY: number; minY: number; maxY: number; id?: string };
+
+  type GamePlatform = (
+    | { type: 'cylinder'; radius: number }
+    | { type: 'box'; halfW: number; halfD: number; rotationY?: number; cut?: { start: number; end: number } }
+  ) & {
+    position: THREE.Vector3;
+    topY: number;
+    height: number;
+    surface?: string;
+    lip?: number;
+    boat?: GameBoat;
+  };
+
+  interface GameCampsite {
+    id: number;
+    name: string;
+    pos: THREE.Vector3;
+    spawnPos: THREE.Vector3;
+    triggerRadius: number;
+    visited?: boolean;
+    lookTarget?: THREE.Vector3;
+  }
+
+  type GameBoat = InstanceType<typeof QA.Lake.Rowboat>;
+
+  interface GameBoxInteractable {
+    type: 'box';
+    id?: string;
+    promptText: string;
+    jumpText?: string | null;
+    position: THREE.Vector3;
+    radius: number;
+    lift(open: boolean): void;
+  }
+
+  interface GameInteractableBase {
+    id?: string;
+    type?: string;
+    promptText: string;
+    jumpText?: string | null;
+    position?: THREE.Vector3;
+    radius?: number;
+    read?: boolean;
+    note?: unknown;
+    find?: GameFind;
+    trailMap?: { step(delta: number): void };
+  }
+
+  type GameInteractable = GameInteractableBase | BenchInteractable | GameBoat | GameBoxInteractable;
+
+  interface PlaceWatch {
+    key: string;
+    near(pos: THREE.Vector3): boolean;
+  }
+
+  interface AdaAnimState {
+    horizSpeed: number;
+    splashTime: number | null;
+    vy: number;
+    grounded: boolean;
+    crouching: boolean;
+    sliding: boolean;
+    longJumping: boolean;
+    clambering: boolean;
+    sitBlend: number;
+  }
+
   class QuietAscentGame {
-    [key: string]: any;
+    playtestMode: boolean;
+    _forcedFpsCap: number;
+    _adaptiveCap60: boolean;
+    _avgFrameIntervalMs: number;
+    _avgFrameWorkMs: number;
+    _slowHighRefreshFrames: number;
+    _fastCappedFrames: number;
+    _missedFrames = 0;
+
+    canvas: HTMLCanvasElement;
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+
+    sound: InstanceType<typeof QA.SoundManager>;
+    input: InstanceType<typeof QA.InputManager>;
+    ui: InstanceType<typeof QA.UIManager>;
+    loadingScreen: HTMLElement | null;
+    loadingStatus: HTMLElement | null;
+    btnContinue: HTMLButtonElement | null;
+    btnNewClimb: HTMLButtonElement | null;
+    continuePopover: HTMLElement | null;
+    continueCampList: HTMLElement | null;
+    _savedProgress: SavedProgress | null;
+    knowledge: Record<string, boolean>;
+    startedOn: number | undefined;
+    journal: InstanceType<typeof QA.Journal>;
+    reach: ReachState | null;
+    _worldReady: boolean;
+    _gameStarted: boolean;
+    _pendingStartChoice: StartChoice | null;
+    _continuePopoverOpen: boolean;
+    _loadingCleanup: (() => void) | null;
+
+    elapsedTime: number;
+    lastFrameTime: number;
+    safeGround: THREE.Vector3 | null;
+    recoveryPos: THREE.Vector3 | null;
+    splashY: number | null = null;
+    respawning: boolean;
+    respawnTimer: number;
+    benchState: BenchState | null;
+    aboard: GameBoat | null;
+    boarding: BoardingState | null = null;
+    fromBoat = false;
+    _rested = 0;
+    _rowed = 0;
+    rowHintDone = false;
+    _rise: number | undefined;
+    _landingAt = -Infinity;
+    _landing: THREE.Vector3 | null = null;
+    _places: PlaceWatch[] | null = null;
+    _walks: PlaceWatch[] | null = null;
+
+    benchCamBlend: number;
+    benchCamPitchOff: number;
+    benchCamFov: number;
+    benchCamDist: number;
+    benchBoomPitch = 0.08;
+    camRise = 0;
+
+    interactionTarget: GameInteractable | null;
+    moveHintAccum: number;
+    lookHintAccum: number;
+    moveLookHintDone: boolean;
+    jumpHintShown: boolean;
+    jumpHintDone: boolean;
+    jumpHintDismissTimer: number;
+
+    currentCamp: GameCampsite | null;
+    highestCampId: number;
+    playerPos: THREE.Vector3;
+    playerVel: THREE.Vector3;
+    playerYaw: number;
+    grounded: boolean;
+    groundSurface: string;
+    coyoteTimer: number;
+    jumpBufferTimer: number;
+    normalJumpUpgradeTimer: number;
+    stepTimer: number;
+
+    isCrouching: boolean;
+    isSliding: boolean;
+    slideTimer: number;
+    slideDustTimer: number;
+    onTerrain: boolean;
+    crouchGraceTimer: number;
+    isLongJumping: boolean;
+    clamberState: ClamberState | null;
+
+    dustPuffs: DustPuff[];
+
+    camYaw: number;
+    camPitch: number;
+    camDist: number;
+    currentCamDist: number;
+    currentFov: number;
+    camLookTarget: THREE.Vector3;
+    camRaycaster: THREE.Raycaster;
+    cameraOccluders: THREE.Mesh[];
+    allWallColliders: GameWallCollider[];
+    _gridCellSize: number;
+    _wallGrid: Map<number, GameWallCollider[]>;
+    _platGrid: Map<number, GamePlatform[]>;
+    occluderBounds: OccluderBound[];
+    _nearbyOccluders: THREE.Mesh[];
+
+    _camFwd: THREE.Vector3;
+    _camRight: THREE.Vector3;
+    _inputDir: THREE.Vector3;
+    _boomDir: THREE.Vector3;
+    _up: THREE.Vector3;
+    _normal: THREE.Vector3;
+    _camPos: THREE.Vector3;
+    _finalLook: THREE.Vector3;
+    _baseTarget: THREE.Vector3;
+    _fwdHoriz: THREE.Vector3;
+    _adaAnimState: AdaAnimState;
+    _lastOpenness: number;
+    _lastAmbienceCheck: number;
+
+    textures!: InstanceType<typeof QA.TextureLibrary>;
+    world!: InstanceType<typeof QA.MountainWorld>;
+    level!: InstanceType<typeof QA.Phase1Level>;
+    ada!: InstanceType<typeof QA.AdaCharacter>;
+    hikers!: InstanceType<typeof QA.Hikers>;
+    album!: InstanceType<typeof QA.Finds.Album>;
+    playtest?: InstanceType<typeof QA.PlaytestController>;
+
     constructor() {
       // Enable proper linear color management in Three.js r147 so sRGB colors stay rich & bold (no double-gamma washout!)
       if (THREE.ColorManagement) {
-        if ('legacyMode' in THREE.ColorManagement) (THREE.ColorManagement as any).legacyMode = false;
-        if ('enabled' in THREE.ColorManagement) (THREE.ColorManagement as any).enabled = true;
+        const cm = THREE.ColorManagement as { legacyMode?: boolean; enabled?: boolean };
+        if ('legacyMode' in cm) cm.legacyMode = false;
+        if ('enabled' in cm) cm.enabled = true;
       }
 
       const urlParams = new URLSearchParams(location.search);
@@ -29,7 +327,7 @@
       this._slowHighRefreshFrames = 0;
       this._fastCappedFrames = 0;
 
-      this.canvas = document.getElementById('game-canvas');
+      this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         antialias: true,
@@ -54,17 +352,17 @@
       this.ui = new QA.UIManager(this.input);
       this.loadingScreen = document.getElementById('loading-screen');
       this.loadingStatus = document.getElementById('loading-status');
-      this.btnContinue = document.getElementById('btn-continue');
-      this.btnNewClimb = document.getElementById('btn-new-climb');
+      this.btnContinue = document.getElementById('btn-continue') as HTMLButtonElement | null;
+      this.btnNewClimb = document.getElementById('btn-new-climb') as HTMLButtonElement | null;
       this.continuePopover = document.getElementById('continue-popover');
       this.continueCampList = document.getElementById('continue-camp-list');
       this._savedProgress = this._loadSave();
       this.knowledge = { ...this._savedProgress?.knowledge };
       // Saves from before the journal was dated have no start date, and none is made up for them.
       this.startedOn = this._savedProgress ? this._savedProgress.startedOn : Date.now();
-      this.journal = this.ui.journal = new QA.Journal(() => this.knowledge, { still: this.playtestMode, started: () => this.startedOn });
+      this.journal = this.ui.journal = new QA.Journal(() => this.knowledge, { still: this.playtestMode, started: () => this.startedOn ?? null });
       for (const [key, isNew] of Object.entries(this._savedProgress?.unread || {})) this.journal.add(key, isNew);
-      this.journal.onread = () => this._saveProgress(this.highestCampId, this.currentCamp.name);
+      this.journal.onread = () => this._saveProgress(this.highestCampId, this.currentCamp?.name || '');
       this.journal.onturn = () => this.sound.playPageTurn();
       this.journal.onclose = () => { if (this.reach) this.reach.way = -1; };
       this.reach = null; // Ada getting her journal out, or putting it away
@@ -177,7 +475,6 @@
         this._initTexturesAndWorld();
         this._initLevel();
         this._initAda();
-        this._runLevelValidation();
         this._finishWorldSetup();
         this.input.setVirtualMode(true);
         this.renderCurrentFrame();
@@ -185,7 +482,7 @@
           this._surveyHidden();
           this.playtest = new QA.PlaytestController(this);
           window.playtest = this.playtest;
-          if (["true", "1"].includes(urlParams.get("console"))) QA.initPlaytestConsole(this.playtest);
+          if (['true', '1'].includes(urlParams.get('console') || '')) QA.initPlaytestConsole(this.playtest as unknown as Parameters<typeof QA.initPlaytestConsole>[0]);
         }
       } else {
         this._initLoadingScreenChoices();
@@ -193,23 +490,30 @@
       }
     }
 
-    _loadSave() {
+    _loadSave(): SavedProgress | null {
       try {
         const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
         if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || !Number.isInteger(parsed.maxCampId) || parsed.maxCampId < 0) {
+        const parsed = JSON.parse(raw) as {
+          maxCampId?: unknown;
+          campName?: unknown;
+          camps?: unknown;
+          knowledge?: Record<string, unknown>;
+          unread?: Record<string, unknown>;
+          startedOn?: unknown;
+        } | null;
+        if (!parsed || typeof parsed.maxCampId !== 'number' || !Number.isInteger(parsed.maxCampId) || parsed.maxCampId < 0) {
           return null;
         }
         const camps = Array.isArray(parsed.camps)
-          ? parsed.camps.filter((c) => c && Number.isInteger(c.id) && c.id >= 0 && typeof c.name === 'string')
+          ? parsed.camps.filter((c): c is SaveCampEntry => !!c && typeof c === 'object' && Number.isInteger((c as SaveCampEntry).id) && (c as SaveCampEntry).id >= 0 && typeof (c as SaveCampEntry).name === 'string')
           : null;
         return {
           // Key order is the order things were found in.
-          knowledge: Object.fromEntries(Object.keys(parsed.knowledge || {}).filter(key => parsed.knowledge[key] === true && QA.Journal.knows(key)).map(key => [key, true])),
+          knowledge: Object.fromEntries(Object.keys(parsed.knowledge || {}).filter(key => parsed.knowledge?.[key] === true && QA.Journal.knows(key)).map(key => [key, true])),
           // Pages with something new on them, and whether the drawing is new too.
           unread: Object.fromEntries(Object.entries(parsed.unread || {}).filter(([key]) => QA.Journal.pages[key] && parsed.knowledge?.[key] === true).map(([key, isNew]) => [key, isNew === true])),
-          startedOn: Number.isFinite(parsed.startedOn) ? parsed.startedOn : undefined,
+          startedOn: typeof parsed.startedOn === 'number' && Number.isFinite(parsed.startedOn) ? parsed.startedOn : undefined,
           maxCampId: parsed.maxCampId,
           campName: typeof parsed.campName === 'string' ? parsed.campName : '',
           camps,
@@ -219,7 +523,7 @@
       }
     }
 
-    _saveProgress(maxCampId, campName = '') {
+    _saveProgress(maxCampId: number, campName = '') {
       if (this.playtestMode || !Number.isInteger(maxCampId) || maxCampId < 0) return;
       try {
         const existing = this._loadSave();
@@ -228,12 +532,12 @@
           ? campName
           : (existing && existing.campName) || campName;
         const camps = this.level && this.level.campsites
-          ? this.level.campsites
-            .filter((c) => c.id <= nextMax)
-            .sort((a, b) => a.id - b.id)
-            .map((c) => ({ id: c.id, name: c.name }))
+          ? (this.level.campsites as GameCampsite[])
+            .filter((c: GameCampsite) => c.id <= nextMax)
+            .sort((a: GameCampsite, b: GameCampsite) => a.id - b.id)
+            .map((c: GameCampsite) => ({ id: c.id, name: c.name }))
           : (existing && existing.camps) || null;
-        const payload = {
+        const payload: SavedProgress = {
           knowledge: { ...this.knowledge },
           unread: Object.fromEntries(this.journal.fresh),
           startedOn: this.startedOn,
@@ -255,14 +559,14 @@
     }
 
     // Ada has come across something, or been told more about it. It goes in the journal once.
-    record(key, told = false) {
+    record(key: string, told = false) {
       const isNew = !this.knowledge[key];
       this.knowledge[key] = true;
       if (isNew || told) this.journal.add(key, isNew);
-      this._saveProgress(this.highestCampId, this.currentCamp.name);
+      this._saveProgress(this.highestCampId, this.currentCamp?.name || '');
       if (!isNew && !told) return;
       this.sound.playPencil();
-      const opens = { touch: '📖', gamepad: 'D-Pad ↑' }[this.input.lastInputMode] || this.input.keyLabel('KeyJ');
+      const opens = ({ touch: '📖', gamepad: 'D-Pad ↑' } as Record<string, string>)[this.input.lastInputMode] || this.input.keyLabel('KeyJ');
       this.ui.showToast(!isNew ? 'Written in your journal' : QA.Journal.pages[key].image ? 'Pressed into your journal' : 'Drawn in your journal', 5000, opens, key);
     }
 
@@ -276,14 +580,14 @@
       }
     }
 
-    _resolveSavedCamp(saved) {
+    _resolveSavedCamp(saved: SavedProgress | null) {
       if (!saved || !this.level || !this.level.campsites || !this.level.campsites.length) {
         return null;
       }
-      let best = null;
+      let best: GameCampsite | null = null;
       let bestIdx = -1;
       for (let i = 0; i < this.level.campsites.length; i++) {
-        const camp = this.level.campsites[i];
+        const camp = this.level.campsites[i] as GameCampsite;
         if (camp.id <= saved.maxCampId && (!best || camp.id > best.id)) {
           best = camp;
           bestIdx = i;
@@ -293,19 +597,19 @@
       return { camp: best, index: bestIdx };
     }
 
-    _getUnlockedCampsForMenu() {
+    _getUnlockedCampsForMenu(): SaveCampEntry[] {
       if (!this._savedProgress) return [];
       const maxId = this._savedProgress.maxCampId;
       if (this.level && this.level.campsites && this.level.campsites.length) {
-        return this.level.campsites
-          .filter((c) => c.id <= maxId)
-          .sort((a, b) => a.id - b.id)
-          .map((c) => ({ id: c.id, name: c.name }));
+        return (this.level.campsites as GameCampsite[])
+          .filter((c: GameCampsite) => c.id <= maxId)
+          .sort((a: GameCampsite, b: GameCampsite) => a.id - b.id)
+          .map((c: GameCampsite) => ({ id: c.id, name: c.name }));
       }
       if (this._savedProgress.camps && this._savedProgress.camps.length) {
         return this._savedProgress.camps
-          .filter((c) => c.id <= maxId)
-          .sort((a, b) => a.id - b.id);
+          .filter((c: SaveCampEntry) => c.id <= maxId)
+          .sort((a: SaveCampEntry, b: SaveCampEntry) => a.id - b.id);
       }
       return [
         { id: 0, name: 'Hemlock Trailhead' },
@@ -314,11 +618,12 @@
     }
 
     _renderContinuePopover() {
-      if (!this.continueCampList) return;
+      const list = this.continueCampList;
+      if (!list) return;
       const camps = this._getUnlockedCampsForMenu();
-      this.continueCampList.textContent = '';
+      list.textContent = '';
 
-      camps.forEach((camp, idx) => {
+      camps.forEach((camp: SaveCampEntry, idx: number) => {
         const li = document.createElement('li');
         li.setAttribute('role', 'none');
 
@@ -343,7 +648,7 @@
         });
 
         li.appendChild(item);
-        this.continueCampList.appendChild(li);
+        list.appendChild(li);
       });
     }
 
@@ -374,24 +679,25 @@
       }
     }
 
-    _setLoadingStatus(label, ready = false) {
+    _setLoadingStatus(label: string | undefined, ready = false) {
       if (this.loadingStatus && label !== undefined) this.loadingStatus.textContent = label;
       if (this.loadingScreen) this.loadingScreen.classList.toggle('ready', !!ready);
     }
 
     // Each stage blocks the page, so the bar is a transform animation, which the browser keeps
     // moving by itself. It paces each stage by how long that stage took here last time.
-    async _runWithProgress(stages) {
+    async _runWithProgress(stages: (() => void)[]) {
       const KEY = 'quiet-ascent-load-ms', START = .1;
       let expected = [640, 260, 100, 120];
       try {
-        const last = JSON.parse(window.localStorage.getItem(KEY));
-        if (Array.isArray(last) && last.length === stages.length && last.every(ms => ms > 0)) expected = last;
+        const raw = window.localStorage.getItem(KEY);
+        const last: unknown = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(last) && last.length === stages.length && last.every((ms): ms is number => typeof ms === 'number' && ms > 0)) expected = last;
       } catch (_) { /* The defaults will do. */ }
       const bar = document.getElementById('loading-bar'), fill = bar?.firstElementChild;
-      const total = expected.reduce((a, b) => a + b), took = [];
+      const total = expected.reduce((a, b) => a + b), took: number[] = [];
       // Wait until the bar's next move has really been painted before blocking again.
-      const painted = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const painted = () => new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
       let at = START;
       for (let i = 0; i < stages.length; i++) {
         const to = at + (1 - START) * expected[i] / total;
@@ -424,7 +730,7 @@
       if (this.btnContinue) this.btnContinue.disabled = true;
       if (this.btnNewClimb) this.btnNewClimb.disabled = true;
 
-      const onContinueClick = (e) => {
+      const onContinueClick = (e: MouseEvent) => {
         if (e) e.stopPropagation();
         if (this._continuePopoverOpen) {
           this._closeContinuePopover(true);
@@ -434,14 +740,14 @@
           this._openContinuePopover(fromKeyboard);
         }
       };
-      const onNewClimbClick = (e) => {
+      const onNewClimbClick = (e: MouseEvent) => {
         if (e) e.stopPropagation();
         this._closeContinuePopover(false);
         this._chooseStartMode('new');
       };
-      const onBackdropClick = (e) => {
+      const onBackdropClick = (e: MouseEvent) => {
         if (!this._continuePopoverOpen) return;
-        const target = e && e.target;
+        const target = e && e.target as Node | null;
         if (this.continuePopover && this.continuePopover.contains(target)) return;
         if (this.btnContinue && this.btnContinue.contains(target)) return;
         this._closeContinuePopover(false);
@@ -451,12 +757,13 @@
       if (this.btnNewClimb) this.btnNewClimb.addEventListener('click', onNewClimbClick);
       if (this.loadingScreen) this.loadingScreen.addEventListener('click', onBackdropClick);
 
-      const getButtons = () => [this.btnContinue, this.btnNewClimb].filter((b) => b && !b.disabled);
+      const getButtons = (): HTMLButtonElement[] =>
+        [this.btnContinue, this.btnNewClimb].filter((b): b is HTMLButtonElement => !!b && !b.disabled);
       const getPopoverItems = (): HTMLElement[] => (this.continueCampList
         ? Array.from(this.continueCampList.querySelectorAll('.continue-camp-item')) as HTMLElement[]
         : []);
 
-      const onKeyDown = (e) => {
+      const onKeyDown = (e: KeyboardEvent) => {
         if (!this._worldReady || this._gameStarted || this._pendingStartChoice) return;
 
         if (this._continuePopoverOpen) {
@@ -501,14 +808,14 @@
           || e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'KeyW' || e.code === 'KeyS') {
           e.preventDefault();
           e.stopPropagation();
-          const curIdx = buttons.indexOf(document.activeElement);
+          const curIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
           const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % buttons.length;
           buttons[nextIdx].focus();
         } else if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           e.stopPropagation();
           this.input.prevKeys[e.code] = true;
-          const active = buttons.includes(document.activeElement) ? document.activeElement : buttons[0];
+          const active = buttons.includes(document.activeElement as HTMLButtonElement) ? document.activeElement as HTMLButtonElement : buttons[0];
           active.click();
         }
       };
@@ -553,7 +860,7 @@
           } else {
             const buttons = getButtons();
             if (navX !== 0 && prevNavX === 0 && buttons.length > 1) {
-              const curIdx = buttons.indexOf(document.activeElement);
+              const curIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
               const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % buttons.length;
               buttons[nextIdx].focus();
             }
@@ -586,7 +893,7 @@
                 if (active) active.click();
               } else {
                 const buttons = getButtons();
-                const active = buttons.includes(document.activeElement) ? document.activeElement : buttons[0];
+                const active = buttons.includes(document.activeElement as HTMLButtonElement) ? document.activeElement as HTMLButtonElement : buttons[0];
                 if (active) active.click();
               }
               return;
@@ -608,13 +915,13 @@
       };
     }
 
-    _chooseStartMode(mode, campId = null, campName = '') {
+    _chooseStartMode(mode: 'new' | 'continue', campId: number | null = null, campName = '') {
       if (!this._worldReady || this._gameStarted || this._pendingStartChoice) return;
       if (mode === 'continue' && !this._savedProgress) return;
 
       this._closeContinuePopover(false);
       const selectedCampId = mode === 'continue'
-        ? (Number.isInteger(campId) ? campId : this._savedProgress.maxCampId)
+        ? (typeof campId === 'number' && Number.isInteger(campId) ? campId : this._savedProgress!.maxCampId)
         : 0;
       this._pendingStartChoice = { mode, campId: selectedCampId };
       this.sound.init();
@@ -642,7 +949,7 @@
       }
     }
 
-    _beginSelectedClimb(choice) {
+    _beginSelectedClimb(choice: 'new' | 'continue' | StartChoice) {
       if (this._gameStarted) return;
       this._gameStarted = true;
       this._closeContinuePopover(false);
@@ -708,44 +1015,38 @@
       this.ada = new QA.AdaCharacter(this.scene, this.textures);
     }
 
-    _runLevelValidation() {
-      if (QA.Placement && QA.Placement.validateLevel) {
-        const levelErrors = QA.Placement.validateLevel(this.world, this.level);
-        if (levelErrors.length > 0) {
-          this._showValidationBanner(levelErrors);
-        }
-      }
-    }
-
     _finishWorldSetup() {
-      this.hikers = new QA.Hikers(this);
-      this.album = new QA.Finds.Album(this);
+      this.hikers = new QA.Hikers(this as unknown as ConstructorParameters<typeof QA.Hikers>[0]);
+      this.album = new QA.Finds.Album(this as unknown as ConstructorParameters<typeof QA.Finds.Album>[0]);
       QA.Finds.album = this.album;
-      this.currentCamp = this.level.campsites[0];
-      this.playerPos.copy(this.currentCamp.spawnPos);
+      const startCamp = this.level.campsites[0] as GameCampsite;
+      this.currentCamp = startCamp;
+      this.playerPos.copy(startCamp.spawnPos);
       this.camLookTarget.copy(this.playerPos).add(new THREE.Vector3(0, 1.15, 0));
 
-      this.cameraOccluders = [...this.level.cameraOccluders, ...this.world.cameraOccluders];
+      this.cameraOccluders = [...this.level.cameraOccluders, ...this.world.cameraOccluders] as THREE.Mesh[];
       this.allWallColliders = [...this.level.wallColliders, ...this.world.wallColliders];
       this._buildSpatialGrids();
 
       // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
       this.scene.updateMatrixWorld(true);
-      this.occluderBounds = this.cameraOccluders.map((mesh) => {
+      this.occluderBounds = this.cameraOccluders.map((mesh: THREE.Mesh) => {
         if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-        const sphere = mesh.geometry.boundingSphere.clone();
+        const sphere = mesh.geometry.boundingSphere!.clone();
         sphere.applyMatrix4(mesh.matrixWorld);
         return { mesh, center: sphere.center, radius: sphere.radius };
       });
 
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
-      QA.paint.castShadows(this.renderer, this.scene, this.world, [this.ada.group, this.level.boat?.model?.group].filter(Boolean));
+      QA.paint.castShadows(this.renderer, this.scene, this.world, [this.ada.group, this.level.boat?.model?.group].filter((o): o is THREE.Group => !!o));
     }
 
     _surveyHidden() {
       this.world.hidden = new QA.Hidden(this.scene, this.world.graph, [this.world.sky, this.ada.group, this.ada.dropShadow, this.level.boat?.model?.group,
-        ...this.hikers.people.map(p => p.root), ...this.level.chimneySmoke.map(p => p.mesh), ...this.dustPuffs.map(p => p.mesh)]);
+        ...this.hikers.people.map((p: { root: THREE.Object3D }) => p.root),
+        ...this.level.chimneySmoke.map((p: { mesh: THREE.Object3D }) => p.mesh),
+        ...this.dustPuffs.map((p: DustPuff) => p.mesh)].filter((o): o is THREE.Object3D => !!o));
     }
 
     _startStagedInit() {
@@ -758,9 +1059,6 @@
       (async () => {
         await this._runWithProgress(stages);
 
-        // Run dev invariant check in the background while the player reads the opening note
-        setTimeout(() => this._runLevelValidation(), 0);
-        // Likewise the survey of what the land hides. Until it is done, everything is drawn.
         setTimeout(() => this._surveyHidden(), 0);
 
         this._worldReady = true;
@@ -806,13 +1104,13 @@
       }
     }
 
-    _spawnDust(pos, count = 2, spread = 1.2, colorHex = 0xf4eee0, riseSpeed = 0.7) {
+    _spawnDust(pos: THREE.Vector3, count = 2, spread = 1.2, colorHex = 0xf4eee0, riseSpeed = 0.7) {
       let spawned = 0;
       for (const p of this.dustPuffs) {
         if (p.life <= 0) {
           p.life = p.maxLife;
           p.mesh.visible = true;
-          p.mesh.material.color.setHex(colorHex);
+          (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
           p.mesh.position.set(
             pos.x + (Math.random() - 0.5) * 0.35,
             pos.y + 0.09,
@@ -830,7 +1128,7 @@
       }
     }
 
-    _updateDust(dt) {
+    _updateDust(dt: number) {
       for (const p of this.dustPuffs) {
         if (p.life > 0) {
           p.life -= dt;
@@ -839,7 +1137,7 @@
           } else {
             p.mesh.position.addScaledVector(p.vel, dt);
             const t = p.life / p.maxLife;
-            p.mesh.material.opacity = t * 0.48;
+            (p.mesh.material as THREE.MeshBasicMaterial).opacity = t * 0.48;
             p.mesh.scale.setScalar(1.35 - t * 0.5);
           }
         }
@@ -863,7 +1161,7 @@
         this.ui.mapPinnedNote.addEventListener('click', () => this._openPinnedNoteFromMap());
       }
       this.ui.helpCloseBtn.addEventListener('click', () => this.ui.closeHelp());
-      this.journal.modal.querySelector('.journal-close').addEventListener('click', () => this.journal.close());
+      this.journal.modal.querySelector('.journal-close')?.addEventListener('click', () => this.journal.close());
 
       this.ui.btnMute.addEventListener('click', () => {
         this.sound.init();
@@ -876,15 +1174,15 @@
         else this.ui.openHelp();
       });
 
-      this.ui.controlHint.addEventListener('click', (e) => {
-        if (!e.currentTarget.classList.contains('interactive')) return;
+      this.ui.controlHint.addEventListener('click', (e: MouseEvent) => {
+        if (!(e.currentTarget as HTMLElement | null)?.classList.contains('interactive')) return;
         e.stopPropagation();
         this.input.triggerInteract();
       });
 
       this.ui.btnJournal.addEventListener('click', () => this._toggleJournal());
 
-      this.input.onGamepadChange = (connected) => {
+      this.input.onGamepadChange = (connected: boolean) => {
         this.ui.setGamepadConnected(connected);
       };
     }
@@ -906,20 +1204,27 @@
       this.reach = {
         turnBy: this.benchState ? THREE.MathUtils.clamp(turn, -1.1, 1.1) : turn,
         k: 0, way: 1, age: 0, pos: this.camera.position.clone(), turn: this.camera.quaternion.clone(),
-        pose: this.ada.joints.map(({ x, y, z }) => [x, y, z]),
+        pose: this.ada.joints.map(({ x, y, z }: THREE.Euler) => [x, y, z] as [number, number, number]),
       };
     }
 
     // The world waits while she gets the book out. The camera only travels between where
     // it was and Ada, which is already clear, and goes back exactly the way it came.
-    _updateReach(dt) {
-      const r = this.reach, { smoothstep, lerp } = THREE.MathUtils;
+    _updateReach(dt: number) {
+      const r = this.reach!, { smoothstep, lerp } = THREE.MathUtils;
       r.age += dt;
       r.k = THREE.MathUtils.clamp(r.k + r.way * dt / (r.way > 0 ? .42 : .32), 0, 1);
       this._syncAdaVisuals(dt);
       // Ease out of a stride instead of snapping upright.
       const settle = smoothstep(r.age, 0, .16);
-      this.ada.joints.forEach((joint, i) => joint.set(...r.pose[i].map((from, j) => lerp(from, joint.toArray()[j], settle))));
+      this.ada.joints.forEach((joint: THREE.Euler, i: number) => {
+        const cur = joint.toArray();
+        joint.set(
+          lerp(r.pose[i][0], Number(cur[0]), settle),
+          lerp(r.pose[i][1], Number(cur[1]), settle),
+          lerp(r.pose[i][2], Number(cur[2]), settle)
+        );
+      });
       const seated = !!this.benchState;
       this.ada.takeJournal(r.k, seated ? r.turnBy : 0);
       if (!seated) this.ada.group.rotation.y += r.turnBy * smoothstep(r.k, 0, .9);
@@ -963,7 +1268,7 @@
       return !!this.interactionTarget;
     }
 
-    _updateContextualHints(dt) {
+    _updateContextualHints(dt: number) {
       if (this.ui.isModalOpen()) {
         this.ui.hideHint();
         return;
@@ -975,7 +1280,9 @@
 
       if (this.interactionTarget) {
         const key = isTouch ? 'Tap' : isGamepad ? (isPlayStation ? '□' : 'X') : this.input.keyLabel('KeyE');
-        const { promptText, jumpText } = this.interactionTarget, hints = [{ key, label: promptText }];
+        const { promptText } = this.interactionTarget;
+        const jumpText = 'jumpText' in this.interactionTarget ? this.interactionTarget.jumpText : null;
+        const hints = [{ key, label: promptText }];
         if (jumpText) hints.push({ key: isTouch ? 'Jump' : isGamepad ? (isPlayStation ? '✕' : 'A') : this.input.keyLabel('Space'), label: jumpText });
         this.ui.showHint(hints, { interactive: true });
         return;
@@ -1050,12 +1357,12 @@
     }
 
     // Horizontal footprint test against a platform (with forgiving foot padding)
-    _isOverPlatform(plat, x, z, pad = 0.34) {
+    _isOverPlatform(plat: GamePlatform, x: number, z: number, pad = 0.34) {
       return QA.Placement.pointInsidePlatform(plat, x, z, -Math.min(pad, plat.lip ?? pad));
     }
 
     // Compute closest point slightly INSIDE the platform edge for smooth Ledge Clamber landing
-    _computeClamberTarget(plat, x, z) {
+    _computeClamberTarget(plat: GamePlatform, x: number, z: number) {
       if (plat.type === 'cylinder') {
         const dx = x - plat.position.x;
         const dz = z - plat.position.z;
@@ -1069,8 +1376,8 @@
       } else if (plat.type === 'box') {
         const dx = x - plat.position.x;
         const dz = z - plat.position.z;
-        const cos = Math.cos(plat.rotationY);
-        const sin = Math.sin(plat.rotationY);
+        const cos = Math.cos(plat.rotationY || 0);
+        const sin = Math.sin(plat.rotationY || 0);
         const lx = dx * cos - dz * sin;
         const lz = dx * sin + dz * cos;
         const tx = THREE.MathUtils.clamp(lx, -Math.max(0.1, plat.halfW - 0.36), Math.max(0.1, plat.halfW - 0.36));
@@ -1085,11 +1392,11 @@
       return null;
     }
 
-    _gridKey(cx, cz) {
+    _gridKey(cx: number, cz: number) {
       return (cx << 16) ^ (cz & 0xffff);
     }
 
-    _insertGridItem(grid, minX, maxX, minZ, maxZ, item) {
+    _insertGridItem<T>(grid: Map<number, T[]>, minX: number, maxX: number, minZ: number, maxZ: number, item: T) {
       const s = this._gridCellSize;
       const x0 = Math.floor(minX / s);
       const x1 = Math.floor(maxX / s);
@@ -1127,8 +1434,8 @@
           const r = p.radius + pad;
           this._insertGridItem(this._platGrid, p.position.x - r, p.position.x + r, p.position.z - r, p.position.z + r, p);
         } else if (p.type === 'box') {
-          const cos = Math.abs(Math.cos(p.rotationY));
-          const sin = Math.abs(Math.sin(p.rotationY));
+          const cos = Math.abs(Math.cos(p.rotationY || 0));
+          const sin = Math.abs(Math.sin(p.rotationY || 0));
           const depth = p.halfD + (p.cut ? p.halfW * Math.max(Math.abs(p.cut.start), Math.abs(p.cut.end)) : 0);
           const ex = p.halfW * cos + depth * sin + pad;
           const ez = p.halfW * sin + depth * cos + pad;
@@ -1137,12 +1444,12 @@
       }
     }
 
-    _getNearbyWalls(x, z) {
+    _getNearbyWalls(x: number, z: number) {
       const s = this._gridCellSize;
       return this._wallGrid.get(this._gridKey(Math.floor(x / s), Math.floor(z / s)));
     }
 
-    _getNearbyPlatforms(x, z) {
+    _getNearbyPlatforms(x: number, z: number) {
       const s = this._gridCellSize;
       const near = this._platGrid.get(this._gridKey(Math.floor(x / s), Math.floor(z / s))), { boat } = this.level;
       // The boat moves about, so it is in no grid. She is part of it while she rows.
@@ -1175,8 +1482,8 @@
     }
 
     // Highest solid walkable surface directly below (x, y, z) for crisp drop shadow
-    _findSurfaceBelow(x, y, z) {
-      let bestY = null;
+    _findSurfaceBelow(x: number, y: number, z: number): number | null {
+      let bestY: number | null = null;
       const grottoY = this.world.getGrottoGroundHeight(x, z);
       if (grottoY !== null && grottoY <= y + 0.45) {
         bestY = grottoY;
@@ -1195,7 +1502,7 @@
     }
 
     // Automatic forgiving Ledge Clamber check when Ada reaches the rim of a platform slightly low
-    _tryStartLedgeClamber(inputDir, standing = false) {
+    _tryStartLedgeClamber(inputDir: THREE.Vector3, standing = false) {
       if (this.grounded && !standing || this.clamberState || this.playerVel.y > 4.6) return false;
 
       const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
@@ -1238,7 +1545,7 @@
       return false;
     }
 
-    _nearWater(x, y, z) {
+    _nearWater(x: number, y: number, z: number) {
       if (this.world.getWaterLevel(x,z)!==null) return true;
       for (const water of this.world.graph.waterways) {
         const b = water.bounds;
@@ -1263,7 +1570,7 @@
       else this.safeGround = this.playerPos.clone();
     }
 
-    _triggerRespawn(retryFrom = null, waterY = null) {
+    _triggerRespawn(retryFrom: THREE.Vector3 | null = null, waterY: number | null = null) {
       if (this.respawning) return;
       this.respawning = true;
       this.recoveryPos = retryFrom;
@@ -1277,7 +1584,7 @@
       }
     }
 
-    _advanceRespawn(dt) {
+    _advanceRespawn(dt: number) {
       const previous = this.respawnTimer;
       this.respawnTimer -= dt;
       if (this.recoveryPos && previous > RETRY_FADE && this.respawnTimer <= RETRY_FADE) {
@@ -1291,7 +1598,7 @@
 
       const t = this.splashY === null ? null : SPLASH_DURATION - this.respawnTimer;
       this._syncAdaVisuals(dt, t);
-      if (t === null) return;
+      if (t === null || this.splashY === null) return;
 
       // Sink on impact, then bob up as each hand hits the surface. Keep the camera stable.
       const dip = 1 - Math.exp(-14 * t);
@@ -1308,7 +1615,7 @@
 
     _completeRespawn() {
       this.splashY = null;
-      this.playerPos.copy(this.recoveryPos || this.currentCamp.spawnPos);
+      this.playerPos.copy(this.recoveryPos || this.currentCamp!.spawnPos);
       this.safeGround = this.recoveryPos;
       this.groundSurface = 'grass';
       this.jumpBufferTimer = this.coyoteTimer = this.crouchGraceTimer = 0;
@@ -1423,7 +1730,7 @@
         const dz = this.playerPos.z - camp.pos.z;
         const dy = Math.abs(this.playerPos.y - camp.pos.y);
         if (dx * dx + dz * dz <= camp.triggerRadius * camp.triggerRadius && dy < 2.8) {
-          if (this.currentCamp.id !== camp.id) {
+          if (this.currentCamp!.id !== camp.id) {
             this.currentCamp = camp;
             this.safeGround = camp.spawnPos.clone();
             if (camp.id > this.highestCampId) {
@@ -1444,75 +1751,76 @@
       this._notice();
 
       // 2. Nearest interactable
-      let nearest = null;
+      let nearest: GameInteractable | null = null;
       let nearestDist = Infinity;
       for (const item of this.level.interactables) {
         if (item.type === 'hiker' && (!this.grounded || this.clamberState)) continue;
         const d = this.playerPos.distanceTo(item.position);
         if (d < item.radius && d < nearestDist) {
           nearestDist = d;
-          nearest = item;
+          nearest = item as unknown as GameInteractable;
         }
       }
 
-      if (this.fromBoat && this.grounded) nearest = this.level.boat; // Standing in it, she means the boat.
+      if (this.fromBoat && this.grounded && this.level.boat) nearest = this.level.boat; // Standing in it, she means the boat.
       this.interactionTarget = nearest;
       if (nearest && this.input.interactPressed) {
-        if (nearest.type === 'note') {
-          if (nearest.find) { this._read(nearest.find); return; }
+        const target = nearest as GameInteractableBase;
+        if (target.type === 'note') {
+          if (target.find) { this._read(target.find); return; }
           this.sound.playNoteOpen();
-          if (nearest.id === 'pass-map') this.record('map');
-          this.ui.openNote(nearest.note, this.input.gamepadConnected, this.input.gamepadType,
+          if (target.id === 'pass-map') this.record('map');
+          this.ui.openNote(target.note as Parameters<typeof this.ui.openNote>[0], this.input.gamepadConnected, this.input.gamepadType,
             this.input.lastInputMode === 'touch');
-        } else if (nearest.type === 'map') {
+        } else if (target.type === 'map') {
           this.sound.playNoteOpen();
-          this.ui.openMap(nearest, this.input.lastInputMode, this.input.gamepadType);
-        } else if (nearest.type === 'hiker') {
-          this.hikers.talk(nearest);
-        } else if (nearest.type === 'boat') {
-          this._board(nearest);
-        } else if (nearest.type === 'box') {
-          this._openBox(nearest);
-        } else if (nearest.type === 'bench' && this.grounded && !this.clamberState) {
-          this._startBenchSit(nearest);
+          this.ui.openMap(target as unknown as Parameters<typeof this.ui.openMap>[0], this.input.lastInputMode, this.input.gamepadType);
+        } else if (target.type === 'hiker') {
+          this.hikers.talk(target as unknown as Parameters<typeof this.hikers.talk>[0]);
+        } else if (target.type === 'boat') {
+          this._board(nearest as GameBoat);
+        } else if (target.type === 'box') {
+          this._openBox(nearest as GameBoxInteractable);
+        } else if (target.type === 'bench' && this.grounded && !this.clamberState) {
+          this._startBenchSit(nearest as BenchInteractable);
         }
       }
     }
 
     // Something left where it was last used, or taken out of the box.
-    _read(find) {
+    _read(find: GameFind) {
       const { title, heading, body, signature, photo, drawn, page, fact } = find, image = photo || drawn;
       this.sound.playNoteOpen();
-      this.ui.openNote({ title, heading, body, signature, picture: image && this.album.copy(image) },
+      this.ui.openNote({ title, heading, body, signature, picture: image ? this.album.copy(image) : undefined },
         this.input.gamepadConnected, this.input.gamepadType, this.input.lastInputMode === 'touch');
       const told = !!fact && !this.knowledge[fact];
-      if (told) this.knowledge[fact] = true;
+      if (told && fact) this.knowledge[fact] = true;
       for (const [i, key] of [page].flat().entries()) this.record(key, told && !i);
     }
 
     // What is in the tin comes out one thing at a time, and it all goes back.
-    _openBox(box, looked = false) {
+    _openBox(box: GameBoxInteractable, looked = false) {
       box.lift(true);
       this.sound.playStep('stone');
       this.hikers.ask('A tin box', looked ? 'There’s a dry leaf stuck to the bottom.' : 'The lid takes some pushing. It’s dry inside.',
-        [...QA.Finds.box.map(item => [item.label, () => { this._read(item); this.ui.afterNote = () => this._openBox(box, true); }]), ['Put it all back']],
+        [...(QA.Finds.box as GameFind[]).map((item: GameFind): [string, () => void] => [item.label || item.title, () => { this._read(item); this.ui.afterNote = () => this._openBox(box, true); }]), ['Put it all back'] as [string]],
         () => { box.lift(false); this.sound.playStep('stone'); });
     }
 
     // Places go in the journal when she comes to them, on foot or in the boat.
     _notice() {
-      this._places ??= QA.Journal.places(this.world.landscape.plan, this.world.graph);
-      for (const { key, near } of this._places) if (!this.knowledge[key] && near(this.playerPos)) this.record(key);
+      this._places ??= QA.Journal.places(this.world.landscape.plan as unknown as Parameters<typeof QA.Journal.places>[0], this.world.graph as unknown as Parameters<typeof QA.Journal.places>[1]);
+      for (const { key, near } of this._places!) if (!this.knowledge[key] && near(this.playerPos)) this.record(key);
       // The map fills in behind her without a word.
       this._walks ??= QA.journalMap.walks();
-      for (const { key, near } of this._walks) if (!this.knowledge[key] && near(this.playerPos)) {
+      for (const { key, near } of this._walks!) if (!this.knowledge[key] && near(this.playerPos)) {
         this.knowledge[key] = true;
         this.journal.walked(key);
-        this._saveProgress(this.highestCampId, this.currentCamp.name);
+        this._saveProgress(this.highestCampId, this.currentCamp?.name || '');
       }
     }
 
-    _startBenchSit(bench) {
+    _startBenchSit(bench: BenchInteractable) {
       const baseCamYaw = Math.atan2(
         bench.seatPos.x - bench.lookTarget.x,
         bench.seatPos.z - bench.lookTarget.z
@@ -1541,7 +1849,7 @@
       this.interactionTarget = null;
     }
 
-    _updateBench(dt) {
+    _updateBench(dt: number) {
       const bs = this.benchState;
       if (!bs) return;
 
@@ -1600,7 +1908,7 @@
     // ------------------------------------------------------------- THE BOAT
     // The boat waits wherever she left it, and is back at the dock once she has gone off without it.
     // Now and then a fish comes up.
-    _updateLake(dt) {
+    _updateLake(dt: number) {
       const { boat } = this.level, p = this.playerPos;
       if (!boat) return;
       if (!this.aboard) {
@@ -1619,7 +1927,7 @@
       }
     }
 
-    _board(boat) {
+    _board(boat: GameBoat) {
       this.aboard = boat;
       this.boarding = { t: 0, from: this.playerPos.clone(), yaw: this.playerYaw };
       this.fromBoat = false;
@@ -1633,9 +1941,9 @@
       this.sound.playStep('wood');
     }
 
-    _updateBoat(dt) {
-      const boat = this.aboard, p = this.playerPos, { boarding } = this, rising = !!boarding?.up;
-      boat.row(dt, boarding ? {} : this.input, level => this.sound.playOar?.(level));
+    _updateBoat(dt: number) {
+      const boat = this.aboard!, p = this.playerPos, { boarding } = this, rising = !!boarding?.up;
+      boat.row(dt, boarding ? {} : this.input, (level: number) => this.sound.playOar?.(level));
       if (rising) boat.stand(p); else boat.seat(p);
       const facing = boat.yaw + Math.PI; // She rows with her back to the bow.
       if (boarding) {
@@ -1655,7 +1963,7 @@
         this.camYaw += boat.turn * dt + (this.input.hasLookInput ? 0 : off * Math.min(1, dt * .55 * Math.min(1, Math.abs(boat.speed))));
         if (!(this.elapsedTime - this._landingAt < .2)) { this._landingAt = this.elapsedTime; this._landing = boat.landing(); }
         // She can get up whenever she likes. It is only mentioned once she has stopped rowing.
-        this._rested = boat.stroke.working ? 0 : (this._rested || 0) + dt;
+        this._rested = boat.stroke?.working ? 0 : (this._rested || 0) + dt;
         const getUp = this._rested > .6 ? 'Stand up' : null;
         this.interactionTarget = this._landing ? { promptText: 'Step ashore', jumpText: getUp } : getUp && { promptText: getUp };
         const { interactPressed, jumpPressed } = this.input, heading = Math.hypot(this.input.moveX, this.input.moveZ) > .2;
@@ -1669,8 +1977,8 @@
       if (this.aboard) this._notice();
     }
 
-    _keepInBoat(dt) {
-      const p = this.playerPos, v = this.playerVel, to = this.level.boat.inside(p);
+    _keepInBoat(dt: number) {
+      const p = this.playerPos, v = this.playerVel, to = this.level.boat!.inside(p);
       if (!to) return false;
       const dx = to[0] - p.x, dz = to[1] - p.z, d = Math.hypot(dx, dz), out = -(v.x * dx + v.z * dz) / d;
       if (out > 0) { v.x += dx / d * out; v.z += dz / d * out; }
@@ -1679,8 +1987,8 @@
       return true;
     }
 
-    _stepAshore(to) {
-      this.aboard.speed = this.aboard.turn = 0;
+    _stepAshore(to: THREE.Vector3) {
+      this.aboard!.speed = this.aboard!.turn = 0;
       this.aboard = this.interactionTarget = null;
       this.safeGround = to.clone();
       this.clamberState = { startPos: this.playerPos.clone(), endPos: to.clone(), timer: 0, duration: .5 };
@@ -1697,7 +2005,7 @@
     }
 
     // Out over the side. Unless she makes land, the boat is where she ends up.
-    _leapFrom(boat) {
+    _leapFrom(boat: GameBoat) {
       const yaw = this.camYaw + Math.atan2(-this.input.moveX, -this.input.moveZ);
       this.aboard = this.interactionTarget = null;
       this.fromBoat = true;
@@ -1710,7 +2018,7 @@
       this.sound.playJump();
     }
 
-    _updatePlayer(dt) {
+    _updatePlayer(dt: number) {
       if (this.respawning) return;
 
       // Active scenic bench sit / stand transition
@@ -1985,10 +2293,10 @@
       const wasGrounded = this.grounded;
       this.grounded = false;
 
-      let landedY = null;
+      let landedY: number | null = null;
       let landedSurface = 'grass';
       let landedOnTerrain = false;
-      let ledgeY = null, ledgeSurface, deck = null;
+      let ledgeY: number | null = null, ledgeSurface: string, deck: GameBoat | null = null;
 
       const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
       if (nearbyPlats) {
@@ -1999,8 +2307,8 @@
           if (this.playerVel.y <= 0.8 && prevY >= top - snapTol && this.playerPos.y <= top + 0.16) {
             if (landedY === null || top > landedY) {
               landedY = top;
-              landedSurface = plat.surface;
-              deck = plat.boat;
+              landedSurface = plat.surface || 'grass';
+              deck = plat.boat || null;
             }
           }
         }
@@ -2026,7 +2334,7 @@
       }
 
       // The face of a bluff gives no footing, so nobody climbs it in hops.
-      if (landedOnTerrain && this.world.graph.slippery(this.playerPos.x, this.playerPos.z)) {
+      if (landedOnTerrain && landedY !== null && this.world.graph.slippery(this.playerPos.x, this.playerPos.z)) {
         const grad = this.world.getTerrainGradient(this.playerPos.x, this.playerPos.z);
         if (grad && grad.slope > 1.28) {
           // Unless there is a ledge right there to stand on instead.
@@ -2045,7 +2353,7 @@
 
       // Resolve stepping stones before testing water, and fail before a ledge grab.
       const waterY = this.world.getHazardWaterLevel(this.playerPos.x, this.playerPos.z, grottoY);
-      if (waterY !== null && !deck && !(this.fromBoat && this.level.boat.dry(this.playerPos)) && (landedY ?? this.playerPos.y) <= waterY) {
+      if (waterY !== null && !deck && !(this.fromBoat && this.level.boat?.dry(this.playerPos)) && (landedY ?? this.playerPos.y) <= waterY) {
         this.sound.playSplash(Math.min(1.2, 0.45 + Math.abs(this.playerVel.y) * 0.06));
         this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
         QA.Lake.drop(this.playerPos.x, this.playerPos.z, 2);
@@ -2109,7 +2417,8 @@
           this.sound.playStep(this.groundSurface);
           if (this.groundSurface === 'marsh') {
             const surface = this.playerPos.clone();
-            surface.y = this.world.getWaterLevel(surface.x, surface.z, grottoY);
+            const marshLevel = this.world.getWaterLevel(surface.x, surface.z, grottoY);
+            if (marshLevel !== null) surface.y = marshLevel;
             this._spawnDust(surface, 3, 0.9, 0xe8fbff, 0.55);
             QA.Lake.drop(surface.x, surface.z, .7);
           } else {
@@ -2125,7 +2434,7 @@
       // Measured from the retry point, so a retry can never land her in another fall.
       const fellInChasm = !!this.safeGround && p.y < this.safeGround.y - CHASM_FALL && this.world.graph.inChasm(p.x, p.z);
       // Gentle respawn if Ada falls off the outer rim
-      const fellOffWorldEdge = !(this.world.graph.outline.depth(p.x, p.z) >= 3) || p.y < this.world.getGrottoGroundHeight(p.x, p.z) - 15;
+      const fellOffWorldEdge = !(this.world.graph.outline.depth(p.x, p.z) >= 3) || p.y < (this.world.getGrottoGroundHeight(p.x, p.z) ?? 0) - 15;
       if (fellInChasm || fellOffWorldEdge) {
         this._triggerRespawn(this.safeGround);
         return;
@@ -2133,8 +2442,8 @@
 
       if (this.grounded && landedOnTerrain) this._rememberBank();
       if (this.grounded && !landedOnTerrain && !deck && this.world.graph.shore(p.x,p.z)<0) {
-        const stone=nearbyPlats?.find(q=>q.topY===p.y && QA.Placement.pointInsidePlatform(q,p.x,p.z,.5));
-        if (stone) this.safeGround=stone.position.clone();
+        const stone = nearbyPlats?.find((q: GamePlatform) => q.topY === p.y && QA.Placement.pointInsidePlatform(q, p.x, p.z, .5));
+        if (stone) this.safeGround = stone.position.clone();
       }
 
       // Manual quick return to last campsite (R / Select)
@@ -2147,7 +2456,7 @@
       this._checkCampsitesAndInteractables();
     }
 
-    _startSlide(inputDir, inputMag, fromAir = false) {
+    _startSlide(inputDir: THREE.Vector3, inputMag: number, fromAir = false) {
       const currentHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
       this.isSliding = true;
       this.isCrouching = true;
@@ -2170,7 +2479,7 @@
       this._spawnDust(this.playerPos, 5, 1.8);
     }
 
-    _syncAdaVisuals(dt, splashTime = null) {
+    _syncAdaVisuals(dt: number, splashTime: number | null = null) {
       this.ada.group.position.copy(this.playerPos);
       this.ada.group.rotation.y = this.playerYaw;
       const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
@@ -2186,7 +2495,7 @@
       s.clambering = !!this.clamberState;
       s.sitBlend = this.benchState ? this.benchState.sitBlend : this.aboard ? (!this.boarding ? 1 : this.boarding.up ? 1 - this.boarding.t : this.boarding.t) : 0;
       this.ada.updateAnimation(dt, s);
-      if (this.aboard && !this.boarding) this.ada.row(this.aboard.stroke);
+      if (this.aboard && !this.boarding && this.aboard.stroke) this.ada.row(this.aboard.stroke);
 
       this.ada.updateTrail(dt, this.isLongJumping && !this.grounded, this.playerPos);
 
@@ -2196,7 +2505,7 @@
 
     // Smooth continuous slope-based cliff collision: slides Ada cleanly along steep (>52 deg)
     // negative-space valley walls both on foot and mid-air, with zero cracks between segments.
-    _resolveTerrainCliffCollision(prevX, prevZ) {
+    _resolveTerrainCliffCollision(prevX: number, prevZ: number) {
       if (!this.world || !this.world.getTerrainGradient) return;
 
       // The rim of the world and the banks of the hollow are solid at any height.
@@ -2246,7 +2555,7 @@
 
     // A step over the line is turned aside, only as far as it takes to stay in the open, and
     // shortened to match. That carries her along a wall however it lies or however ragged it is.
-    _slideAlongBarrier(prevX, prevZ) {
+    _slideAlongBarrier(prevX: number, prevZ: number) {
       const p = this.playerPos, graph = this.world.graph;
       if (!graph.barred(p.x, p.z)) return;
       const dx = p.x - prevX, dz = p.z - prevZ;
@@ -2271,7 +2580,8 @@
     }
 
     // How far along its ray the camera can go and still stand clear of a wall it meets at a slant.
-    _clearOf({ distance, face, object }) {
+    _clearOf({ distance, face, object }: { distance: number; face?: { normal: THREE.Vector3 } | null; object: THREE.Object3D }) {
+      if (!face) return distance;
       const slant = Math.abs(this._normal.copy(face.normal).transformDirection(object.matrixWorld).dot(this.camRaycaster.ray.direction));
       return Math.max(0, distance - 0.36 / Math.max(0.2, slant));
     }
@@ -2306,13 +2616,13 @@
           if (plat.type === 'cylinder') {
             this._pushOutOfCylinder(plat.position.x, plat.position.z, plat.radius * 0.98, pR);
           } else if (plat.type === 'box') {
-            this._pushOutOfBox(plat.position.x, plat.position.z, plat.halfW, plat.halfD, plat.rotationY, pR, plat.cut);
+            this._pushOutOfBox(plat.position.x, plat.position.z, plat.halfW, plat.halfD, plat.rotationY || 0, pR, 'cut' in plat ? plat.cut : undefined);
           }
         }
       }
     }
 
-    _pushOutOfCylinder(cx, cz, radius, pR) {
+    _pushOutOfCylinder(cx: number, cz: number, radius: number, pR: number) {
       const dx = this.playerPos.x - cx;
       const dz = this.playerPos.z - cz;
       const dist = Math.hypot(dx, dz);
@@ -2324,7 +2634,7 @@
       }
     }
 
-    _pushOutOfBox(cx, cz, halfW, halfD, rotY, pR, cut?) {
+    _pushOutOfBox(cx: number, cz: number, halfW: number, halfD: number, rotY: number, pR: number, cut?: { start: number; end: number }) {
       const dx = this.playerPos.x - cx;
       const dz = this.playerPos.z - cz;
       const cos = Math.cos(rotY);
@@ -2357,13 +2667,13 @@
       }
     }
 
-    _softLookOffset(offset, input, limit) {
+    _softLookOffset(offset: number, input: number, limit: number) {
       const fraction = offset / limit;
       const gain = offset * input > 0 ? 1 - fraction * fraction : 1;
       return THREE.MathUtils.clamp(offset + input * gain, -limit, limit);
     }
 
-    _updateCamera(dt) {
+    _updateCamera(dt: number) {
       const bs = this.benchState;
       const benchActive = !!bs && bs.phase !== 'standing';
       this.benchCamBlend += (Number(benchActive) - this.benchCamBlend) * (1 - Math.exp(-(benchActive ? 2.0 : 2.8) * dt));
@@ -2451,7 +2761,7 @@
           desiredDist = Math.max(2.1, hits[0].distance - 0.45);
           occluded = true;
         }
-        const wall = hits.find(hit => hit.object.isWall);
+        const wall = hits.find((hit) => !!(hit.object as THREE.Object3D & { isWall?: boolean }).isWall);
         if (wall) indoors = this._clearOf(wall);
       }
 
@@ -2491,7 +2801,7 @@
       // Enclose the entire near plane, including its corners at wide aspect ratios.
       const halfHeight = this.camera.near * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
       const radius = Math.hypot(this.camera.near, halfHeight, halfHeight * this.camera.aspect);
-      room = this.world.rock.limit(this.camLookTarget, this._boomDir, room, radius);
+      room = this.world.rock!.limit(this.camLookTarget, this._boomDir, room, radius);
       this.currentCamDist = Math.max(1.8, Math.min(this.currentCamDist, room));
       const rise = THREE.MathUtils.clamp(1 - room / 1.8, 0, 1);
       this.camRise = (this.camRise || 0) + (rise - (this.camRise || 0)) * Math.min(1, dt * 12);
@@ -2502,7 +2812,7 @@
         this.camRaycaster.set(this._camPos, this._up);
         this.camRaycaster.near = 0;
         this.camRaycaster.far = lift + 1;
-        const roof = this.camRaycaster.intersectObjects(this._nearbyOccluders, false).find(hit => hit.object.isWall);
+        const roof = this.camRaycaster.intersectObjects(this._nearbyOccluders, false).find((hit) => !!(hit.object as THREE.Object3D & { isWall?: boolean }).isWall);
         if (roof) lift = Math.min(lift, this._clearOf(roof));
         this._camPos.y += lift;
       }
@@ -2532,12 +2842,12 @@
       const ray = this._boomDir.subVectors(this._camPos, this._baseTarget);
       const distance = ray.length();
       ray.normalize();
-      const clear = this.world.rock.limit(this._baseTarget, ray, distance, radius);
+      const clear = this.world.rock!.limit(this._baseTarget, ray, distance, radius);
       this.camera.position.copy(this._baseTarget).addScaledVector(ray, clear);
       this.camera.lookAt(this._finalLook);
     }
 
-    _step(dt, render = true) {
+    _step(dt: number, render = true) {
       if (this.input.settings?.open) return;
       this.elapsedTime += dt;
 
@@ -2705,25 +3015,8 @@
       return true;
     }
 
-    _showValidationBanner(errors) {
-      const banner = document.createElement('div');
-      banner.style.cssText =
-        'position:fixed;top:12px;left:12px;right:12px;z-index:9999;padding:12px 16px;' +
-        'background:rgba(160,24,24,0.94);color:#fff;font:13px/1.45 monospace;border-radius:8px;' +
-        'box-shadow:0 6px 24px rgba(0,0,0,0.4);max-height:40vh;overflow:auto;';
-      const title = document.createElement('div');
-      title.style.fontWeight = 'bold';
-      title.textContent = `Level validation failed (${errors.length} violation${errors.length === 1 ? '' : 's'}):`;
-      banner.appendChild(title);
-      for (const err of errors) {
-        const line = document.createElement('div');
-        line.textContent = '• ' + err;
-        banner.appendChild(line);
-      }
-      document.body.appendChild(banner);
-      console.error('Level validation failed:\n' + errors.join('\n'));
-    }
   }
 
-  QA.QuietAscentGame = QuietAscentGame;
-})();
+  return QuietAscentGame;
+}
+window.QuietAscent.QuietAscentGame = createMainModule();

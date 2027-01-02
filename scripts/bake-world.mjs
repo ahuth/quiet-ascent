@@ -17,6 +17,8 @@ const HASH_INPUTS = [
   'src/landscape.ts',
   'src/woodland-2.ts',
   'src/country.ts',
+  'src/random.ts',
+  'src/movement.ts',
   'src/terrain.ts',
   'src/landforms.ts',
   'src/horizon.ts',

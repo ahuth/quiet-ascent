@@ -1,21 +1,11 @@
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createWorldModule() {
 
-  function mulberry32(seed) {
-    let a = seed >>> 0;
-    return function () {
-      a |= 0;
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
+  const mulberry32 = window.QuietAscent.random;
 
   const { paint } = window.QuietAscent, { SUN, SPAN, CENTER, CELLS, uniforms, face } = paint;
   // One direction across the redwood trails. Turning individual rays at bends makes them cross.
   const SHAFT = { x: (SUN.x + SUN.z) * Math.SQRT1_2, y: SUN.y, z: (SUN.z - SUN.x) * Math.SQRT1_2 };
-  const rgb = n => [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255);
+  const rgb = (n: number) => [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255);
 
   // Ground. ink.x: metres from the tread. ink.y: gravel and bare rock. ink.z: cut rock.
   const soil = `
@@ -73,10 +63,13 @@
 
   // Quads grouped by ground cell, so views only draw the country they face.
   // Indexed quads (4 verts + 6 indices) save 33% vertex memory & shader work.
+  interface BatchCell { xyz: number[]; uv: number[]; colors: number[]; idx: number[]; count: number }
+
   class Batch {
-    [key: string]: any;
+    cells: Map<number, BatchCell>;
+    cellSize: number;
     constructor(cellSize = 48) { this.cells = new Map(); this.cellSize = cellSize; }
-    quad(a, b, c, d, col, u = 0, v = 0, w = 1, h = 1) {
+    quad(a: number[], b: number[], c: number[], d: number[], col: number[], u = 0, v = 0, w = 1, h = 1) {
       const key = this.cellSize === Infinity ? 0 : Math.floor(a[0] / this.cellSize) * 4096 + Math.floor(a[2] / this.cellSize);
       let cell = this.cells.get(key);
       if (!cell) this.cells.set(key, cell = { xyz: [], uv: [], colors: [], idx: [], count: 0 });
@@ -87,7 +80,7 @@
       cell.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
       cell.count = base + 4;
     }
-    draw(scene, material) {
+    draw(scene: THREE.Scene, material: THREE.Material) {
       return Array.from(this.cells.values(), ({ xyz, uv, colors, idx, count }) => {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
@@ -110,10 +103,10 @@
     const rand = mulberry32(421);
     const canvas = document.createElement('canvas');
     canvas.width = 2048; canvas.height = 512;
-    const ctx = canvas.getContext('2d');
+    const ctx = window.QuietAscent.canvas2D(canvas);
     ctx.scale(0.5, 0.5);
-    let buckets = new Map();
-    function stroke(x, y, u, v, w, color) {
+    const buckets = new Map<string, { color: string; w: number; pts: number[] }>();
+    function stroke(x: number, y: number, u: number, v: number, w: number, color: string) {
       const rw = Math.max(1, Math.round(w));
       const key = color + '|' + rw;
       let segs = buckets.get(key);
@@ -220,9 +213,56 @@
     return tex;
   }
 
+  interface PlacedTree { type: string; x: number; y: number; z: number; kind?: string; scale?: number; girth?: number }
+  interface WorldLineLike { length: number; faint?: boolean; at(u: number): { x: number; z: number; tx: number; tz: number; w: number } }
+  interface WorldRegionLike {
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number; cell?: number };
+    trails: Record<string, unknown>;
+    water: Record<string, unknown>;
+    gorges: Record<string, unknown>;
+    planting: {
+      lone: [number, number, number, string][];
+      groves: [number, number, number, number][];
+      drifts: [string, number, number, number, number][];
+    };
+    [key: string]: unknown;
+  }
+
   class MountainWorld {
-    [key: string]: any;
-    constructor(scene, textures) {
+    scene: THREE.Scene;
+    textures: { renderer: THREE.WebGLRenderer; toonRamp?: THREE.Texture; toonRampSoft?: THREE.Texture; softShadowTex?: THREE.Texture } | null;
+    rand: () => number;
+    solids: InstanceType<typeof window.QuietAscent.Solids>;
+    drawn: RockContact;
+    faces: typeof window.QuietAscent.Faces.prototype;
+    wallColliders: ({ type: 'cylinder'; cx: number; cz: number; radius: number; minY: number; maxY: number; id?: string } | { type: 'box'; cx: number; cz: number; halfW: number; halfD: number; rotY: number; minY: number; maxY: number; id?: string })[];
+    cameraOccluders: THREE.Object3D[];
+    placedFoliage: PlacedTree[];
+    waterLevel: number;
+    matBark: THREE.MeshToonMaterial;
+    landscape: typeof window.QuietAscent.Landforms.prototype;
+    graph: typeof window.QuietAscent.Basin.prototype;
+    builder: typeof window.QuietAscent.WorldBuilder.prototype;
+    barkMaterial?: THREE.ShaderMaterial;
+    earthMaterial?: THREE.ShaderMaterial;
+    riverStoneMaterial?: THREE.ShaderMaterial;
+    stoneMaterial: THREE.Material;
+    timber?: THREE.ShaderMaterial;
+    cliffMaterial?: THREE.ShaderMaterial;
+    horizon?: typeof window.QuietAscent.Horizon.prototype;
+    sky?: THREE.Mesh;
+    cliffTop?: Float32Array;
+    rock?: RockContact;
+    shoreline!: Float32Array;
+    terrainSkirts: { side: string; outward: XZ; mesh: THREE.Mesh }[] = [];
+    shafts?: THREE.Mesh[];
+    flora?: typeof window.QuietAscent.Flora.prototype;
+    hidden?: typeof window.QuietAscent.Hidden.prototype;
+    underfoot?: THREE.Mesh[];
+    ledgeWays?: XZ[][];
+    splitRock?: { top: number };
+
+    constructor(scene: THREE.Scene, textures: MountainWorld['textures']) {
       this.scene = scene;
       this.textures = textures;
       this.rand = mulberry32(7562);
@@ -231,7 +271,7 @@
       this.waterLevel = 0;
       this.matBark = new THREE.MeshToonMaterial({ color: 0x4c3426 });
       const Q = window.QuietAscent;
-      this.landscape = new Q.Landforms(Q.landscape);
+      this.landscape = new Q.Landforms(Q.landscape as unknown as ConstructorParameters<typeof Q.Landforms>[0]);
       this.graph = new Q.Basin(this.landscape.plan);
       this.builder = new Q.WorldBuilder(scene, this);
       if (textures) {
@@ -244,7 +284,7 @@
         this.earthMaterial = paint(`${face(.5)} float clod=noise(p.xy*4.+p.z*3.)*.7+.3*noise(p.zy*11.);
           c=mix(vec3(.35,.245,.20),vec3(.44,.305,.23),edge(clod,.5,.12)); ${moved}`);
         // Boulders, outcrops and steps. st.x: height over the water, where there is any.
-        const stone = wet => `${face(.72)} c=rock(p,n,warm); float blot=noise(p.xz*.8); ${wet ? 'float dry=edge(st.x+.10*(blot-.5),.20,.07);' : 'float dry=1.;'}
+        const stone = (wet: boolean) => `${face(.72)} c=rock(p,n,warm); float blot=noise(p.xz*.8); ${wet ? 'float dry=edge(st.x+.10*(blot-.5),.20,.07);' : 'float dry=1.;'}
           c=mix(c,moss(p.xz),edge(n.y*.6+blot*.5,.88,.05)*(1.-warm)*dry); c*=mix(vec3(.52,.63,.68),vec3(1.),dry); ${moved}`;
         this.riverStoneMaterial = paint(stone(true)); this.stoneMaterial = paint(stone(false));
         this.timber = paint(`${face()}
@@ -272,27 +312,27 @@
       this._terrain();
     }
 
-    _sampleTrailSpine(x, z) { return this.graph.sampleSpine(x, z); }
-    distanceToTrail(x, z) { return this.graph.sampleSpine(x, z).dist; }
+    _sampleTrailSpine(x: number, z: number) { return this.graph.sampleSpine(x, z); }
+    distanceToTrail(x: number, z: number) { return this.graph.sampleSpine(x, z).dist; }
     // Is this point inside standing rock? The camera must never be.
-    inCliff(x, y, z) {
+    inCliff(x: number, y: number, z: number) {
       if (!this.cliffTop || !(this.graph.wallDepth(x, z) > window.QuietAscent.Cliffs.FRONT - .15)) return false;
       const { minX, minZ, cell } = this.graph.outline.bounds;
       return this.cliffTop[Math.round((z - minZ) / cell) * this.graph.grid.cols + Math.round((x - minX) / cell)] > y - .2;
     }
 
-    getGrottoGroundHeight(x, z) {
+    getGrottoGroundHeight(x: number, z: number): number | null {
       return this.rock ? this.rock.groundHeight(this.graph, x, z) : this.graph.getGroundHeight(x, z);
     }
-    getHazardWaterLevel(x, z, groundY = this.graph.getGroundHeight(x, z)) {
+    getHazardWaterLevel(x: number, z: number, groundY: number | null = this.graph.getGroundHeight(x, z)): number | null {
       const level = this.graph.getWaterLevel(x, z, groundY, 'hazard');
       // The edge of a lake shelves slowly enough to wade.
       if (level !== null && groundY !== null && groundY > level - window.QuietAscent.Lake.WADE) for (const lake of this.graph.lakes) if (level === lake.level && lake.shore(x, z) < 6) return null;
       return level;
     }
-    getWaterLevel(x, z, precomputedGroundY) { return this.graph.getWaterLevel(x, z, precomputedGroundY); }
+    getWaterLevel(x: number, z: number, precomputedGroundY?: number | null): number | null { return this.graph.getWaterLevel(x, z, precomputedGroundY); }
 
-    getTerrainGradient(x, z, eps = 0.65) {
+    getTerrainGradient(x: number, z: number, eps = 0.65) {
       const hL = this.getGrottoGroundHeight(x - eps, z);
       const hR = this.getGrottoGroundHeight(x + eps, z);
       const hD = this.getGrottoGroundHeight(x, z - eps);
@@ -307,7 +347,7 @@
     _regions() {
       const bakedRM = window.QuietAscent.baked?.regionMap;
       if (bakedRM && bakedRM.size === CELLS) {
-        const texture = new THREE.DataTexture(bakedRM.data as any, bakedRM.size, bakedRM.size, THREE.RGBAFormat);
+        const texture = new THREE.DataTexture(bakedRM.data as Uint8Array<ArrayBuffer>, bakedRM.size, bakedRM.size, THREE.RGBAFormat);
         texture.magFilter = texture.minFilter = THREE.LinearFilter;
         texture.needsUpdate = true;
         return texture;
@@ -368,7 +408,7 @@
       geo.setAttribute('normal', new THREE.BufferAttribute(this._gridNormals(graph.grid), 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
       const soilMat = paint(soil, { side: THREE.FrontSide });
-      const { taken, walls } = window.QuietAscent.Strata.weather(graph, pos, ink, this.shoreline);
+      const { taken, walls } = window.QuietAscent.Strata.weather(graph, pos as THREE.BufferAttribute, ink, this.shoreline);
       this.rock = new window.QuietAscent.RockContact();
       this.rock.terrain({ taken, walls });
       for (const g of walls) { const mesh = new THREE.Mesh(g, soilMat); mesh.matrixAutoUpdate = false; this.scene.add(mesh); }
@@ -410,7 +450,7 @@
           tileGeo.setIndex(new THREE.BufferAttribute(idx.slice(0, o), 1));
           const cx = (minX + maxX) * .5, cy = (minY + maxY) * .5, cz = (minZ + maxZ) * .5;
           const rad = Math.hypot(maxX - cx, maxY - cy, maxZ - cz);
-          tileGeo.boundingSphere = (THREE.Sphere ? new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad) : { center: new THREE.Vector3(cx, cy, cz), radius: rad }) as any;
+          tileGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad);
           this.rock.add(tileGeo);
           const tileMesh = new THREE.Mesh(tileGeo, soilMat);
           tileMesh.matrixAutoUpdate = false;
@@ -426,11 +466,11 @@
           gl_FragColor=vec4(air(lamp(c,p,area.r),p),ink.z);
         `,
       });
-      for (const surface of water) this.scene.add(surface.lake ? window.QuietAscent.Lake.surfaceMesh(this, surface) : new THREE.Mesh(surface, surface.inlet ? inlet : flow));
+      for (const surface of water) this.scene.add(surface.lake ? window.QuietAscent.Lake.surfaceMesh(this, surface as typeof surface & { lake: NonNullable<typeof surface.lake> }) : new THREE.Mesh(surface, surface.inlet ? inlet : flow));
     }
 
     // The normal at each corner of the grid, weighing its six triangles by their size.
-    _gridNormals({ cols, rows, h }) {
+    _gridNormals({ cols, rows, h }: { cols: number; rows: number; h: Float32Array }) {
       const out = new Float32Array(cols * rows * 3);
       for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
         const k = j * cols + i, c = h[k], l = i ? 1 : 0, r = i < cols - 1 ? 1 : 0, u = j ? 1 : 0, d = j < rows - 1 ? 1 : 0;
@@ -449,7 +489,7 @@
     }
 
     // How high a tree may stand without closing a vista. It holds past the rim too.
-    vistaCeiling(x, z) {
+    vistaCeiling(x: number, z: number) {
       let low = Infinity;
       for (const { from: [ax, az, ay], to: [bx, bz, by], near, far } of this.landscape.plan.vistas) {
         const vx = bx - ax, vz = bz - az, len = Math.hypot(vx, vz), t = ((x - ax) * vx + (z - az) * vz) / (len * len);
@@ -460,7 +500,7 @@
     }
 
     // Smooth 0..1 patchiness, so plants gather and leave gaps.
-    _clump(x, z, scale) { return .5 + .5 * window.QuietAscent.Terrain.noise(x * scale + 31, z * scale - 17); }
+    _clump(x: number, z: number, scale: number) { return .5 + .5 * window.QuietAscent.Terrain.noise(x * scale + 31, z * scale - 17); }
 
     // One skirt hangs from each straight side of the edge.
     _buildTerrainPerimeterSkirts() {
@@ -470,7 +510,7 @@
       const cBot = new THREE.Color(0x344354);
       const bottomY = -52;
 
-      const pushOrientedTri = (indices, positions, a, b, c, outX, outZ) => {
+      const pushOrientedTri = (indices: number[], positions: number[], a: number, b: number, c: number, outX: number, outZ: number) => {
         const ax = positions[a * 3], ay = positions[a * 3 + 1], az = positions[a * 3 + 2];
         const bx = positions[b * 3], by = positions[b * 3 + 1], bz = positions[b * 3 + 2];
         const cx = positions[c * 3], cy = positions[c * 3 + 1], cz = positions[c * 3 + 2];
@@ -482,15 +522,15 @@
         else indices.push(a, c, b);
       };
 
-      const buildRim = ({ ax, az, bx, bz, nx: outX, nz: outZ }) => {
+      const buildRim = ({ ax, az, bx, bz, nx: outX, nz: outZ }: { ax: number; az: number; bx: number; bz: number; nx: number; nz: number }) => {
         const side = outX > 0 ? 'east' : outX < 0 ? 'west' : outZ < 0 ? 'north' : 'south';
-        const positions = [], colors = [], indices = [];
+        const positions: number[] = [], colors: number[] = [], indices: number[] = [];
         const last = Math.round(Math.hypot(bx - ax, bz - az)), tx = (bx - ax) / last, tz = (bz - az) / last;
         // Only a corner that points outward is splayed. In a corner that points in, two skirts would cross.
-        const splay = (x, z, along) => outline.inside(x + tx * along * .5, z + tz * along * .5) || outline.inside(x + tx * along * .5 + outX * .5, z + tz * along * .5 + outZ * .5) ? [outX, outZ] : [outX + tx * along, outZ + tz * along];
+        const splay = (x: number, z: number, along: number): [number, number] => outline.inside(x + tx * along * .5, z + tz * along * .5) || outline.inside(x + tx * along * .5 + outX * .5, z + tz * along * .5 + outZ * .5) ? [outX, outZ] : [outX + tx * along, outZ + tz * along];
         const startCorner = splay(ax, az, -1), endCorner = splay(bx, bz, 1);
         for (let i = 0; i <= last; i++) {
-          const x = ax + tx * i, z = az + tz * i, y = this.graph.getGroundHeight(x, z);
+          const x = ax + tx * i, z = az + tz * i, y = this.graph.getGroundHeight(x, z) ?? 0;
           const isCorner = i === 0 || i === last;
           const dirX = i === 0 ? startCorner[0] : i === last ? endCorner[0] : outX;
           const dirZ = i === 0 ? startCorner[1] : i === last ? endCorner[1] : outZ;
@@ -525,18 +565,25 @@
       this.terrainSkirts = outline.sides.map(buildRim);
     }
 
-    _scree(rubble, graph) {
+    _scree(rubble: Batch | null, graph: typeof window.QuietAscent.Basin.prototype) {
       // Scree gathers where rock sheds it: stream margins, gorge floors, scarp feet.
-      const r = mulberry32(4409), mine = (all, group) => all.filter((_, i) => i < Object.keys(graph.regions[0][group]).length), sources = [...mine(graph.courses, 'water').map(c => [c.line, 7, .5]), ...mine(graph.gorges, 'gorges').map(l => [l, 12, .6]), ...graph.scarps.map(c => [c.line, 8, 1]), ...(graph.gorge.ravine ? [[graph.gorge.ravine, 11, .9]] : [])];
+      const r = mulberry32(4409), mine = <T>(all: T[], group: string) => all.filter((_, i) => i < Object.keys((graph.regions[0][group] as Record<string, unknown>) || {}).length);
+      const sources: [WorldLineLike, number, number][] = [
+        ...mine<{ line: WorldLineLike }>(graph.courses, 'water').map((c): [WorldLineLike, number, number] => [c.line, 7, .5]),
+        ...mine<WorldLineLike>(graph.gorges, 'gorges').map((l): [WorldLineLike, number, number] => [l, 12, .6]),
+        ...(graph.scarps as { line: WorldLineLike }[]).map((c): [WorldLineLike, number, number] => [c.line, 8, 1]),
+        ...(graph.gorge.ravine ? [[graph.gorge.ravine as WorldLineLike, 11, .9] as [WorldLineLike, number, number]] : []),
+      ];
       for (const [line, reach, density] of sources) for (let i = 0; i < line.length * density; i++) {
         const q = line.at(r() * line.length), off = (r() - .5) * 2 * reach, x = q.x - q.tz * off, z = q.z + q.tx * off;
-        if (graph.shore(x, z) < -.6 || this.distanceToTrail(x, z) < 1.7 || !(this.getTerrainGradient(x, z)?.slope < 1.2)) continue;
+        const grad = this.getTerrainGradient(x, z);
+        if (graph.shore(x, z) < -.6 || this.distanceToTrail(x, z) < 1.7 || !(grad && grad.slope < 1.2)) continue;
         if (this.builder.isBlockedForFoliage(x, z, .3)) continue;
-        const y = this.getGrottoGroundHeight(x, z), radius = .22 + .75 * r() ** 2.5;
+        const y = this.getGrottoGroundHeight(x, z) ?? 0, radius = .22 + .75 * r() ** 2.5;
         this.solids.round(x, z, radius * .8, y - radius, y + radius * .55);
         const a = r() * 6.28;
         if (!rubble) continue;
-        const top = [], foot = [], white = [1, 1, 1];
+        const top: number[][] = [], foot: number[][] = [], white = [1, 1, 1];
         for (let j = 0; j < 5; j++) {
           const t = a + j * 1.257, dx = radius * Math.cos(t), dz = radius * .77 * Math.sin(t);
           top.push([x + dx * .71, y + radius * .44 + .34 * dx, z + dz * .71]);
@@ -548,23 +595,23 @@
       }
     }
 
-    _deadwood(wood) {
+    _deadwood(wood: Batch | null) {
       const random = mulberry32(378);
-      const ground = (x, z) => this.getGrottoGroundHeight(x, z), { solids } = this;
-      function limb(a, b, r0, r1, bark, sides = 6, cap = true) {
+      const ground = (x: number, z: number) => this.getGrottoGroundHeight(x, z) ?? 0, { solids } = this;
+      function limb(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, bark: number[], sides = 6, cap = true) {
         solids.limb(a, b, r0, r1);
         if (!wood) return;
         const axis = b.clone().sub(a).normalize();
         const across = new THREE.Vector3(-axis.z, 0, axis.x).normalize();
         const up = axis.clone().cross(across);
         const step = (Math.PI * 2) / sides;
-        const point = (p, r, i) => {
+        const point = (p: THREE.Vector3, r: number, i: number) => {
           const t = i * step;
           return p.clone().addScaledVector(across, r * Math.cos(t)).addScaledVector(up, r * Math.sin(t)).toArray();
         };
         const half = sides >> 1;
         for (let i = 0; i < sides; i++) {
-          const c = bark.map(v => v * (i < half ? 1.18 : .62));
+          const c = bark.map((v: number) => v * (i < half ? 1.18 : .62));
           const u = point(b, r1, i), v = point(b, r1, i + 1);
           wood.quad(point(a, r0, i), point(a, r0, i + 1), v, u, c);
           if (cap && r1 > .07) wood.quad(u, v, b.toArray(), b.toArray(), rgb(0xac8051));
@@ -572,9 +619,9 @@
       }
       const V = THREE.Vector3;
       for (const tree of this.placedFoliage) {
-        const { x, y, z, scale, kind } = tree;
+        const { x, y, z, scale = 1, kind } = tree;
         if (kind === 'cedar' || this.distanceToTrail(x, z) > (kind === 'giant' ? 40 : 22)) continue; // Nobody gets close enough to see these.
-        if (kind === 'giant') { window.QuietAscent.OldForest.roots(this, tree, limb, random); continue; }
+        if (kind === 'giant') { window.QuietAscent.OldForest.roots(this, { ...tree, girth: tree.girth ?? 0 }, limb, random); continue; }
         const bark = rgb(0x624233);
         const base = new V(x, y + .24 * scale, z);
         for (let i = 0; i < 4; i++) {
@@ -591,7 +638,7 @@
         if (random() > .14 || this.graph.biome('meadow', x, z) > .45) continue;
         const angle = random() * 6.28, radius = .055 + random() * .16;
         const length = 1.2 + radius * 13;
-        const at = t => {
+        const at = (t: number) => {
           const u = x + (.56 + t * length) * Math.cos(angle), v = z + (.56 + t * length) * Math.sin(angle);
           return new V(u, ground(u, v) + radius * .52, v);
         };
@@ -617,11 +664,11 @@
     }
 
     // Keep shafts inside redwood stands, with giants on both sides of the trail.
-    _shaftSites(region) {
+    _shaftSites(region: WorldRegionLike) {
       const giants = this.placedFoliage.filter(tree => tree.kind === 'giant');
-      const sites = [], random = mulberry32(877);
+      const sites: [number, number, number][] = [], random = mulberry32(877);
       for (const id of Object.keys(region.trails)) {
-        const line = this.graph.trails[id];
+        const line = this.graph.trails[id] as WorldLineLike;
         if (line.faint) continue;
         for (let u = 4; u < line.length; u += 4) {
           const q = line.at(u), crossing = 6 + random() * 3, width = 1 + random() * .75;
@@ -640,7 +687,7 @@
     }
 
     // Use canopy shadows to vary the light, leaving a faint shaft in deep shade.
-    _shafts(region) {
+    _shafts(region: WorldRegionLike) {
       const batch = new Batch(96);
       const axis = `const vec3 axis=vec3(${SHAFT.x},${SHAFT.y},${SHAFT.z});`;
       for (const [x, z, width] of this._shaftSites(region)) {
@@ -671,25 +718,25 @@
         `,
         finish: 'gl_FragColor=vec4(c,k*.34);', transparent: true, depthWrite: false,
       }));
-      for (const m of meshes) { m.userData.noShadow = true; m.renderOrder = 3; m.geometry.computeBoundingSphere(); m.geometry.boundingSphere.radius += 3; }
+      for (const m of meshes) { m.userData.noShadow = true; m.renderOrder = 3; m.geometry.computeBoundingSphere(); m.geometry.boundingSphere!.radius += 3; }
       this.shafts = meshes;
     }
 
-    finalizeFoliage(level) {
+    finalizeFoliage(level: { keepsake?: { position: XZ }; sites?: { aunts: { at(u: number, y: number, v: number): THREE.Vector3; yaw: number } }; pier?: { start: XZ; yaw: number }; interactables?: unknown[] }) {
       // Only Woodland 1 is planted so far.
-      const joined = this.graph, region = joined.regions[0], plan = { ...this.landscape.plan, planting: region.planting }, b = region.bounds, rand = this.rand;
+      const joined = this.graph, region = joined.regions[0] as unknown as WorldRegionLike, plan = { ...this.landscape.plan, planting: region.planting }, b = region.bounds, rand = this.rand;
       let graph = joined;
-      const mine = (all, group) => all.filter((_, i) => i < Object.keys(region[group]).length); // Lines are kept in the order of the regions.
+      const mine = <T>(all: T[], group: string) => all.filter((_, i) => i < Object.keys(region[group] as Record<string, unknown>).length); // Lines are kept in the order of the regions.
       const { smoothstep: s } = THREE.MathUtils, P = window.QuietAscent.Placement;
-      const sample = r => [b.minX + 3 + r() * (b.maxX - b.minX - 6), b.minZ + 3 + r() * (b.maxZ - b.minZ - 6)];
-      const clearings = [[plan.start, 4.5], [plan.camp, 11], [plan.tower, 12], [plan.overlook, 7], [plan.fork, 8], [plan.falls, 14],
-        ...[plan.bridge.from, plan.bridge.to].map(([x, z]) => [{ x, z }, 5]), [{ x: plan.camp.seat[0], z: plan.camp.seat[1] }, 8]];
-      const clear = (x, z) => clearings.some(([p, r]) => Math.hypot(x - p.x, z - p.z) < r);
+      const sample = (r: () => number): [number, number] => [b.minX + 3 + r() * (b.maxX - b.minX - 6), b.minZ + 3 + r() * (b.maxZ - b.minZ - 6)];
+      const clearings: [XZ, number][] = [[plan.start, 4.5], [plan.camp, 11], [plan.tower, 12], [plan.overlook, 7], [plan.fork, 8], [plan.falls, 14],
+        ...[plan.bridge.from, plan.bridge.to].map(([x, z]: [number, number]): [XZ, number] => [{ x, z }, 5]), [{ x: plan.camp.seat[0], z: plan.camp.seat[1] }, 8]];
+      const clear = (x: number, z: number) => clearings.some(([p, r]) => Math.hypot(x - p.x, z - p.z) < r);
       // Forest stands in clean-edged masses with open ground between them. Each area has its
       // own tree: old hemlock in the woods, spruce on the open hills, next to none in the canyon.
-      const stand = (x, z) => s(this._clump(x, z, .027), .50, .57);
-      const forest = (x, z) => (1 - graph.biome('canyon', x, z)) * Math.max(graph.biome('woods', x, z) * (.45 + .55 * stand(x, z)), stand(x, z) * (1 - .93 * s(graph.biome('meadow', x, z), .2, .5)));
-      const put = (tree, kind, tall, size) => {
+      const stand = (x: number, z: number) => s(this._clump(x, z, .027), .50, .57);
+      const forest = (x: number, z: number) => (1 - graph.biome('canyon', x, z)) * Math.max(graph.biome('woods', x, z) * (.45 + .55 * stand(x, z)), stand(x, z) * (1 - .93 * s(graph.biome('meadow', x, z), .2, .5)));
+      const put = (tree: PlacedTree, kind: string, tall: number, size: number) => {
         const { x, y, z } = tree;
         tree.kind = kind; tree.scale = Math.min(size, Math.min(graph.sightCeiling(x, z), this.vistaCeiling(x, z)) - y) / tall;
         if (tree.scale * tall < 3) return;
@@ -697,14 +744,18 @@
         this.builder.registry.register({ layer: 'foliage', type: 'circle', cx: x, cz: z,
           radius: (tree.type === 'pineTree' ? .18 : .22) * tree.scale, minY: y - 1, maxY: y + 3 * tree.scale, solid: true });
       };
-      const room = (x, z, y) => graph.sightCeiling(x, z) - y, open = (x, z, trail) => !clear(x, z) && this.distanceToTrail(x, z) > trail && graph.shore(x, z) > 1.5 && !this.builder.isBlockedForFoliage(x, z, 1.5);
+      const room = (x: number, z: number, y: number) => graph.sightCeiling(x, z) - y, open = (x: number, z: number, trail: number) => !clear(x, z) && this.distanceToTrail(x, z) > trail && graph.shore(x, z) > 1.5 && !this.builder.isBlockedForFoliage(x, z, 1.5);
       // The trees that are meant to be noticed come first, and the forest keeps back from them.
-      for (const [x, z, high, kind] of plan.planting.lone) put({ type: 'pineTree', x, y: graph.getGroundHeight(x, z), z }, kind, 8.2, high);
+      for (const [x, z, high, kind] of plan.planting.lone) put({ type: 'pineTree', x, y: graph.getGroundHeight(x, z) ?? 0, z }, kind, 8.2, high);
       for (const [cx, cz, radius, count] of plan.planting.groves) {
-        const within = r => { const a = r() * 6.283, d = Math.sqrt(r()) * radius; return [cx + Math.cos(a) * d, cz + Math.sin(a) * d]; };
-        for (const tree of P.scatterInHabitat(this, 'broadleafTree', within, count, rand, { minSpacing: 4.2, maxAttempts: 400, exclude: (x, z, y) => !open(x, z, 3) || room(x, z, y) < 5 })) put(tree, 'aspen', 9.2, 9 + 6 * rand());
+        const within = (r: () => number): [number, number] => { const a = r() * 6.283, d = Math.sqrt(r()) * radius; return [cx + Math.cos(a) * d, cz + Math.sin(a) * d]; };
+        for (const tree of P.scatterInHabitat(this, 'broadleafTree', within, count, rand, { minSpacing: 4.2, maxAttempts: 400, exclude: (x, z, y) => !open(x, z, 3) || room(x, z, y) < 5 })) put(tree as PlacedTree, 'aspen', 9.2, 9 + 6 * rand());
       }
-      const special = [...plan.planting.groves.map(([x, z, r]) => [x, z, r + 3]), ...plan.planting.lone.map(([x, z]) => [x, z, 9]), ...plan.planting.drifts.map(([, x, z, r]) => [x, z, r * .8])];
+      const special: [number, number, number][] = [
+        ...(plan.planting.groves as [number, number, number, number][]).map(([x, z, r]): [number, number, number] => [x, z, r + 3]),
+        ...(plan.planting.lone as [number, number, number, string][]).map(([x, z]): [number, number, number] => [x, z, 9]),
+        ...(plan.planting.drifts as [string, number, number, number, number][]).map(([, x, z, r]): [number, number, number] => [x, z, r * .8]),
+      ];
       // The forest is chosen on this region's own ground, then thinned where joining another changed it.
       const grow = () => P.scatterInHabitat(this, 'pineTree', sample, 900, rand, {
         minSpacing: 4.4, maxAttempts: 12000,
@@ -717,37 +768,38 @@
       for (const [i, tree] of trees.entries()) {
         const woods = woody[i], young = rand() < .14;
         const kind = woods && !young ? 'hemlock' : 'spruce', size = young ? 5 + 3 * rand() : woods ? 17 + 9 * rand() : 11 + 7 * rand();
-        if (P.checkHabitat(this, 'pineTree', tree.x, tree.z, { minSpacing: 0, exclude: (x, z, y) => !open(x, z, 3.6) || room(x, z, tree.y = y) < 5 }).ok) put(tree, kind, 8.2, size);
+        if (P.checkHabitat(this, 'pineTree', tree.x, tree.z, { minSpacing: 0, exclude: (x, z, y) => !open(x, z, 3.6) || room(x, z, tree.y = y) < 5 }).ok) put(tree as PlacedTree, kind, 8.2, size);
       }
-      const beyond = joined.regions[1];
-      if (beyond) window.QuietAscent.OldForest.plant(this, { ...beyond, southOf: b.minZ + 14 });
+      const beyond = joined.regions[1] as unknown as WorldRegionLike | undefined;
+      if (beyond) window.QuietAscent.OldForest.plant(this, { ...beyond, southOf: b.minZ + 14 } as unknown as Parameters<typeof window.QuietAscent.OldForest.plant>[1]);
       if (!this.textures) { this._deadwood(null); this._scree(null, graph); return; } // What she can walk into is there whether or not it is drawn.
       // Small growth has its own run of chance, so changing the trees or the rock leaves it alone.
-      let r = mulberry32(7562 + Math.imul(28648, 0x6d2b79f5)), leafy = mulberry32(91), wood = new Batch(96), ground = new Batch(96);
+      let r = mulberry32(7562 + Math.imul(28648, 0x6d2b79f5));
+      const leafy = mulberry32(91), wood = new Batch(96), ground = new Batch(96);
       const GREEN = [.66, .92, .66]; // Grass in the woods, where sedge would be gold.
-      const spray = (batch, x, y, z, w, h, k, angle, tint) => {
+      const spray = (batch: Batch, x: number, y: number, z: number, w: number, h: number, k: number, angle: number, tint: number[]) => {
         const u = Math.cos(angle) * w * .5, v = Math.sin(angle) * w * .5;
         batch.quad([x - u, y, z - v], [x + u, y, z + v], [x + u, y + h, z + v], [x - u, y + h, z - v],
           tint, k / 8 + .001, 0, 1 / 8 - .002, 1);
       };
-      this.flora = new window.QuietAscent.Flora(this, this.placedFoliage, this.horizon);
+      this.flora = new window.QuietAscent.Flora({ scene: this.scene, textures: this.textures, vistaCeiling: (x, z) => this.vistaCeiling(x, z) }, this.placedFoliage, this.horizon!);
       this._deadwood(wood);
-      const cliffs = window.QuietAscent.Cliffs.build(graph, mulberry32(88), (x, y, z, soil) => {
+      const cliffs = window.QuietAscent.Cliffs.build(graph, mulberry32(88), (x: number, y: number, z: number, soil: boolean) => {
         const woods = graph.biome('woods', x, z) > .4;
         if (leafy() > (woods ? .75 : .3)) return;
         const fern = soil && woods, h = fern ? .5 + leafy() * .6 : .25 + leafy() * .4, turn = leafy() * 3;
         for (let j = 0; j < 2; j++) spray(ground, x, y - h * .1, z, h * (fern ? 2.3 : 2), h, fern ? 6 : 4, turn + j * 1.57, woods && !fern ? GREEN : [.9, .95, .85]);
       });
       this.cliffTop = cliffs.top;
-      let before = null;
-      const cliffGeos = [];
+      let before: { n: THREE.BufferAttribute; tail: number } | null = null;
+      const cliffGeos: THREE.BufferGeometry[] = [];
       for (const { xyz, ink, st, index, head, tail } of cliffs.sheets) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
         g.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
         g.setAttribute('uv', new THREE.Float32BufferAttribute(st, 2));
         g.setIndex(index); g.computeVertexNormals();
-        const n = g.attributes.normal;
+        const n = g.attributes.normal as THREE.BufferAttribute;
         if (head && before && before.n.count - before.tail === head) for (let i = 0; i < head; i++) {
           const a = new THREE.Vector3().fromBufferAttribute(n, i).add(new THREE.Vector3().fromBufferAttribute(before.n, before.tail + i)).normalize();
           n.setXYZ(i, a.x, a.y, a.z); before.n.setXYZ(before.tail + i, a.x, a.y, a.z);
@@ -756,7 +808,7 @@
         cliffGeos.push(g);
       }
       // Batch cliff sheets & end-caps into 80m spatial cells to cut ~98 draw calls down to ~20.
-      const cliffCells = new Map();
+      const cliffCells = new Map<number, THREE.BufferGeometry[]>();
       for (const g of cliffGeos) {
         const p = g.attributes.position.array;
         if (!p.length) continue;
@@ -767,17 +819,17 @@
       }
       for (const list of cliffCells.values()) {
         let totalV = 0, totalI = 0;
-        for (const g of list) { totalV += g.attributes.position.count; totalI += g.index.count; }
+        for (const g of list) { totalV += g.attributes.position.count; totalI += g.index!.count; }
         const posArr = new Float32Array(totalV * 3), norArr = new Float32Array(totalV * 3);
         const colArr = new Float32Array(totalV * 3), uvArr = new Float32Array(totalV * 2);
         const idxArr = totalV < 65536 ? new Uint16Array(totalI) : new Uint32Array(totalI);
         let vOff = 0, iOff = 0;
         for (const g of list) {
-          const vc = g.attributes.position.count, idx = g.index.array;
-          posArr.set(g.attributes.position.array, vOff * 3);
-          norArr.set(g.attributes.normal.array, vOff * 3);
-          colArr.set(g.attributes.color.array, vOff * 3);
-          uvArr.set(g.attributes.uv.array, vOff * 2);
+          const vc = g.attributes.position.count, idx = g.index!.array;
+          posArr.set(g.attributes.position.array as Float32Array, vOff * 3);
+          norArr.set(g.attributes.normal.array as Float32Array, vOff * 3);
+          colArr.set(g.attributes.color.array as Float32Array, vOff * 3);
+          uvArr.set(g.attributes.uv.array as Float32Array, vOff * 2);
           for (let j = 0; j < idx.length; j++) idxArr[iOff++] = idx[j] + vOff;
           vOff += vc;
           g.dispose?.();
@@ -789,7 +841,7 @@
         merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
         merged.setIndex(new THREE.BufferAttribute(idxArr, 1));
         merged.computeBoundingSphere?.();
-        this.rock.add(merged);
+        this.rock?.add(merged);
         const mesh = new THREE.Mesh(merged, this.cliffMaterial);
         mesh.matrixAutoUpdate = false;
         this.scene.add(mesh);
@@ -797,27 +849,28 @@
 
       // Underfoot each area has one plant, gathered in clumps with open ground between: fern
       // in the woods, sedge in the meadow. Colour comes only from the drifts in the plan.
-      const KIND = { huckleberry: 0, parsley: 1, rushes: 2, heather: 3, sedge: 4, shrub: 5, fern: 6, lupine: 7 };
+      const KIND: Record<string, number> = { huckleberry: 0, parsley: 1, rushes: 2, heather: 3, sedge: 4, shrub: 5, fern: 6, lupine: 7 };
       const tall = [.7, .9, 1, .42, .62, 1.1, .7, .75], wide = [2, 1.5, 1.3, 2.3, 2.04, 2.04, 2.3, 2.04];
       // People can be seen from the trail: nothing grows where they stand, or between them and the way to them.
-      const people = window.QuietAscent.Hikers.spots(level).map(([x, z]) => {
+      const people = (window.QuietAscent.Hikers.spots(level as Parameters<typeof window.QuietAscent.Hikers.spots>[0]) as [number, number][]).map(([x, z]) => {
         let way = { x, z, d: Infinity };
-        for (const line of Object.values(graph.trails) as any[]) if (!line.faint) for (let u = 0; u <= line.length; u++) { const q = line.at(u), d = Math.hypot(q.x - x, q.z - z); if (d < way.d) way = { x: q.x, z: q.z, d }; }
+        for (const line of Object.values(graph.trails) as WorldLineLike[]) if (!line.faint) for (let u = 0; u <= line.length; u++) { const q = line.at(u), d = Math.hypot(q.x - x, q.z - z); if (d < way.d) way = { x: q.x, z: q.z, d }; }
         return { x, z, dx: way.x - x, dz: way.z - z };
       });
       if (level.keepsake) { const { x, z } = level.keepsake.position; people.push({ x, z, dx: 0, dz: 0 }); } // Nor over the flat stone
-      const hides = (x, z, pad) => people.some(p => {
+      const hides = (x: number, z: number, pad: number) => people.some(p => {
         const t = THREE.MathUtils.clamp(((x - p.x) * p.dx + (z - p.z) * p.dz) / (p.dx * p.dx + p.dz * p.dz || 1), 0, 1);
         return Math.hypot(x - p.x - p.dx * t, z - p.z - p.dz * t) < 1.9 + pad || Math.hypot(x - p.x, z - p.z) < 3 + pad;
       });
-      const plant = (kind, x, z, tint?) => {
+      const plant = (kind: string, x: number, z: number, tint?: number[] | null) => {
         const k = KIND[kind], t = graph.sampleSpine(x, z), shore = graph.shore(x, z), bulky = k === 5 || k === 0;
-        if (!t.faint && t.dist < t.width + (bulky ? 1.3 : .5) || shore < .5 || (k === 2 && shore > 3.5) || this.getTerrainGradient(x, z)?.slope > (k === 6 ? 1.15 : .9) || this.builder.isBlockedForFoliage(x, z, bulky ? 1.2 : .35) || (bulky && clear(x, z))) return;
-        const y = this.getGrottoGroundHeight(x, z), h = Math.min(tall[k] * (.75 + .5 * r()), Math.max(.4, graph.sightCeiling(x, z) + .5 - y)), turn = r() * 3, v = .96 + r() * .08;
+        const grad = this.getTerrainGradient(x, z);
+        if (!t.faint && t.dist < t.width + (bulky ? 1.3 : .5) || shore < .5 || (k === 2 && shore > 3.5) || (grad && grad.slope > (k === 6 ? 1.15 : .9)) || this.builder.isBlockedForFoliage(x, z, bulky ? 1.2 : .35) || (bulky && clear(x, z))) return;
+        const y = this.getGrottoGroundHeight(x, z) ?? 0, h = Math.min(tall[k] * (.75 + .5 * r()), Math.max(.4, graph.sightCeiling(x, z) + .5 - y)), turn = r() * 3, v = .96 + r() * .08;
         if (hides(x, z, bulky || k === 2 ? 2 : 0)) return; // After the dice, so that everything else stays where it was
         for (let j = 0; j < 2; j++) spray(ground, x, y - h * (k === 6 ? .06 : .15), z, h * wide[k], h, k, turn + j * 1.57, tint || [v, v, v]);
       };
-      const clump = (kind, cx, cz, radius, count) => { for (let i = 0; i < count; i++) { const a = r() * 6.283, d = radius * Math.sqrt(r()); plant(kind, cx + Math.cos(a) * d * 1.3, cz + Math.sin(a) * d * .8); } };
+      const clump = (kind: string, cx: number, cz: number, radius: number, count: number) => { for (let i = 0; i < count; i++) { const a = r() * 6.283, d = radius * Math.sqrt(r()); plant(kind, cx + Math.cos(a) * d * 1.3, cz + Math.sin(a) * d * .8); } };
       for (const [kind, x, z, radius, count] of plan.planting.drifts) clump(kind, x, z, radius, count);
       for (let i = 0; i < 3800; i++) {
         const [x, z] = sample(r), meadow = graph.biome('meadow', x, z), woods = graph.biome('woods', x, z), canyon = graph.biome('canyon', x, z);
@@ -826,7 +879,7 @@
         clump(kind, x, z, kind === 'shrub' ? 2 : 1.6 + 2.2 * r(), kind === 'shrub' ? 3 : 5 + 7 * r() | 0);
       }
       // The trail has a hem of small growth, in tufts with gaps between. Beyond it the hills stay bare.
-      for (const line of mine(Object.values(graph.trails), 'trails')) for (let u = 3; u < line.length; u += .5) {
+      for (const line of mine(Object.values(graph.trails) as WorldLineLike[], 'trails')) for (let u = 3; u < line.length; u += .5) {
         const q = line.at(u), side = r() < .5 ? -1 : 1, woods = graph.biome('woods', q.x, q.z), canyon = graph.biome('canyon', q.x, q.z), meadow = graph.biome('meadow', q.x, q.z);
         if (r() > (canyon > .4 ? .18 : meadow > .45 ? .6 : .9) * s(this._clump(q.x + side * 40, q.z, .16), .34, .56)) continue;
         const roll = r(), kind = canyon > .4 || meadow > .45 ? 'sedge' : roll < .12 ? 'shrub' : roll < (woods > .45 ? .68 : .4) ? 'fern' : 'sedge';
@@ -838,7 +891,7 @@
         // The same again over the pass, with the forest floor deeper: fern and huckleberry under the big trees, moss
         // where little else grows, and sedge where the country opens towards the canyon.
         r = mulberry32(6031);
-        const o = beyond.bounds, lines = (Object.entries(graph.trails) as [string, any][]).filter(([id]) => id in beyond.trails).map(([, line]) => line);
+        const o = beyond.bounds, lines = (Object.entries(graph.trails) as [string, WorldLineLike][]).filter(([id]) => id in beyond.trails).map(([, line]) => line);
         for (const [kind, x, z, radius, count] of beyond.planting.drifts) clump(kind, x, z, radius, count);
         for (let i = 0; i < 11500; i++) {
           const x = o.minX + 3 + r() * (o.maxX - o.minX - 6), z = o.minZ + 3 + r() * (b.minZ - o.minZ), woods = graph.biome('woods', x, z), red = graph.redrock(x, z), patch = s(this._clump(x, z, .05), .36, .58);
@@ -867,7 +920,7 @@
       const rubble = new Batch(96);
       this._scree(rubble, graph);
       rubble.draw(this.scene, this.stoneMaterial);
-      wood.draw(this.scene, this.barkMaterial);
+      if (this.barkMaterial) wood.draw(this.scene, this.barkMaterial);
       const groundShadow = new THREE.ShaderMaterial({
         uniforms: { plants: uniforms.plants }, side: THREE.DoubleSide, colorWrite: false,
         vertexShader: 'varying vec2 st; void main(){ st=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
@@ -882,20 +935,21 @@
       this.underfoot = groundMeshes; // Left out of the lake's reflection.
     }
 
-    ridgeExposure(pos) {
+    ridgeExposure(pos: { x: number; y: number; z: number }) {
       // Wind and a wider lens where Ada stands above the country to the south.
       const s = THREE.MathUtils.smoothstep, g = this.graph, { x, y, z } = pos;
       const drop = y - (g.getGroundHeight(x, z - 26) ?? y);
       return s(drop, 3, 14) * (1 - .7 * g.biome('woods', x, z)) + .5 * g.biome('meadow', x, z) * s(y, 28, 42) * (1 - s(drop, 3, 14));
     }
 
-    update(dt, time, pos, sound, underwater, camera) {
-      this.flora.update(camera.position);
+    update(dt: number, time: number, pos: THREE.Vector3, _sound: unknown, _underwater: boolean, camera: THREE.Camera) {
+      this.flora?.update(camera.position);
       this.hidden?.update(camera.position, dt === 0);
-      this.sky.position.copy(camera.position);
+      this.sky?.position.copy(camera.position);
       window.QuietAscent.Lake.tick(time);
       uniforms.time.value = time; uniforms.ada.value.copy(pos).y += 1;
     }
   }
-  window.QuietAscent.MountainWorld = MountainWorld;
-})();
+  return MountainWorld;
+}
+window.QuietAscent.MountainWorld = createWorldModule();

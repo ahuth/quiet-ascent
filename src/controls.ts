@@ -1,78 +1,103 @@
 // Unified Input Manager: Keyboard & Mouse (Pointer Lock + Drag fallback) + Gamepad API
 // Phase 1 Moveset: Move, Look, Jump, Crouch (+ Jump while running = Long Jump), Interact, Return to Camp
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createControlsModule() {
+
+  interface Stick {
+    id: number; anchorX: number; anchorY: number; curX: number; curY: number;
+    lastMoveTime: number; moving: boolean; moveStartTime: number; gestureReady: boolean;
+    settledY: number; lockedX: number; lockedZ: number; lockedMag: number;
+    maxY: number; minY: number; slideStartTime: number; jumpCooldownUntil: number;
+    samples: {x: number, y: number, t: number, moveX: number, moveZ: number, mag: number}[];
+    state: 'stick' | 'slide' | 'after_jump';
+  }
 
   class InputManager {
-    [key: string]: any;
-    constructor(canvas) {
+    canvas: HTMLCanvasElement;
+    keys: Record<string, boolean>;
+    prevKeys: Record<string, boolean>;
+    gamepadIndex: number | null;
+    prevGpButtons: boolean[];
+    touchMoveTouch: Stick | null;
+    touchRightTouch: {id: number, lastX: number, lastY: number, totalDist: number} | null;
+    _stickBaseEl: HTMLElement | null;
+    _stickKnobEl: HTMLElement | null;
+    _rippleEl: HTMLElement | null;
+    onGamepadChange: ((connected: boolean, id: string) => void) | null;
+    virtualState: ReturnType<InputManager['_emptyVirtualState']>;
+    _prevVirtual: Record<string, boolean>;
+    bindings: Record<string, string> = {};
+    physicalKeys = new Map<string, string>();
+    settings: HTMLDialogElement | null = null;
+    invertMouseY = false;
+    mapStep = 0;
+    _touchMoveRadius?: number;
+    _touchMovingMagThreshold?: number;
+    _touchGestureSettleMs?: number;
+    _touchGestureIdleSettleMs?: number;
+    mouseDeltaX = 0;
+    mouseDeltaY = 0;
+    isPointerLocked = false;
+    isDragging = false;
+    lastMouseX = 0;
+    lastMouseY = 0;
+    allowPointerLock = false;
+    gamepadConnected = false;
+    gamepadType = 'generic';
+    lastInputMode = 'keyboard';
+    touchMoveX = 0;
+    touchMoveZ = 0;
+    touchLookDeltaX = 0;
+    touchLookDeltaY = 0;
+    touchJumpHeld = false;
+    touchJumpJustPressed = false;
+    touchLongJumpJustPressed = false;
+    touchJumpHoldTimer = 0;
+    touchCrouchHeld = false;
+    touchCrouchJustPressed = false;
+    _touchCrouchReleaseNext = false;
+    _touchInteractQueued = false;
+    playerHorizSpeed = 0;
+    moveX = 0;
+    moveZ = 0;
+    lookX = 0;
+    lookY = 0;
+    hasLookInput = false;
+    jumpHeld = false;
+    jumpPressed = false;
+    longJumpPressed = false;
+    crouchHeld = false;
+    crouchPressed = false;
+    interactPressed = false;
+    respawnPressed = false;
+    cancelPressed = false;
+    helpPressed = false;
+    mutePressed = false;
+    journalPressed = false;
+    pageStep = 0;
+    rowStep = 0;
+    virtualMode = false;
+    constructor(canvas: HTMLCanvasElement) {
       this.canvas = canvas;
       this.keys = {};
       this.prevKeys = {};
 
-      // Mouse look state
-      this.mouseDeltaX = 0;
-      this.mouseDeltaY = 0;
-      this.isPointerLocked = false;
-      this.isDragging = false;
-      this.lastMouseX = 0;
-      this.lastMouseY = 0;
-      this.allowPointerLock = false;
-
       // Gamepad state
-      this.gamepadConnected = false;
       this.gamepadIndex = null;
-      this.gamepadType = 'generic'; // 'playstation' | 'generic'
       this.prevGpButtons = [];
-      this.lastInputMode = 'keyboard'; // 'keyboard' | 'gamepad' | 'touch'
 
       // Touch state (Left: floating 2D virtual stick like Left Stick / WASD; while moving: swipe up = jump,
       // swipe down = crouch/slide, quick down->up = long jump in current movement direction; Right: accelerated swipe look)
       this.touchMoveTouch = null;
       this.touchRightTouch = null;
-      this.touchMoveX = 0;
-      this.touchMoveZ = 0;
-      this.touchLookDeltaX = 0;
-      this.touchLookDeltaY = 0;
-      this.touchJumpHeld = false;
-      this.touchJumpJustPressed = false;
-      this.touchLongJumpJustPressed = false;
-      this.touchJumpHoldTimer = 0;
-      this.touchCrouchHeld = false;
-      this.touchCrouchJustPressed = false;
-      this._touchCrouchReleaseNext = false;
-      this._touchInteractQueued = false;
-      this.playerHorizSpeed = 0;
 
       this._stickBaseEl = document.getElementById('touch-stick-base');
       this._stickKnobEl = document.getElementById('touch-stick-knob');
       this._rippleEl = document.getElementById('touch-ripple');
 
-      // Unified per-frame outputs
-      this.moveX = 0;
-      this.moveZ = 0;
-      this.lookX = 0;
-      this.lookY = 0;
-      this.hasLookInput = false;
-
-      this.jumpHeld = false;
-      this.jumpPressed = false;
-      this.longJumpPressed = false;
-      this.crouchHeld = false;
-      this.crouchPressed = false;
-      this.interactPressed = false;
-      this.respawnPressed = false;
-      this.cancelPressed = false;
-      this.helpPressed = false;
-      this.mutePressed = false;
-      this.journalPressed = false;
-      this.pageStep = 0;
-      this.rowStep = 0;
 
       this.onGamepadChange = null;
 
       // Virtual controller state (used only when playtest mode is enabled)
-      this.virtualMode = false;
       this.virtualState = this._emptyVirtualState();
       this._prevVirtual = {
         jump: false,
@@ -107,7 +132,7 @@
       };
     }
 
-    setVirtualMode(enabled) {
+    setVirtualMode(enabled: boolean) {
       this.virtualMode = !!enabled;
       this.resetVirtualInput();
       if (this.virtualMode) {
@@ -123,10 +148,10 @@
       }
     }
 
-    setVirtualInput(input: any = {}) {
+    setVirtualInput(input: Partial<InputManager['virtualState']> = {}) {
       const s = this.virtualState;
-      const clamp1 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
-      const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+      const clamp1 = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+      const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
       s.moveX = clamp1(input.moveX);
       s.moveZ = clamp1(input.moveZ);
       s.lookX = clamp1(input.lookX);
@@ -143,16 +168,22 @@
       s.journal = !!input.journal;
     }
 
-    keyLabel(action) {
+    keyLabel(action: string) {
       const code = this.bindings?.[action] || action;
-      const names = { BracketLeft: '[', BracketRight: ']', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+      const names: Record<string, string> = { BracketLeft: '[', BracketRight: ']', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
         ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl' };
       return names[code] || code.replace(/^(Key|Digit)/, '');
     }
 
     bindSettings() {
       const dialog = this.settings = document.querySelector<HTMLDialogElement>('#settings');
+      if (!dialog) throw new Error('Missing controls dialog');
       const invert = dialog.querySelector('input'), status = dialog.querySelector('output');
+      const list = dialog.querySelector('.bindings');
+      const reset = dialog.querySelector<HTMLButtonElement>('.reset-controls');
+      const done = dialog.querySelector<HTMLButtonElement>('.settings-done');
+      const open = document.getElementById('btn-settings');
+      if (!invert || !status || !list || !reset || !done || !open) throw new Error('Incomplete controls dialog');
       const groups = {
         Movement: { KeyW: 'Forward', KeyS: 'Backward', KeyA: 'Left', KeyD: 'Right', Space: 'Jump', ShiftLeft: 'Crouch / slide' },
         Camera: { ArrowUp: 'Look up', ArrowDown: 'Look down', ArrowLeft: 'Look left', ArrowRight: 'Look right' },
@@ -189,7 +220,7 @@
           button.setAttribute('aria-pressed', String(listening === code));
         }
         for (const el of document.querySelectorAll<HTMLElement>('[data-keys]')) {
-          const text = el.dataset.keys.replace(/\{(\w+)\}/g, (_, code) => this.keyLabel(code));
+          const text = (el.dataset.keys ?? '').replace(/\{(\w+)\}/g, (_, code) => this.keyLabel(code));
           if (el.tagName === 'BUTTON') el.title = text;
           else el.textContent = text;
         }
@@ -217,10 +248,10 @@
           buttons.set(code, button);
           section.append(row);
         }
-        dialog.querySelector('.bindings').append(section);
+        list.append(section);
       }
       invert.onchange = save;
-      dialog.querySelector<HTMLButtonElement>('.reset-controls').onclick = () => {
+      reset.onclick = () => {
         this.bindings = defaults();
         invert.checked = false;
         save();
@@ -241,10 +272,10 @@
           if (other) this.bindings[other] = this.bindings[listening];
           this.bindings[listening] = e.code;
           save();
-          if (other && other !== listening && status.textContent.startsWith('Saved')) status.textContent = 'Keys swapped and saved';
+          if (other && other !== listening && status.textContent?.startsWith('Saved')) status.textContent = 'Keys swapped and saved';
         }
       };
-      document.getElementById('btn-settings').onclick = () => {
+      open.onclick = () => {
         if (document.pointerLockElement) document.exitPointerLock();
         this.keys = {};
         this.prevKeys = {};
@@ -255,7 +286,7 @@
         refresh();
         dialog.showModal();
       };
-      dialog.querySelector<HTMLButtonElement>('.settings-done').onclick = () => dialog.close();
+      done.onclick = () => dialog.close();
       refresh();
     }
 
@@ -348,7 +379,7 @@
       this._touchInteractQueued = true;
     }
 
-    setPlayerContext(horizSpeed) {
+    setPlayerContext(horizSpeed: number) {
       this.playerHorizSpeed = horizSpeed || 0;
     }
 
@@ -369,7 +400,7 @@
       if (this._stickBaseEl) this._stickBaseEl.classList.remove('active');
     }
 
-    _showTouchRipple(x, y, isCrouch = false) {
+    _showTouchRipple(x: number, y: number, isCrouch = false) {
       if (!this._rippleEl) return;
       this._rippleEl.style.left = `${x}px`;
       this._rippleEl.style.top = `${y}px`;
@@ -386,7 +417,7 @@
       }
     }
 
-    _updateStickVisual(anchorX, anchorY, dx, dy) {
+    _updateStickVisual(anchorX: number, anchorY: number, dx: number, dy: number) {
       if (!this._stickBaseEl || !this._stickKnobEl) return;
       this._stickBaseEl.style.left = `${anchorX}px`;
       this._stickBaseEl.style.top = `${anchorY}px`;
@@ -394,7 +425,7 @@
       this._stickKnobEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
     }
 
-    _reanchorStickAfterJump(mt, now) {
+    _reanchorStickAfterJump(mt: Stick, now: number) {
       const MOVE_RADIUS = this._touchMoveRadius || 46;
       const MOVING_MAG_THRESHOLD = this._touchMovingMagThreshold || 0.28;
       const dirLen = Math.hypot(mt.lockedX, mt.lockedZ);
@@ -703,7 +734,7 @@
         { passive: false }
       );
 
-      const endTouch = (e) => {
+      const endTouch = (e: TouchEvent) => {
         for (let i = 0; i < e.changedTouches.length; i++) {
           const t = e.changedTouches[i];
 
@@ -726,11 +757,11 @@
       this.canvas.addEventListener('touchcancel', endTouch, { passive: true });
     }
 
-    _keyJustPressed(code) {
+    _keyJustPressed(code: string) {
       return !!this.keys[code] && !this.prevKeys[code];
     }
 
-    _applyDeadzone(x, y, dz = 0.15) {
+    _applyDeadzone(x: number, y: number, dz = 0.15) {
       const mag = Math.hypot(x, y);
       if (mag < dz) return { x: 0, y: 0 };
       const scaled = Math.min(1, (mag - dz) / (1 - dz));
@@ -738,7 +769,7 @@
       return { x: (x / mag) * curved, y: (y / mag) * curved };
     }
 
-    poll(dt) {
+    poll(dt: number) {
       if (this.virtualMode) {
         const s = this.virtualState;
         const p = this._prevVirtual;
@@ -833,8 +864,9 @@
       let gp = this.gamepadIndex !== null ? gamepads[this.gamepadIndex] : null;
       if (!gp) {
         for (let i = 0; i < gamepads.length; i++) {
-          if (gamepads[i] && gamepads[i].connected) {
-            gp = gamepads[i];
+          const candidate = gamepads[i];
+          if (candidate?.connected) {
+            gp = candidate;
             this.gamepadIndex = gp.index;
             if (!this.gamepadConnected) {
               this.gamepadConnected = true;
@@ -861,8 +893,8 @@
         lookX += rs.x * gpLookSpeed;
         lookY += rs.y * gpLookSpeed * 0.82;
 
-        const btn = (idx) => !!(gp.buttons[idx] && (gp.buttons[idx].pressed || gp.buttons[idx].value > 0.35));
-        const btnJust = (idx) => btn(idx) && !this.prevGpButtons[idx];
+        const btn = (idx: number) => !!(gp.buttons[idx] && (gp.buttons[idx].pressed || gp.buttons[idx].value > 0.35));
+        const btnJust = (idx: number) => btn(idx) && !this.prevGpButtons[idx];
 
         if (gp.buttons.some((b) => b && b.pressed)) {
           this.lastInputMode = 'gamepad';
@@ -972,5 +1004,6 @@
     }
   }
 
-  window.QuietAscent.InputManager = InputManager;
-})();
+  return InputManager;
+}
+window.QuietAscent.InputManager = createControlsModule();

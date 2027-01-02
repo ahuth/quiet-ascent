@@ -2,17 +2,72 @@
 // nobody uses. Everything is made from walls with openings in them, so a doorway that can be
 // seen is a doorway that can be walked through, and floors and steps take their heights from the
 // ground. Measurements are metres from the middle of a building: x along it, z out of its front.
-(function (QA) {
+function createBuildingsModule(QA: Window['QuietAscent']) {
   const V = THREE.Vector3, { Builder } = QA.Features;
-  const INK = {
+  const INK: Record<string, number> = {
     red: 0xa9462f, blue: 0x5b8296, ochre: 0xc48f45, cream: 0xe9dcc0, wood: 0xa97a4e, dark: 0x5d4334, grey: 0x8f877b, old: 0x7b7468, stone: 0x8b8a90, iron: 0x3f444a,
     slate: 0x4e6069, green: 0x4f6b4c, rust: 0x9c5535, paper: 0xf2e6c8, white: 0xf3efe2, pine: 0xd0a265, cloth: 0x8c4b45, khaki: 0xa99a6a, night: 0x2b3038, yellow: 0xe0ac3c, teal: 0x3e7f7c, rose: 0xcf7f76,
   };
-  const ink = tone => typeof tone === 'string' ? INK[tone] : tone;
-  const channels = n => [n >> 16, n >> 8 & 255, n & 255].map(v => v / 255);
+  type Tone = keyof typeof INK | number;
+  const ink = (tone: Tone) => typeof tone === 'string' ? INK[tone] : tone;
+  const channels = (n: number) => [n >> 16, n >> 8 & 255, n & 255].map(v => v / 255);
+
+  interface SiteMaterials {
+    boards: THREE.Material;
+    shingles: THREE.Material;
+    plain: THREE.Material;
+    [key: string]: THREE.Material;
+  }
+  interface SiteSpec { at: [number, number]; yaw?: number; lift?: number; size: [number, number] }
+  interface SiteWorld {
+    textures: unknown;
+    matBark: THREE.Material;
+    solids: { box(x: number, y: number, z: number, w: number, h: number, d: number, yaw: number, tilt: number, roll: number): void; round(x: number, z: number, r: number, y0: number, y1: number): void; limb(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number): void };
+    faces: { box(x: number, y: number, z: number, w: number, h: number, d: number, yaw: number, tilt: number, roll: number, look: string, mesh: THREE.Mesh | null): void };
+  }
+  interface SiteLevel {
+    boardMaterials?: SiteMaterials;
+    cameraOccluders: THREE.Object3D[];
+    _sharedSmokeGeo: THREE.BufferGeometry;
+    chimneySmoke: { mesh: THREE.Object3D; origin: THREE.Vector3; offset: number }[];
+    finds?: Record<string, { position: THREE.Vector3; reach: number; sheet: THREE.Vector3 }>;
+    pictures?: { id: string; mesh: THREE.Mesh }[];
+    updateYardSwing?: (dt: number, feet: THREE.Vector3, velocity: THREE.Vector3, height: number) => void;
+    sites?: Record<string, Site>;
+  }
+  interface SiteBuildCtx {
+    world: SiteWorld;
+    level: SiteLevel;
+    scene: THREE.Scene;
+    builder: {
+      registry: { register(entry: Record<string, unknown>): void };
+      mountExtruded(fn: () => THREE.Object3D, spec: Record<string, unknown>): unknown;
+      mountAir(obj: THREE.Object3D): THREE.Object3D;
+    };
+    ground(x: number, z: number): number;
+    add<T extends THREE.Object3D>(mesh: T): T;
+    limb(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, mat: THREE.Material, sides?: number, solid?: boolean): THREE.Mesh;
+    boulder(x: number, y: number, z: number, r: number, rand: () => number): THREE.Mesh;
+    powerLine(poles: [number, number, number?][]): void;
+    site(spec: SiteSpec): Site;
+    sign(at: THREE.Vector3, text: string, yaw: number, opts?: { hang?: THREE.Vector3 }): void;
+    cabinYard(spec: YardSpec): void;
+    plan: { homes?: { list: (SiteSpec & { id: string; make: HomeMaker })[]; yard: YardSpec; poles: [number, number, number?][] } };
+    auntsCabin(spec: SiteSpec): Site;
+    shutteredCabin(spec: SiteSpec): Site;
+    openCabin(spec: SiteSpec): Site;
+    ruinedCabin(spec: SiteSpec): Site;
+    rangerStation(spec: SiteSpec): Site;
+    toolShed(spec: SiteSpec): Site;
+    forgottenStation(spec: SiteSpec): Site;
+  }
+  type HomeMaker = 'auntsCabin' | 'shutteredCabin' | 'openCabin' | 'ruinedCabin' | 'rangerStation' | 'toolShed' | 'forgottenStation';
+  interface YardSpec { at: [number, number]; line: [[number, number], [number, number]]; swing: [number, number]; ring: [number, number] }
+  type WallOpening = [number, number, number, number, 'door' | 'window' | 'pane' | 'shuttered' | 'shut'];
+  type ShelfItem = [number, number, number?, Tone?];
 
   // Painted boards, shingles and plain things. st.x is how far the moss has got.
-  function materials(world) {
+  function materials(world: SiteWorld): SiteMaterials {
     if (!world.textures) return { boards: world.matBark, shingles: world.matBark, plain: world.matBark };
     const { paint } = QA, { face } = paint, finish = `c=mix(c,moss(p.xz+p.y),edge(n.y*.45+noise(p.xz*.9+p.y*.7)*.8+st.x-1.,.42,.06)*step(.01,st.x)); c=celSun(c,n,p,2.,1.,area);`;
     return {
@@ -27,22 +82,34 @@
 
   // One building's own ground plan. Nothing here knows where in the world it is.
   class Site {
-    [key: string]: any;
-    constructor(build, { at: [x, z], yaw = 0, lift = .3, size: [w, d] }) {
-      Object.assign(this, { build, x, z, yaw, c: Math.cos(yaw), s: Math.sin(yaw), w, d });
+    build: SiteBuildCtx;
+    x: number;
+    z: number;
+    yaw: number;
+    c: number;
+    s: number;
+    w: number;
+    d: number;
+    mats: SiteMaterials;
+    draws: boolean;
+    low: number;
+    y: number;
+
+    constructor(build: SiteBuildCtx, { at: [x, z], yaw = 0, lift = .3, size: [w, d] }: SiteSpec) {
+      this.build = build; this.x = x; this.z = z; this.yaw = yaw; this.c = Math.cos(yaw); this.s = Math.sin(yaw); this.w = w; this.d = d;
       this.mats = build.level.boardMaterials ??= materials(build.world);
       this.draws = !!build.world.textures;
       let high = -Infinity; this.low = Infinity;
       for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) { const g = this.ground(u * w / 2, v * d / 2); high = Math.max(high, g); this.low = Math.min(this.low, g); }
       this.y = high + lift; // The floor. It clears the highest ground under it.
     }
-    at(x, y, z) { return new V(this.x + x * this.c + z * this.s, this.y + y, this.z - x * this.s + z * this.c); }
-    ground(x, z) { return this.build.ground(this.x + x * this.c + z * this.s, this.z - x * this.s + z * this.c); }
+    at(x: number, y: number, z: number) { return new V(this.x + x * this.c + z * this.s, this.y + y, this.z - x * this.s + z * this.c); }
+    ground(x: number, z: number) { return this.build.ground(this.x + x * this.c + z * this.s, this.z - x * this.s + z * this.c); }
     get registry() { return this.build.builder.registry; }
 
     // `y` is the underside. All of these stop Ada unless they say `solid: false`.
-    box(x, y, z, w, h, d, tone, { mat = 'plain', moss = 0, turn = 0, tilt = 0, roll = 0, solid = true } : any = {}) {
-      const { solids, faces } = this.build.world, p = this.at(x, y + h / 2, z), place = [p.x, p.y, p.z, w, h, d, this.yaw + turn, tilt, roll];
+    box(x: number, y: number, z: number, w: number, h: number, d: number, tone: Tone, { mat = 'plain', moss = 0, turn = 0, tilt = 0, roll = 0, solid = true }: { mat?: string; moss?: number; turn?: number; tilt?: number; roll?: number; solid?: boolean } = {}) {
+      const { solids, faces } = this.build.world, p = this.at(x, y + h / 2, z), place: [number, number, number, number, number, number, number, number, number] = [p.x, p.y, p.z, w, h, d, this.yaw + turn, tilt, roll];
       if (solid) solids.box(...place);
       const mesh = this.draws ? new THREE.Mesh(tint(new THREE.BoxGeometry(w, h, d), tone, moss), this.mats[mat]) : null;
       faces.box(...place, [ink(tone), mat, moss].join(), mesh);
@@ -51,8 +118,8 @@
       mesh.rotation.set(tilt, this.yaw + turn, roll, 'YXZ');
       return this.build.add(mesh);
     }
-    round(x, y, z, r, h, tone, { top = r, sides = 10, tilt = 0, turn = 0, roll = 0, moss = 0, solid = true } : any = {}) {
-      const { solids, faces } = this.build.world, p = this.at(x, y + h / 2, z), wide = Math.max(r, top), place = [p.x, p.y, p.z, wide * 2, h, wide * 2, this.yaw + turn, tilt, roll];
+    round(x: number, y: number, z: number, r: number, h: number, tone: Tone, { top = r, sides = 10, tilt = 0, turn = 0, roll = 0, moss = 0, solid = true }: { top?: number; sides?: number; tilt?: number; turn?: number; roll?: number; moss?: number; solid?: boolean } = {}) {
+      const { solids, faces } = this.build.world, p = this.at(x, y + h / 2, z), wide = Math.max(r, top), place: [number, number, number, number, number, number, number, number, number] = [p.x, p.y, p.z, wide * 2, h, wide * 2, this.yaw + turn, tilt, roll];
       if (solid) { if (tilt || roll) solids.box(...place); else solids.round(p.x, p.z, wide, p.y - h / 2, p.y + h / 2); }
       const mesh = this.draws ? new THREE.Mesh(tint(new THREE.CylinderGeometry(top, r, h, sides), tone, moss), this.mats.plain) : null;
       faces.box(...place, [ink(tone), 'plain', moss].join(), mesh);
@@ -62,14 +129,14 @@
       return this.build.add(mesh);
     }
     // A bar between two points.
-    bar(a: [number, number, number], b: [number, number, number], r, tone, { sides = 6, moss = 0, to = r, solid = true } : any = {}) {
+    bar(a: [number, number, number], b: [number, number, number], r: number, tone: Tone, { sides = 6, moss = 0, to = r, solid = true }: { sides?: number; moss?: number; to?: number; solid?: boolean } = {}) {
       if (solid) this.build.world.solids.limb(this.at(...a), this.at(...b), r, to);
       if (!this.draws) return null;
       const mesh = this.build.limb(this.at(...a), this.at(...b), r, to, this.mats.plain, sides, false);
       tint(mesh.geometry, tone, moss);
       return mesh;
     }
-    sheet(points, tone, mat = 'boards', moss = 0) {
+    sheet(points: [number, number, number][], tone: Tone, mat = 'boards', moss = 0) {
       if (!this.draws) return;
       const g = new THREE.BufferGeometry(), at = points.map((p: [number, number, number]) => this.at(...p)), mid = at[0];
       g.setAttribute('position', new THREE.Float32BufferAttribute(at.flatMap(p => [p.x - mid.x, p.y - mid.y, p.z - mid.z]), 3));
@@ -80,18 +147,18 @@
       return this.build.add(mesh);
     }
     // For filling in: one plain body round something made of many parts.
-    solid(x, z, w, d, y0, y1, turn = 0) {
+    solid(x: number, z: number, w: number, d: number, y0: number, y1: number, turn = 0) {
       const p = this.at(x, 0, z);
       this.registry.register({ layer: 'structure', type: 'box', cx: p.x, cz: p.z, halfW: w / 2, halfD: d / 2, rotY: this.yaw + turn, minY: this.y + y0, maxY: this.y + y1, solid: true });
     }
-    screen(x, y, z, w, h, d, { turn = 0, tilt = 0 } : any = {}) {
+    screen(x: number, y: number, z: number, w: number, h: number, d: number, { turn = 0, tilt = 0 }: { turn?: number; tilt?: number } = {}) {
       if (!this.draws) return;
-      const mesh: any = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mats.plain);
+      const mesh = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mats.plain), { isWall: true });
       mesh.position.copy(this.at(x, y + h / 2, z)); mesh.rotation.set(tilt, this.yaw + turn, 0, 'YXZ');
-      mesh.updateMatrixWorld(true); mesh.isWall = true;
+      mesh.updateMatrixWorld(true);
       this.build.level.cameraOccluders.push(mesh);
     }
-    deck(x, z, w, d, { y = 0, tone = 'wood', moss = 0, visible = true } : any = {}) {
+    deck(x: number, z: number, w: number, d: number, { y = 0, tone = 'wood', moss = 0, visible = true }: { y?: number; tone?: Tone; moss?: number; visible?: boolean } = {}) {
       const p = this.at(x, y, z);
       this.build.builder.mountExtruded(() => new THREE.Group(), { type: 'box', x: p.x, z: p.z, topY: p.y, halfW: w / 2, halfD: d / 2, rotY: this.yaw, surface: 'wood', minDepth: .5, embed: .4 });
       if (!visible) return;
@@ -100,7 +167,7 @@
       this.box(x, this.low - this.y - .4, z, w - .15, this.y + y - .09 - this.low + .4, d - .15, 'stone', { moss: moss * .6, solid: false });
     }
     // Steps down from the edge of a floor to wherever the ground is. [x, z] is on the edge, and they run out along [dx, dz].
-    steps(x, z, [dx, dz], width = 1.8, tone = 'dark', y = 0) {
+    steps(x: number, z: number, [dx, dz]: [number, number], width = 1.8, tone: Tone = 'dark', y = 0) {
       for (let i = 1, top = y; i < 12; i++) {
         const u = x + dx * .42 * (i - .5), v = z + dz * .42 * (i - .5);
         if (this.ground(x + dx * .42 * i, z + dz * .42 * i) - this.y > top - .36) break;
@@ -113,16 +180,16 @@
 
     // A wall from a to b. Openings are [metres from a, width, bottom, top, kind]: a 'door' to walk through, a
     // 'window' with no glass left to hide the room behind it, a 'pane' that is lit, one that is 'shuttered', or a door that is 'shut'.
-    wall([ax, az], [bx, bz], h, { tone = 'wood', trim = 'dark', openings = [], moss = 0, y = 0, thick = .16, upto, inner } : any = {}) {
-      const len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len, turn = Math.atan2(-uz, ux), at = s => [ax + ux * s, az + uz * s];
+    wall([ax, az]: [number, number], [bx, bz]: [number, number], h: number, { tone = 'wood', trim = 'dark', openings = [], moss = 0, y = 0, thick = .16, upto, inner }: { tone?: Tone; trim?: Tone; openings?: WallOpening[]; moss?: number; y?: number; thick?: number; upto?: number; inner?: Tone } = {}) {
+      const len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len, turn = Math.atan2(-uz, ux), at = (s: number) => [ax + ux * s, az + uz * s];
       const end = upto ?? len;
-      const piece = (s0, s1, y0, y1, t = thick, ink = tone, out = 0, mat = 'boards') => {
+      const piece = (s0: number, s1: number, y0: number, y1: number, t = thick, c: Tone = tone, out = 0, mat = 'boards') => {
         s1 = Math.min(s1, end);
         if (s1 - s0 < .02 || y1 - y0 < .02) return;
         const [x, z] = at((s0 + s1) / 2);
-        this.box(x - uz * out, y + y0, z + ux * out, s1 - s0, y1 - y0, t, ink, { mat, turn, moss, solid: false }); // The barrier is the wall.
+        this.box(x - uz * out, y + y0, z + ux * out, s1 - s0, y1 - y0, t, c, { mat, turn, moss, solid: false }); // The barrier is the wall.
       };
-      const barrier = (s0, s1) => {
+      const barrier = (s0: number, s1: number) => {
         s1 = Math.min(s1, end);
         if (s1 - s0 < .05) return;
         const [x, z] = at((s0 + s1) / 2);
@@ -153,8 +220,8 @@
     }
 
     // A gable roof with its ridge along x. `sides` picks the slopes that are still up.
-    roof(x, z, w, d, y, pitch, { tone = 'slate', wall = 'wood', over = .5, moss = 0, sides = [1, -1], ends = [1, -1], along = 'x' } : any = {}) {
-      const rise = d / 2 * Math.tan(pitch), run = d / 2 + over, swap = along === 'z', P = (a, h, b) => swap ? [x + b, h, z + a] : [x + a, h, z + b];
+    roof(x: number, z: number, w: number, d: number, y: number, pitch: number, { tone = 'slate', wall = 'wood', over = .5, moss = 0, sides = [1, -1], ends = [1, -1], along = 'x' }: { tone?: Tone; wall?: Tone; over?: number; moss?: number; sides?: number[]; ends?: number[]; along?: string } = {}) {
+      const rise = d / 2 * Math.tan(pitch), run = d / 2 + over, swap = along === 'z', P = (a: number, h: number, b: number): [number, number, number] => swap ? [x + b, h, z + a] : [x + a, h, z + b];
       for (const end of ends) this.sheet([P(end * w / 2, y, -d / 2), P(end * w / 2, y, d / 2), P(end * w / 2, y + rise, 0)], wall, 'boards', moss);
       for (const side of sides) {
         const slope = run / Math.cos(pitch), h = y + rise - run * Math.tan(pitch) / 2, tilt = side * pitch, c = P(0, h, side * run / 2), turn = swap ? Math.PI / 2 : 0;
@@ -165,7 +232,7 @@
       if (sides.length === 2) { const c = P(0, y + rise, 0); this.box(c[0], y + rise + .05, c[2], swap ? .3 : w + over * 1.6, .1, swap ? w + over * 1.6 : .3, tone, { moss }); }
       return y + rise;
     }
-    chimney(x, z, top, { from = 0, w = .8, d = .8, smoke = false, moss = 0 } : any = {}) {
+    chimney(x: number, z: number, top: number, { from = 0, w = .8, d = .8, smoke = false, moss = 0 }: { from?: number; w?: number; d?: number; smoke?: boolean; moss?: number } = {}) {
       const rand = QA.seeded(this.x + x, this.z + z);
       for (let y = from, i = 0; y < top; y += .34, i++) this.box(x, y, z, w * (1 + .06 * rand()), .36, d * (1 + .06 * rand()), i % 3 === 1 ? 0x9a9690 : i % 2 ? 0x77777f : 'stone', { moss });
       this.box(x, top, z, w + .2, .12, d + .2, 'iron');
@@ -177,7 +244,7 @@
       }
     }
     // A lean roof on posts over a deck along the front.
-    porch(x, z, w, d, { y = 0, h = 2.5, tone = 'slate', rail = true, gap = 0, gapAt = 0, posts = 3, moss = 0, drop = .5, deck = 'wood', roof = true } : any = {}) {
+    porch(x: number, z: number, w: number, d: number, { y = 0, h = 2.5, tone = 'slate', rail = true, gap = 0, gapAt = 0, posts = 3, moss = 0, drop = .5, deck = 'wood', roof = true }: { y?: number; h?: number; tone?: Tone; rail?: boolean; gap?: number; gapAt?: number; posts?: number; moss?: number; drop?: number; deck?: Tone; roof?: boolean } = {}) {
       this.deck(x, z, w, d, { y, tone: deck, moss });
       const front = z + d / 2 - .12;
       for (let i = 0; i < posts; i++) {
@@ -195,31 +262,31 @@
     }
 
     // ------------------------------------------------------------- FURNITURE
-    table(x, z, w, d, { h = .76, tone = 'wood', turn = 0 } : any = {}) {
+    table(x: number, z: number, w: number, d: number, { h = .76, tone = 'wood', turn = 0 }: { h?: number; tone?: Tone; turn?: number } = {}) {
       this.box(x, h - .06, z, w, .06, d, tone, { turn });
       const c = Math.cos(turn), s = Math.sin(turn);
       for (const i of [-1, 1]) for (const j of [-1, 1]) { const a = i * (w / 2 - .08), b = j * (d / 2 - .08); this.box(x + a * c + b * s, 0, z - a * s + b * c, .07, h - .06, .07, 'dark', { turn }); }
       this.solid(x, z, w, d, 0, h, turn);
     }
-    chair(x, z, turn = 0, tone = 'dark') {
-      const c = Math.cos(turn), s = Math.sin(turn), P = (a, b) => [x + a * c + b * s, z - a * s + b * c];
+    chair(x: number, z: number, turn = 0, tone: Tone = 'dark') {
+      const c = Math.cos(turn), s = Math.sin(turn), P = (a: number, b: number) => [x + a * c + b * s, z - a * s + b * c];
       this.box(x, .42, z, .44, .05, .44, tone, { turn });
       const back = P(0, -.2); this.box(back[0], .47, back[1], .44, .5, .05, tone, { turn });
       for (const i of [-.18, .18]) for (const j of [-.18, .18]) { const p = P(i, j); this.box(p[0], 0, p[1], .05, .42, .05, tone, { turn }); }
       this.solid(x, z, .4, .4, 0, .9, turn);
     }
     // Shelves against a wall, with whatever is on them. They face +z before they are turned.
-    shelves(x, z, w, h, turn, fill, { rows = 4, tone = 'wood', moss = 0 } : any = {}) {
-      const c = Math.cos(turn), s = Math.sin(turn), rand = QA.seeded(this.x + x * 3, this.z + z * 3), P = (a, b) => [x + a * c + b * s, z - a * s + b * c];
+    shelves(x: number, z: number, w: number, h: number, turn: number, fill: (rand: () => number, row: number) => ShelfItem, { rows = 4, tone = 'wood', moss = 0 }: { rows?: number; tone?: Tone; moss?: number } = {}) {
+      const c = Math.cos(turn), s = Math.sin(turn), rand = QA.seeded(this.x + x * 3, this.z + z * 3), P = (a: number, b: number) => [x + a * c + b * s, z - a * s + b * c];
       for (const i of [-1, 1]) { const p = P(i * w / 2, 0); this.box(p[0], 0, p[1], .05, h, .34, tone, { turn, moss }); }
       for (let r = 0; r < rows; r++) {
         const y = .12 + (h - .3) * r / (rows - 1); this.box(x, y, z, w, .04, .34, tone, { turn, moss });
-        for (let u = -w / 2 + .12; u < w / 2 - .1;) { const it = fill(rand, r), p = P(u + it[0] / 2, 0); if (it[1]) this.box(p[0], y + .04, p[1], it[0] * .92, it[1], it[2] || .24, it[3], { turn }); u += it[0]; }
+        for (let u = -w / 2 + .12; u < w / 2 - .1;) { const it = fill(rand, r), p = P(u + it[0] / 2, 0); if (it[1] && it[3] !== undefined) this.box(p[0], y + .04, p[1], it[0] * .92, it[1], it[2] || .24, it[3], { turn }); u += it[0]; }
       }
       this.solid(x, z, w, .36, 0, h, turn);
     }
-    bunk(x, z, turn, { blanket = 'cloth', high = 2, bare = false, moss = 0 } : any = {}) {
-      const c = Math.cos(turn), s = Math.sin(turn), P = (a, b) => [x + a * c + b * s, z - a * s + b * c];
+    bunk(x: number, z: number, turn: number, { blanket = 'cloth', high = 2, bare = false, moss = 0 }: { blanket?: Tone; high?: number; bare?: boolean; moss?: number } = {}) {
+      const c = Math.cos(turn), s = Math.sin(turn), P = (a: number, b: number) => [x + a * c + b * s, z - a * s + b * c];
       for (let i = 0; i < high; i++) {
         const y = .38 + i * .95; this.box(x, y, z, .86, .1, 1.95, 'wood', { turn, moss });
         if (!bare || i === 0) this.box(x, y + .1, z, .78, .12, 1.85, bare ? 0xb9ab8d : 'white', { turn });
@@ -228,20 +295,20 @@
       for (const i of [-.42, .42]) for (const j of [-.97, .97]) { const p = P(i, j); this.box(p[0], 0, p[1], .07, .5 + (high - 1) * 1.15, .07, 'dark', { turn }); }
       this.solid(x, z, .86, 1.95, 0, .5 + (high - 1) * 1.1, turn);
     }
-    stove(x, z, pipe, { rusted = false } : any = {}) {
+    stove(x: number, z: number, pipe: number, { rusted = false }: { rusted?: boolean } = {}) {
       const tone = rusted ? 'rust' : 'night';
       this.round(x, .25, z, .34, .75, tone, { sides: 12 }); this.round(x, 1, z, .38, .06, tone, { sides: 12 }); this.box(x, .5, z + .32, .26, .26, .06, rusted ? 0x7c4630 : 'iron');
       for (const i of [-.2, .2]) for (const j of [-.2, .2]) this.box(x + i, 0, z + j, .05, .26, .05, tone);
       if (pipe) this.round(x, 1.05, z, .08, pipe - 1.05, tone, { sides: 8 });
       this.solid(x, z, .76, .76, 0, 1.1);
     }
-    crate(x, z, size, { y = 0, turn = 0, tone = 'pine', moss = 0, solid = true } : any = {}) {
+    crate(x: number, z: number, size: number, { y = 0, turn = 0, tone = 'pine', moss = 0, solid = true }: { y?: number; turn?: number; tone?: Tone; moss?: number; solid?: boolean } = {}) {
       this.box(x, y, z, size, size * .78, size * .8, tone, { mat: 'boards', turn, moss });
       for (const e of [-.42, .42]) { const c = Math.cos(turn), s = Math.sin(turn); this.box(x + e * size * c, y, z - e * size * s, .07, size * .8, size * .84, 'wood', { turn, moss }); }
       if (solid) this.solid(x, z, size, size * .8, y, y + size * .78, turn);
     }
-    woodpile(x, z, w, h, turn = 0, { roof = true, tone = 'pine' } : any = {}) {
-      const c = Math.cos(turn), s = Math.sin(turn), rand = QA.seeded(this.x + x, this.z + z), base = this.ground(x, z) - this.y, P = (a, b) => [x + a * c + b * s, z - a * s + b * c];
+    woodpile(x: number, z: number, w: number, h: number, turn = 0, { roof = true, tone = 'pine' }: { roof?: boolean; tone?: Tone } = {}) {
+      const c = Math.cos(turn), s = Math.sin(turn), rand = QA.seeded(this.x + x, this.z + z), base = this.ground(x, z) - this.y, P = (a: number, b: number) => [x + a * c + b * s, z - a * s + b * c];
       if (this.draws) for (let r = 0, y = .1; y < h; r++, y += .19) for (let u = -w / 2 + (r % 2 ? .1 : .2); u < w / 2 - .05; u += .21) {
         const p = P(u, (rand() - .5) * .08), rad = .085 + .03 * rand();
         this.round(p[0], base + y + .1 - .3, p[1], rad, .6, rand() < .5 ? tone : 0xb98a58, { sides: 6, tilt: Math.PI / 2, turn });
@@ -251,12 +318,12 @@
       this.solid(x, z, w + .2, .64, base - .4, base + h + .2, turn);
     }
     // Something to read: paper on a surface or a wall, and where Ada has to be to read it.
-    paper(id, x, y, z, w, h, { turn = 0, flat = true, tone = 'paper', reach = 1.9, read } : any = {}) {
+    paper(id: string, x: number, y: number, z: number, w: number, h: number, { turn = 0, flat = true, tone = 'paper', reach = 1.9, read }: { turn?: number; flat?: boolean; tone?: Tone; reach?: number; read?: [number, number, number] } = {}) {
       if (flat) this.box(x, y, z, w, .012, h, tone, { turn }); else this.box(x, y, z, w, h, .015, tone, { turn });
-      (this.build.level.finds ??= {})[id] = { position: this.at(...((read || [x, 0, z]) as [number, number, number])), reach, sheet: this.at(x, y, z) };
+      (this.build.level.finds ??= {})[id] = { position: this.at(...(read || [x, 0, z])), reach, sheet: this.at(x, y, z) };
     }
     // A picture on a wall, filled in once there is a landscape to take it of.
-    picture(id, x, y, z, w, h, turn = 0, frame = 'dark') {
+    picture(id: string, x: number, y: number, z: number, w: number, h: number, turn = 0, frame: Tone = 'dark') {
       const c = Math.cos(turn), s = Math.sin(turn);
       this.box(x, y - .04, z, w + .08, h + .08, .03, frame, { turn });
       if (!this.draws) return;
@@ -298,7 +365,7 @@
 
   // Two point masses at the knots. Each hangs from its own anchor, and the
   // plank keeps the knots a fixed distance apart even when one leads the other.
-  function yardSwing(frame, ropes, seat, length) {
+  function yardSwing(frame: THREE.Group, ropes: THREE.Mesh[], seat: THREE.Mesh, length: number) {
     const span = .6, up = new V(0, 1, 0);
     const ends = ropes.map(rope => ({
       rope, anchor: new V(rope.position.x, 0, 0), p: new V(rope.position.x, -length, 0),
@@ -309,7 +376,7 @@
     const across = new V(), back = new V(), basis = new THREE.Matrix4();
     let resting = true;
 
-    return (dt, feet, velocity, height) => {
+    return (dt: number, feet: THREE.Vector3, velocity: THREE.Vector3, height: number) => {
       player.subVectors(feet, frame.position);
       if (dt <= 0 || (resting && (Math.abs(player.x) > .83 || Math.abs(player.z) > .47))) return;
       const steps = Math.ceil(dt * 120), h = dt / steps, drag = Math.exp(-.65 * h);
@@ -375,24 +442,24 @@
     };
   }
 
-  function tint(g, tone, moss = 0) {
+  function tint(g: THREE.BufferGeometry, tone: Tone, moss = 0) {
     if (!g.attributes.position.array) return g;
     const n = g.attributes.position.count, c = channels(ink(tone)), color = new Float32Array(n * 3), st = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) { color[i * 3] = c[0]; color[i * 3 + 1] = c[1]; color[i * 3 + 2] = c[2]; st[i * 2] = moss; }
     g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(st, 2));
     return g;
   }
-  const books = (rand, row) => rand() < .16 ? [.14, 0] : rand() < .12 && row ? [.3, .2, .24, 'khaki'] : [.05 + .05 * rand(), .2 + .09 * rand(), .2, ['cloth', 'teal', 'khaki', 'night', 'rust', 'green'][rand() * 6 | 0]];
-  const files = rand => rand() < .1 ? [.12, 0] : [.09, .27, .26, ['khaki', 0xb9a678, 0x8d9a86, 0xc9b48a][rand() * 4 | 0]];
-  const stores = (rand, row) => rand() < .25 ? [.18, 0] : row === 0 ? [.36, .28, .28, rand() < .5 ? 'pine' : 'rust'] : [.16, .17 + .1 * rand(), .16, ['rust', 'teal', 'cream', 'yellow', 'iron'][rand() * 5 | 0]];
-  const few = (rand, row) => rand() < .72 ? [.22, 0] : stores(rand, row);
+  const books = (rand: () => number, row: number): ShelfItem => rand() < .16 ? [.14, 0] : rand() < .12 && row ? [.3, .2, .24, 'khaki'] : [.05 + .05 * rand(), .2 + .09 * rand(), .2, ['cloth', 'teal', 'khaki', 'night', 'rust', 'green'][rand() * 6 | 0]];
+  const files = (rand: () => number): ShelfItem => rand() < .1 ? [.12, 0] : [.09, .27, .26, ['khaki', 0xb9a678, 0x8d9a86, 0xc9b48a][rand() * 4 | 0]];
+  const stores = (rand: () => number, row: number): ShelfItem => rand() < .25 ? [.18, 0] : row === 0 ? [.36, .28, .28, rand() < .5 ? 'pine' : 'rust'] : [.16, .17 + .1 * rand(), .16, ['rust', 'teal', 'cream', 'yellow', 'iron'][rand() * 5 | 0]];
+  const few = (rand: () => number, row: number): ShelfItem => rand() < .72 ? [.22, 0] : stores(rand, row);
 
   Object.assign(Builder.prototype, {
-    site(spec) { return new Site(this, spec); },
+    site(this: SiteBuildCtx, spec: SiteSpec) { return new Site(this, spec); },
 
     // The one in use. Somebody is replacing the boards on its porch.
-    auntsCabin(spec) {
-      const S = this.site(spec), { w, d, h } = S, H = 2.6, wall = { tone: 'red', trim: 'cream' }, front = d / 2, side = w / 2;
+    auntsCabin(this: SiteBuildCtx, spec: SiteSpec) {
+      const S = this.site(spec), { w, d } = S, H = 2.6, wall = { tone: 'red', trim: 'cream' }, front = d / 2, side = w / 2;
       S.deck(0, 0, w, d);
       S.wall([-side, front], [side, front], H, { ...wall, inner: 'green', openings: [[w / 2, .95, 0, 2.05, 'shut'], [1.45, 1, .95, 1.9, 'pane'], [w - 1.45, 1, .95, 1.9, 'pane']] });
       S.wall([side, front], [side, -front], H, { ...wall, openings: [[d / 2, 1, .95, 1.9, 'pane']] });
@@ -419,7 +486,7 @@
       return S;
     },
 
-    shutteredCabin(spec) {
+    shutteredCabin(this: SiteBuildCtx, spec: SiteSpec) {
       const S = this.site(spec), { w, d } = S, H = 2.5, wall = { tone: 'blue', trim: 'white', inner: 'teal' }, f = d / 2, e = w / 2;
       S.deck(0, 0, w, d);
       S.wall([-e, f], [e, f], H, { ...wall, openings: [[1.7, .95, 0, 2, 'shut'], [w - 1.6, 1.2, .9, 1.9, 'shuttered']] });
@@ -438,7 +505,7 @@
     },
 
     // Nobody has closed this one up. The porch roof has come down on one side and the door is off.
-    openCabin(spec) {
+    openCabin(this: SiteBuildCtx, spec: SiteSpec) {
       const S = this.site(spec), { w, d } = S, H = 2.5, wall = { tone: 'ochre', trim: 'cream', moss: .25 }, f = d / 2, e = w / 2;
       S.deck(0, 0, w, d, { tone: 'grey' });
       S.wall([-e, f], [e, f], H, { ...wall, openings: [[w / 2, 1.3, 0, 2.1, 'door'], [1.15, .9, .9, 1.85, 'window'], [w - 1.15, .9, .9, 1.85, 'window']] });
@@ -456,7 +523,7 @@
       S.solid(2.05, f + 1, 1.2, 1.6, 0, 1.9);
       S.box(e + .35, S.ground(e + .4, f - 1) - S.y - .1, f - 1, .07, 2, .95, 'teal', { roll: .22, moss: .2 }); // The door
       // The door frame has somebody's summers on it.
-      for (const [y, t] of [[1.02, 'night'], [1.1, 'rust'], [1.17, 'night'], [1.21, 'teal'], [1.27, 'rust'], [1.33, 'night'], [1.36, 'teal'], [1.46, 'teal']]) S.box(.655, y, f, .012, .016, .17, t);
+      for (const [y, t] of [[1.02, 'night'], [1.1, 'rust'], [1.17, 'night'], [1.21, 'teal'], [1.27, 'rust'], [1.33, 'night'], [1.36, 'teal'], [1.46, 'teal']] as [number, Tone][]) S.box(.655, y, f, .012, .016, .17, t);
       S.paper('marks', .7, 1.2, f - .11, .05, .05, { flat: false, tone: 'cream', read: [.35, 0, f - .2], reach: 1.3 });
       S.bunk(e - .6, -f + 1.2, 0, { bare: true }); S.bunk(-e + 1.7, -f + .6, Math.PI / 2, { bare: true, high: 1 });
       S.table(.9, .75, 1.1, .7, { tone: 'grey', turn: .1 }); S.chair(1.0, 1.35, Math.PI + .2, 'grey');
@@ -465,7 +532,7 @@
       return S;
     },
 
-    ruinedCabin(spec) {
+    ruinedCabin(this: SiteBuildCtx, spec: SiteSpec) {
       const S = this.site(spec), { w, d } = S, f = d / 2, e = w / 2, moss = .55;
       S.deck(0, 0, w, d, { tone: 'old', moss: .5 });
       S.wall([e, -f], [-e, -f], 1.5, { tone: 'old', trim: 'old', moss, upto: 2.6 }); S.wall([-e, f], [-e, -f], .55, { tone: 'old', moss, upto: 2.2 });
@@ -478,11 +545,11 @@
     },
 
     // What stands between the cabins: a line of washing, a swing and somewhere to sit round.
-    cabinYard({ at, line, swing, ring }) {
-      const S = this.site({ at, size: [1, 1], lift: 0 }), local = ([x, z]) => [x - at[0], z - at[1]], foot = (x, z) => S.ground(x, z) - S.y;
+    cabinYard(this: SiteBuildCtx, { at, line, swing, ring }: YardSpec) {
+      const S = this.site({ at, size: [1, 1], lift: 0 }), local = ([x, z]: [number, number]): [number, number] => [x - at[0], z - at[1]], foot = (x: number, z: number) => S.ground(x, z) - S.y;
       const [a, b] = line.map(local);
       for (const [x, z] of [a, b]) { S.bar([x, foot(x, z) - .4, z], [x, foot(x, z) + 2, z], .06, 'dark'); }
-      const P = (t): [number, number, number] => [a[0] + (b[0] - a[0]) * t, foot(a[0], a[1]) * (1 - t) + foot(b[0], b[1]) * t + 1.92 - .35 * Math.sin(Math.PI * t), a[1] + (b[1] - a[1]) * t], turn = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+      const P = (t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, foot(a[0], a[1]) * (1 - t) + foot(b[0], b[1]) * t + 1.92 - .35 * Math.sin(Math.PI * t), a[1] + (b[1] - a[1]) * t], turn = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
       for (let i = 0; i < 8; i++) S.bar(P(i / 8), P((i + 1) / 8), .012, 'cream', { sides: 3 });
       for (const [t, wide, long, tone] of [[.2, .7, .62, 'white'], [.36, .44, .8, 'teal'], [.5, .3, .34, 'rose'], [.62, .8, .55, 'yellow'], [.8, .5, .7, 'cloth']] as [number, number, number, string][]) { const p = P(t); S.box(p[0], p[1] - long, p[2], wide, long, .02, tone, { turn, solid: false }); }
       const [sx, sz] = local(swing), y = foot(sx, sz);
@@ -506,14 +573,14 @@
         this.scene.add(frame);
         this.level.updateYardSwing = yardSwing(frame, ropes, seat, length);
       }
-      const [rx, rz] = local(ring), q = foot(rx, rz), rand = QA.seeded(...ring);
+      const [rx, rz] = local(ring), q = foot(rx, rz), rand = QA.seeded(ring[0], ring[1]);
       for (let i = 0; i < 9; i++) { const t = i / 9 * 6.283; if (S.draws) this.boulder(at[0] + rx + Math.cos(t) * .75, S.y + q + .05, at[1] + rz + Math.sin(t) * .75, .2, rand); }
       S.round(rx, q - .05, rz, .6, .08, 'night', { sides: 9 }); S.solid(rx, rz, 1.6, 1.6, q - .4, q + .3);
       for (const t of [.4, 2.3, 4.4]) { const x = rx + Math.cos(t) * 2.1, z = rz + Math.sin(t) * 2.1, g = foot(x, z); S.round(x, g - .2, z, .27, .62, 'dark', { sides: 9 }); S.round(x, g + .42, z, .25, .02, 'pine', { sides: 9 }); S.solid(x, z, .5, .5, g - .5, g + .44); }
     },
 
     // ------------------------------------------------------- RANGER STATION
-    rangerStation(spec) {
+    rangerStation(this: SiteBuildCtx, spec: SiteSpec) {
       const S = this.site(spec), H = 3, wall = { tone: 'red', trim: 'cream' }, inside = { tone: 'pine', trim: 'dark', thick: .12 };
       // The long house: front office, records, bunk room. x runs from -9 to 9, and the front is at z 3.5.
       S.deck(0, 0, 18, 7);
@@ -551,7 +618,7 @@
       for (let i = 0; i < 5; i++) { S.box(-8.2 + i * .42, 1.72, 3.38, .06, .12, .12, 'dark'); if (i !== 2) S.box(-8.2 + i * .42, .85, 3.3, .32, .9, .12, ['green', 'khaki', 'yellow', 'green', 'cloth'][i]); }
       S.picture('crew', -3.9, 1.35, -3.38, .78, .54, 0); S.picture('split', -2.75, 1.32, -3.38, .78, .54, 0); S.picture('before', -6.9, 1.4, -3.38, .72, .5, 0);
       (this.level.finds ??= {}).district = { position: S.at(-7.9, 0, 2.1), reach: 1.3, sheet: S.at(-8.9, 1.6, 1.9) };
-      for (const [id, x] of [['crew', -3.9], ['split', -2.75], ['before', -6.9]]) (this.level.finds ??= {})[id] = { position: S.at(x, 0, -2.5), reach: 1.25, sheet: S.at(x, 1.5, -3.3) };
+      for (const [id, x] of [['crew', -3.9], ['split', -2.75], ['before', -6.9]] as [string, number][]) (this.level.finds ??= {})[id] = { position: S.at(x, 0, -2.5), reach: 1.25, sheet: S.at(x, 1.5, -3.3) };
       // Records.
       S.shelves(1.2, -3.15, 3.1, 2.2, 0, files, { rows: 5 }); S.shelves(-1.3, 2.2, 2.2, 2.2, Math.PI / 2, books, { rows: 5 });
       for (const z of [-2.7, -2.1, -1.5]) { S.box(2.66, 0, z, .5, 1.35, .56, 'slate'); for (const y of [.15, .58, 1]) S.box(2.4, y + .14, z, .03, .04, .2, 'cream'); } S.solid(2.66, -2.1, .5, 1.8, 0, 1.35);
@@ -590,7 +657,7 @@
       return S;
     },
 
-    toolShed(spec) {
+    toolShed(this: SiteBuildCtx, spec: SiteSpec) {
       const S = this.site(spec), { w, d } = S, H = 2.3, f = d / 2, e = w / 2, wall = { tone: 'grey', trim: 'dark' };
       S.deck(0, 0, w, d, { tone: 'grey' }); S.wall([-e, f], [e, f], H, { ...wall, openings: [[w / 2, 2.1, 0, 2.05, 'door']] }); S.wall([e, f], [e, -f], H, wall); S.wall([e, -f], [-e, -f], H, wall); S.wall([-e, -f], [-e, f], H, wall);
       S.roof(0, 0, w, d, H, .5, { tone: 'rust', wall: 'grey' }); S.steps(0, f, [0, 1], 2.1);
@@ -605,7 +672,7 @@
 
     // ----------------------------------------------------- THE OTHER STATION
     // One room and a lean-to. The back half of the roof has come down and the wood is coming up through the floor.
-    forgottenStation(spec) {
+    forgottenStation(this: SiteBuildCtx, spec: SiteSpec) {
       const S = this.site(spec), { w, d } = S, H = 2.5, f = d / 2, e = w / 2, moss = .62, wall = { tone: 'old', trim: 0x6a6258, moss };
       S.deck(0, 0, w, d, { tone: 'old', moss: .4 });
       S.wall([-e, f], [e, f], H, { ...wall, openings: [[w / 2 + .6, 1.35, 0, 2.1, 'door'], [1.5, 1.1, .9, 1.9, 'window']] });
@@ -625,18 +692,18 @@
       S.round(-1.2, .76, 1.4, .05, .1, 'cream', { sides: 8 }); S.stove(e - .6, .55, 2.4, { rusted: true }); S.shelves(-e + .28, -.9, 1.5, 1.8, Math.PI / 2, few, { rows: 4, tone: 'old', moss: .2 });
       S.bunk(e - .55, 1.55, 0, { bare: true, high: 1, moss: .3 });
       S.picture('rangers', .35 - 1.0, 1.35, f - .11, .62, .44, Math.PI, 'old'); (this.level.finds ??= {}).rangers = { position: S.at(-.55, 0, f - .8), reach: 1.25, sheet: S.at(-.65, 1.5, f - .2) };
-      const rand = QA.seeded(spec.at[0], spec.at[1]), P = (x, z) => S.at(x, 0, z);
+      const rand = QA.seeded(spec.at[0], spec.at[1]);
       // A mast on the corner, and what is left of its wire.
       const my = S.ground(e + .9, f - .8) - S.y; S.bar([e + .9, my - .5, f - .8], [e + 1.2, my + 6.4, f - 1], .09, 'old', { to: .05, moss: .4 }); S.bar([e + 1.18, my + 6.1, f - 1.5], [e + 1.18, my + 6.1, f - .5], .03, 'rust'); S.bar([e + 1.18, my + 6, f - 1], [e + .1, top, 0], .012, 'iron', { sides: 3 });
-      for (let i = 0; i < 9; i++) { const a = rand() * 6.28, r = 4.6 + rand() * 1.6, p = [Math.cos(a) * r, Math.sin(a) * r * .8], y = S.ground(...p) - S.y; if (p[1] < 2) S.box(p[0], y - .03, p[1], .2, .05, 1 + rand(), 'old', { turn: rand() * 3, moss: .7 }); }
+      for (let i = 0; i < 9; i++) { const a = rand() * 6.28, r = 4.6 + rand() * 1.6, p: [number, number] = [Math.cos(a) * r, Math.sin(a) * r * .8], y = S.ground(p[0], p[1]) - S.y; if (p[1] < 2) S.box(p[0], y - .03, p[1], .2, .05, 1 + rand(), 'old', { turn: rand() * 3, moss: .7 }); }
       return S;
     },
 
     // A painted board with a name on it: on two posts, or hung where it is told to.
-    sign(at, text, yaw, { hang } : any = {}) {
+    sign(this: SiteBuildCtx, at: THREE.Vector3, text: string, yaw: number, { hang }: { hang?: THREE.Vector3 } = {}) {
       if (!this.world.textures) return;
       const canvas = document.createElement('canvas'), wide = Math.max(1.6, text.length * .155); canvas.width = Math.round(wide * 260); canvas.height = 104;
-      const ctx = canvas.getContext('2d'), W = canvas.width, rand = QA.seeded(text.length, W);
+      const ctx = window.QuietAscent.canvas2D(canvas), W = canvas.width, rand = QA.seeded(text.length, W);
       ctx.fillStyle = '#4b3324'; ctx.fillRect(0, 0, W, 104);
       for (let i = 0; i < 60; i++) { ctx.fillStyle = i % 2 ? '#ffdc9416' : '#2a170c2c'; ctx.fillRect(0, rand() * 104, W, 1 + rand() * 2); }
       ctx.strokeStyle = '#f0dfb4'; ctx.lineWidth = 3; ctx.strokeRect(8, 8, W - 16, 88);
@@ -646,7 +713,7 @@
       board.position.copy(hang || at); if (!hang) board.position.y += 1.5; board.rotation.y = yaw; this.scene.add(board);
     },
 
-    buildHomes() {
+    buildHomes(this: SiteBuildCtx) {
       const { homes } = this.plan;
       if (!homes) return;
       this.level.sites = {};
@@ -656,5 +723,6 @@
     },
   });
 
-  QA.Site = Object.assign(Site, { tint });
-})(window.QuietAscent);
+  return Object.assign(Site, { tint });
+}
+window.QuietAscent.Site = createBuildingsModule(window.QuietAscent);

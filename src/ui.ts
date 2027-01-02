@@ -1,47 +1,122 @@
 // Minimal HUD, Field Notes, Interactive Trail Map & Vista Overlays
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createUIModule() {
+
+  interface UIInputLike {
+    keyLabel(code: string): string;
+  }
+  interface UIJournalLike {
+    open: boolean;
+    show(page?: string | null): void;
+  }
+  interface HintItem {
+    prefix?: string;
+    key?: string;
+    label: string;
+  }
+  interface ToastItem {
+    message: string;
+    key: string;
+    page: string | null;
+    left: number;
+  }
+  interface NoteData {
+    title: string;
+    heading?: string;
+    body: string;
+    signature?: string;
+    picture?: HTMLElement;
+    sketch?: boolean;
+  }
+  interface MapBoardData {
+    id?: string;
+    read?: boolean;
+    trailMap?: { display(page: number, board?: MapBoardData): void; step(delta: number): void };
+    locationTag?: string;
+    elevTag?: string;
+    markerTransform?: string;
+    note?: NoteData;
+    notePin?: { x: number; y: number; rot: number };
+  }
+
+  const byId = (id: string) => document.getElementById(id)!;
 
   class UIManager {
-    [key: string]: any;
-    constructor(input) {
+    input: UIInputLike;
+    hud: HTMLElement;
+    fadeOverlay: HTMLElement;
+    cinemaTop: HTMLElement;
+    cinemaBottom: HTMLElement;
+    gamepadBadge: HTMLElement;
+    btnMute: HTMLElement;
+    btnHelp: HTMLElement;
+    btnJournal: HTMLElement;
+    noteHeading: HTMLElement;
+    saveToast: HTMLElement;
+    saveToastMark: HTMLElement;
+    saveToastText: HTMLElement;
+    controlHint: HTMLElement;
+    _lastControlHintKey: string;
+    noteModal: HTMLElement;
+    noteTitle: HTMLElement;
+    noteBody: HTMLElement;
+    noteSignature: HTMLElement;
+    noteCloseBtn: HTMLElement;
+    mapModal: HTMLElement;
+    mapLocationTag: HTMLElement | null;
+    mapElevTag: HTMLElement | null;
+    mapYouAreHere: HTMLElement | null;
+    mapPinnedNote: HTMLElement;
+    pinnedNoteTitle: HTMLElement | null;
+    pinnedNoteCta: HTMLElement | null;
+    mapCloseBtn: HTMLElement;
+    activeMapData: MapBoardData | null;
+    helpModal: HTMLElement;
+    helpCloseBtn: HTMLElement;
+    toasts: ToastItem[];
+    toast: ToastItem | null;
+    noteOpen: boolean;
+    afterNote: (() => void) | null;
+    mapOpen: boolean;
+    helpOpen: boolean;
+    journal: UIJournalLike | null;
+
+    constructor(input: UIInputLike) {
       this.input = input;
-      this.hud = document.getElementById('hud');
-      this.fadeOverlay = document.getElementById('fade-overlay');
-      this.cinemaTop = document.getElementById('cinema-top');
-      this.cinemaBottom = document.getElementById('cinema-bottom');
+      this.hud = byId('hud');
+      this.fadeOverlay = byId('fade-overlay');
+      this.cinemaTop = byId('cinema-top');
+      this.cinemaBottom = byId('cinema-bottom');
 
-      this.gamepadBadge = document.getElementById('gamepad-badge');
-      this.btnMute = document.getElementById('btn-mute');
-      this.btnHelp = document.getElementById('btn-help');
-      this.btnJournal = document.getElementById('btn-journal');
-      this.noteHeading = document.getElementById('note-heading');
+      this.gamepadBadge = byId('gamepad-badge');
+      this.btnMute = byId('btn-mute');
+      this.btnHelp = byId('btn-help');
+      this.btnJournal = byId('btn-journal');
+      this.noteHeading = byId('note-heading');
 
-
-      this.saveToast = document.getElementById('save-toast');
-      this.saveToastMark = this.saveToast.querySelector('.toast-flame');
-      this.saveToastText = document.getElementById('save-toast-text');
-      this.controlHint = document.getElementById('control-hint');
+      this.saveToast = byId('save-toast');
+      this.saveToastMark = this.saveToast.querySelector('.toast-flame') as HTMLElement;
+      this.saveToastText = byId('save-toast-text');
+      this.controlHint = byId('control-hint');
       this._lastControlHintKey = '';
 
-      this.noteModal = document.getElementById('note-modal');
-      this.noteTitle = document.getElementById('note-title');
-      this.noteBody = document.getElementById('note-body');
-      this.noteSignature = document.getElementById('note-signature');
-      this.noteCloseBtn = document.getElementById('note-close-btn');
+      this.noteModal = byId('note-modal');
+      this.noteTitle = byId('note-title');
+      this.noteBody = byId('note-body');
+      this.noteSignature = byId('note-signature');
+      this.noteCloseBtn = byId('note-close-btn');
 
-      this.mapModal = document.getElementById('map-modal');
+      this.mapModal = byId('map-modal');
       this.mapLocationTag = document.getElementById('map-location-tag');
       this.mapElevTag = document.getElementById('map-elev-tag');
       this.mapYouAreHere = document.getElementById('map-you-are-here');
-      this.mapPinnedNote = document.getElementById('map-pinned-note');
+      this.mapPinnedNote = byId('map-pinned-note');
       this.pinnedNoteTitle = document.getElementById('pinned-note-title');
       this.pinnedNoteCta = document.getElementById('pinned-note-cta');
-      this.mapCloseBtn = document.getElementById('map-close-btn');
+      this.mapCloseBtn = byId('map-close-btn');
       this.activeMapData = null;
 
-      this.helpModal = document.getElementById('help-modal');
-      this.helpCloseBtn = document.getElementById('help-close-btn');
+      this.helpModal = byId('help-modal');
+      this.helpCloseBtn = byId('help-close-btn');
 
       this.toasts = [];
       this.toast = null;
@@ -56,7 +131,7 @@
       return this.noteOpen || this.mapOpen || this.helpOpen || !!this.journal?.open;
     }
 
-    setGamepadConnected(connected) {
+    setGamepadConnected(connected: boolean) {
       if (connected) {
         this.gamepadBadge.classList.remove('hidden');
       } else {
@@ -64,7 +139,7 @@
       }
     }
 
-    showHint(items, { interactive = false } : any = {}) {
+    showHint(items: HintItem[] | null, { interactive = false }: { interactive?: boolean } = {}) {
       if (!items || items.length === 0) {
         this.hideHint();
         return;
@@ -106,34 +181,36 @@
       this.controlHint.classList.add('hidden');
     }
 
-    setMuted(muted) {
+    setMuted(muted: boolean) {
       this.btnMute.textContent = muted ? '🔇' : '🔊';
     }
 
     openJournal() {
       // Answering a message about a page opens that page. Any other time it's the map.
-      const page = this.toast?.left > 0 ? this.toast.page : null;
+      const page = this.toast && this.toast.left > 0 ? this.toast.page : null;
       this.btnJournal.classList.remove('written');
-      this.dropToasts(toast => toast.key);
-      this.journal.show(page);
+      this.dropToasts(toast => Boolean(toast.key));
+      this.journal?.show(page);
       this._releasePointerLock();
     }
 
     // Messages take turns, so none is lost behind another. A key in place of the star says
     // what to press, and means there is something new in the journal, on `page`.
-    showToast(message, durationMs = 3600, key = '', page = null) {
+    showToast(message: string, durationMs = 3600, key = '', page: string | null = null) {
       this.toasts.push({ message, key, page, left: durationMs / 1000 });
     }
 
     // Called only while the world is moving, so a message waits for a note or a page to be put away.
-    updateToasts(dt) {
+    updateToasts(dt: number) {
       if (this.toast) {
         this.toast.left -= dt;
         if (this.toast.left <= 0) this.saveToast.classList.add('hidden');
         // Gone before the next one comes, even when they say the same thing.
         if (this.toast.left <= -.45) this.toast = null;
       } else if (this.toasts.length) {
-        const { message, key } = this.toast = this.toasts.shift();
+        const next = this.toasts.shift()!;
+        this.toast = next;
+        const { message, key } = next;
         this.saveToastMark.className = key ? 'keycap' : 'toast-flame';
         this.saveToastMark.textContent = key || '✦';
         this.saveToastText.textContent = message;
@@ -146,18 +223,18 @@
       }
     }
 
-    dropToasts(unwanted: (toast: any) => any = () => true) {
+    dropToasts(unwanted: (toast: ToastItem) => boolean = () => true) {
       this.toasts = this.toasts.filter(toast => !unwanted(toast));
       if (this.toast && unwanted(this.toast)) this.toast.left = 0;
     }
 
-    setLetterbox(active) {
+    setLetterbox(active: boolean) {
       this.cinemaTop.classList.toggle('active', active);
       this.cinemaBottom.classList.toggle('active', active);
       this.hud.classList.toggle('cinematic', active);
     }
 
-    openNote(noteData, gamepadConnected = false, gamepadType = 'generic', isTouch = false) {
+    openNote(noteData: NoteData, gamepadConnected = false, gamepadType = 'generic', isTouch = false) {
       const slideBtn = isTouch
         ? 'Swipe Down'
         : gamepadConnected
@@ -209,9 +286,9 @@
       after?.();
     }
 
-    openMap(mapData = null, inputMode = 'keyboard', gamepadType = 'generic') {
+    openMap(mapData: MapBoardData | null = null, inputMode = 'keyboard', gamepadType = 'generic') {
       this.activeMapData = mapData;
-      mapData?.trailMap?.display(0,mapData);
+      mapData?.trailMap?.display(0, mapData);
       if (mapData) {
         if (this.mapLocationTag && mapData.locationTag) {
           this.mapLocationTag.textContent = mapData.locationTag;
@@ -276,11 +353,12 @@
       }
     }
 
-    setFade(active, local = false) {
+    setFade(active: boolean, local = false) {
       if (active) this.fadeOverlay.classList.toggle('local', local);
       this.fadeOverlay.classList.toggle('active', active);
     }
   }
 
-  window.QuietAscent.UIManager = UIManager;
-})();
+  return UIManager;
+}
+window.QuietAscent.UIManager = createUIModule();

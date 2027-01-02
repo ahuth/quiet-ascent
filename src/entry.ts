@@ -8,6 +8,8 @@ window.QuietAscent.bakedReady = preloadBakedWorld().then((data) => {
   return data;
 });
 
+import './random.ts';
+import './canvas.ts';
 import './textures.ts';
 import './placement.ts';
 import './solids.ts';
@@ -16,6 +18,7 @@ import './builder.ts';
 import './landscape.ts';
 import './woodland-2.ts';
 import './country.ts';
+import './movement.ts';
 import './terrain.ts';
 import './landforms.ts';
 import './cliffs.ts';

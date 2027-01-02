@@ -1,19 +1,20 @@
 // The country beyond the edge of the ground. Land is raised where the plan wants
 // mountains and rivers then cut it down, so ridges branch, valleys join and every
 // stream runs out to the lake in the west. Nothing out here can be reached.
-(function (QA) {
+function createHorizonModule(QA: Window['QuietAscent']) {
   const { clamp, lerp, smoothstep: s } = THREE.MathUtils;
   const HALF = 3600, MID = [0, -200], REACH = 3300; // Metres: the eroded square, and how much of it is drawn.
   const LAKE = { x: -1050, z: 150, rx: 430, rz: 250, y: -9 };
   // The creek's way from the western edge to the lake [x, z, surface].
   const RIVER = [[-180, 99, 2.4], [-260, 122, .5], [-345, 92, -2], [-450, 130, -4.5], [-560, 98, -7], [-690, 140, LAKE.y]];
-  const RIVER_SEGS = [];
+  interface RiverSeg { ax: number; az: number; ay: number; vx: number; vz: number; dy: number; invLen2: number; }
+  const RIVER_SEGS: RiverSeg[] = [];
   for (let i = 0; i + 1 < RIVER.length; i++) {
     const a = RIVER[i], b = RIVER[i + 1], vx = b[0] - a[0], vz = b[1] - a[1];
     RIVER_SEGS.push({ ax: a[0], az: a[1], ay: a[2], vx, vz, dy: b[2] - a[2], invLen2: 1 / (vx * vx + vz * vz) });
   }
   let _riverY = 0;
-  function riverDist(x, z) {
+  function riverDist(x: number, z: number) {
     let best2 = 1e18, y = 0;
     for (let i = 0; i < RIVER_SEGS.length; i++) {
       const sg = RIVER_SEGS[i], rx = x - sg.ax, rz = z - sg.az;
@@ -26,7 +27,7 @@
     return Math.sqrt(best2);
   }
   const INV_LAKE_RX = 1 / LAKE.rx, INV_LAKE_RZ = 1 / LAKE.rz;
-  const shoreOf = (x, z) => {
+  const shoreOf = (x: number, z: number) => {
     const u = (x - LAKE.x) * INV_LAKE_RX, v = (z - LAKE.z) * INV_LAKE_RZ;
     return Math.sqrt(u * u + v * v) + .16 * QA.Terrain.noise(x * .006, z * .006);
   };
@@ -34,10 +35,12 @@
   // Height over a square grid, from uplift, rivers that cut in proportion to the land
   // they drain, and slopes that slide once they are too steep to stand.
   class Erosion {
-    [key: string]: any;
-    constructor(uplift, base) {
+    n: number;
+    h: Float32Array;
+    step: number;
+    constructor(uplift: (x: number, z: number) => number, base: (x: number, z: number) => number) {
       const noise = QA.Terrain.noise;
-      let n = 128, h = new Float32Array(n * n);
+      let n = 128, h: Float32Array = new Float32Array(n * n);
       for (let k = 0; k < n * n; k++) h[k] = 20 + 9 * noise(k % n * .31, (k / n | 0) * .31);
       for (const [size, years] of [[128, 40], [256, 5]]) {
         if (size !== n) { h = this._finer(h, n); n = size; }
@@ -45,7 +48,7 @@
       }
       this.n = n; this.h = h; this.step = 2 * HALF / n;
     }
-    _finer(h, n) {
+    _finer(h: Float32Array, n: number) {
       const m = n * 2, out = new Float32Array(m * m), noise = QA.Terrain.noise;
       for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
         const x = Math.min(n - 1.001, i / 2), z = Math.min(n - 1.001, j / 2), a = x | 0, b = z | 0, u = x - a, v = z - b, k = b * n + a;
@@ -53,7 +56,7 @@
       }
       return out;
     }
-    _age(h, n, years, uplift, base) {
+    _age(h: Float32Array, n: number, years: number, uplift: (x: number, z: number) => number, base: (x: number, z: number) => number) {
       const size = n * n, step = 2 * HALF / n, to = new Int32Array(size), far = new Float32Array(size), U = new Float32Array(size), floor = new Float32Array(size), rest = new Float32Array(size);
       const first = new Int32Array(size), after = new Int32Array(size), order = new Int32Array(size), stack = new Int32Array(size), area = new Float32Array(size);
       const noise = QA.Terrain.noise;
@@ -107,7 +110,7 @@
       }
       return h;
     }
-    at(x, z) {
+    at(x: number, z: number) {
       const n = this.n, h = this.h, invStep = 1 / this.step, maxI = n - 1.001;
       let u = (x - MID[0] + HALF) * invStep - .5;
       let v = (z - MID[1] + HALF) * invStep - .5;
@@ -119,16 +122,53 @@
     }
   }
 
+  interface HorizonLine {
+    nearest(x: number, z: number, out?: unknown): { d: number; v(i: number): number } | null;
+  }
+  interface HorizonOutline {
+    centre: [number, number];
+    sides: { ax: number; az: number; bx: number; bz: number }[];
+    nearest(x: number, z: number, out?: { x: number; z: number; d: number }): { x: number; z: number; d: number };
+    within(x: number, z: number, margin: number): [number, number];
+    reach(dx: number, dz: number): number;
+  }
+  interface HorizonGraph {
+    plan: { camp: { x: number; z: number }; mountain: { x: number; z: number }; overlook: { x: number; y: number; z: number } };
+    outline: HorizonOutline;
+    falls: { line: { points: number[][] } }[];
+    regions: { bounds: { minX: number; maxX: number; minZ: number; maxZ: number } }[];
+    getGroundHeight(x: number, z: number): number | null;
+  }
+  interface HorizonRings {
+    A: number;
+    R: number;
+    W: number;
+    edges: number[][];
+    outs: number[];
+    xyz: Float32Array;
+    rays: Float64Array;
+  }
+
   class Horizon {
-    [key: string]: any;
-    constructor(graph) {
+    graph: HorizonGraph;
+    outline: HorizonOutline;
+    peak: XZ;
+    big: number;
+    gorges: HorizonLine[];
+    _hit: unknown;
+    _near: { x: number; z: number; d: number };
+    land: Erosion;
+    rings!: HorizonRings;
+    normals!: Float32Array;
+    ink!: Float32Array;
+    constructor(graph: HorizonGraph) {
       const { camp, mountain, overlook } = graph.plan, noise = QA.Terrain.noise;
       this.graph = graph; this.outline = graph.outline;
       // The mountain keeps its bearing from camp, where the view of it was composed, but
       // stands well past the last of the ground. It grows with its distance from the first
       // overlook, so it always fills the same part of the sky there.
       const along = [mountain.x - camp.x, mountain.z - camp.z], AWAY = 4.7, DRAWN = 3;
-      const at = k => ({ x: camp.x + along[0] * k, z: camp.z + along[1] * k }), from = q => Math.hypot(q.x - overlook.x, q.z - overlook.z);
+      const at = (k: number): XZ => ({ x: camp.x + along[0] * k, z: camp.z + along[1] * k }), from = (q: XZ) => Math.hypot(q.x - overlook.x, q.z - overlook.z);
       this.peak = at(AWAY);
       const P = this.peak, big = this.big = from(P) / from(at(DRAWN)) * 1.06;
       // The gorges that run on past the edge of the ground.
@@ -139,7 +179,7 @@
       // How far out a point is, as the first region counts it from its own middle.
       const middles = graph.regions.map(({ bounds: b }) => [(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2]);
       const baseHalf = middles[0][2], nMid = middles.length;
-      const spread = (x, z) => {
+      const spread = (x: number, z: number) => {
         let low = Infinity;
         for (let i = 0; i < nMid; i++) {
           const m = middles[i], d = Math.hypot(x - m[0], z - m[1]) - m[2] + baseHalf;
@@ -149,7 +189,7 @@
       };
       const spires = [[1120, 175, 120], [1010, 395, 95], [1290, 470, 130], [1190, 20, 90]].map(([sx, sz, w]) => [sx, sz, 1 / (w * w)]);
       const [inv250, inv520, inv820, inv120] = [250, 520, 820, 120].map(w => 1 / (w * big) ** 2), wide = (big * 820) ** 2 * 14;
-      const uplift = (x, z) => {
+      const uplift = (x: number, z: number) => {
         const r = spread(x, z);
         const wx = x + 160 * noise(x * .0018, z * .0018), wz = z + 160 * noise(x * .0018 + 50, z * .0018);
         let u = .035 + .10 * s(r, 340, 900) * (.6 + .5 * noise(x * .002, z * .002));
@@ -186,7 +226,7 @@
         for (let i = 0; i < this.gorges.length; i++) { const n = this.gorges[i].nearest(x, z, this._hit); if (n) u *= .1 + .9 * s(n.d, 130, 280); }
         return u * (.06 + .94 * open) * (x < LAKE.x ? .35 + .65 * s(Math.abs(z - LAKE.z), 150, 900) : 1);
       };
-      const base = (x, z) => {
+      const base = (x: number, z: number) => {
         const ldx = (x - LAKE.x) * INV_LAKE_RX, ldz = (z - LAKE.z) * INV_LAKE_RZ;
         if (ldx * ldx + ldz * ldz < 1.44 && shoreOf(x, z) < 1) return LAKE.y - 3;
         if (x < LAKE.x && Math.abs(z - LAKE.z) < 145 && Math.abs(z - LAKE.z - 90 * noise(x * .003, 2)) < 50) return LAKE.y - 3;
@@ -195,12 +235,12 @@
       };
       if (QA.baked?.horizon) {
         const bh = QA.baked.horizon;
-        this.land = Object.assign(Object.create(Erosion.prototype), { n: bh.n, h: bh.h, step: bh.step });
+        this.land = Object.assign(Object.create(Erosion.prototype) as Erosion, { n: bh.n, h: bh.h, step: bh.step });
       } else {
         this.land = new Erosion(uplift, base);
         // Rivers decide the mountain's shape, but its top stands at one angle over the first overlook.
         const { h, n, step } = this.land, SUMMIT = .414, goal = overlook.y + SUMMIT * from(P);
-        const cells = [];
+        const cells: [number, number][] = [];
         let tallest = 0;
         for (let k = 0; k < h.length; k++) {
           const near = 1 - s(Math.hypot(MID[0] + (k % n + .5) * step - HALF - P.x, MID[1] + ((k / n | 0) + .5) * step - HALF - P.z), 450 * big, 1000 * big);
@@ -213,7 +253,7 @@
 
     // Height outside the edge. It leaves the ground level with it, and stays low enough
     // near by never to hide what is behind.
-    height(x, z, near = this.outline.nearest(x, z, this._near), rim = undefined) {
+    height(x: number, z: number, near = this.outline.nearest(x, z, this._near), rim: number | undefined = undefined) {
       const noise = QA.Terrain.noise, out = near.d;
       if (out < .5) return (rim ?? this.rim(near)) - .25;
       const wx = x + 15 * noise(x * .011, z * .011), wz = z + 15 * noise(x * .011 + 30, z * .011);
@@ -251,15 +291,15 @@
       }
       return y;
     }
-    rim({ x, z }) { const [u, v] = this.outline.within(x, z, .01); return this.graph.getGroundHeight(u, v) ?? 40; }
+    rim({ x, z }: XZ) { const [u, v] = this.outline.within(x, z, .01); return this.graph.getGroundHeight(u, v) ?? 40; }
     // How far a point is into a gorge and its bare rims, 0 to 1.
-    bare(x, z) {
+    bare(x: number, z: number) {
       let k = 0;
       for (let i = 0; i < this.gorges.length; i++) { const n = this.gorges[i].nearest(x, z, this._hit); if (n) k = Math.max(k, 1 - s(n.d, n.v(3) + 60, n.v(3) + 190)); }
       return k;
     }
     // Where trees stand, 0 to 1. The painted forest and the planted one share it.
-    forest(x, z, y, slope) {
+    forest(x: number, z: number, y: number, slope: number) {
       if (slope >= .98 || y <= LAKE.y + 1.5 || y >= 275 * this.big) return 0;
       const noise = QA.Terrain.noise, patch = .5 + .5 * noise(x * .0085 + 3, z * .0085);
       const peak = 1 - s(Math.hypot(x - this.peak.x, z - this.peak.z), 650 * this.big, 1000 * this.big);
@@ -278,13 +318,13 @@
       // Rays go out from the middle of the join. Some are spread evenly round the compass and
       // the rest along the edge, up and down as well as along, so that neither a far side nor
       // a slanting one is left coarse, and the land meets the ground where the edge runs down a cliff.
-      const [cx, cz] = this.outline.centre, FINE = 4800, turn = [0], points = [];
+      const [cx, cz] = this.outline.centre, FINE = 4800, turn = [0], points: [number, number, number][] = [];
       for (let i = 0; i <= FINE; i++) {
         const a = i / FINE * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a), far = this.outline.reach(dx, dz);
         const x = cx + dx * far, z = cz + dz * far;
         points.push([x, z, this.rim({ x, z })]);
       }
-      const gap = i => Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1], 3 * (points[i][2] - points[i - 1][2]));
+      const gap = (i: number) => Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1], 3 * (points[i][2] - points[i - 1][2]));
       let round = 0;
       for (let i = 1; i <= FINE; i++) round += gap(i);
       for (let i = 1; i <= FINE; i++) turn.push(turn[i - 1] + .4 / FINE + .6 * gap(i) / round);
@@ -346,13 +386,13 @@
     }
 
     // A point past the edge: `u` is how far round, 0 to 1, and `out` how far along that ray.
-    place(u, out) {
+    place(u: number, out: number): [number, number] {
       const { A, rays } = this.rings, [cx, cz] = this.outline.centre, i = Math.min(A - 1, u * A | 0), a = lerp(rays[i], rays[i + 1], u * A - i);
       const dx = Math.sin(a), dz = -Math.cos(a), dist = this.outline.reach(dx, dz) + out;
       return [cx + dx * dist, cz + dz * dist];
     }
     // Ground at any point out here, read from the drawn surface itself.
-    sample(x, z) {
+    sample(x: number, z: number) {
       const { A, R, W, outs, xyz, rays, edges } = this.rings, [cx, cz] = this.outline.centre, dist = Math.hypot(x - cx, z - cz), dx = (x - cx) / dist, dz = (z - cz) / dist;
       const a = (Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2);
       let i = 0, top = A;
@@ -361,11 +401,11 @@
       if (!(out > 0) || out >= REACH) return null;
       let j = 0; while (j < R - 1 && outs[j + 1] < out) j++;
       const v = (out - outs[j]) / (outs[j + 1] - outs[j]), k = j * W + i;
-      const mix = (from, o) => lerp(lerp(from[k * 3 + o], from[k * 3 + 3 + o], u), lerp(from[(k + W) * 3 + o], from[(k + W) * 3 + 3 + o], u), v);
+      const mix = (from: Float32Array, o: number) => lerp(lerp(from[k * 3 + o], from[k * 3 + 3 + o], u), lerp(from[(k + W) * 3 + o], from[(k + W) * 3 + 3 + o], u), v);
       return { y: mix(xyz, 1), forest: mix(this.ink, 1), sun: mix(this.ink, 0), out };
     }
 
-    draw(scene) {
+    draw(scene: THREE.Scene) {
       const { paint } = QA, { A, R, W, xyz } = this.rings;
       const pos = new THREE.BufferAttribute(xyz, 3), nor = new THREE.BufferAttribute(this.normals, 3), ink = new THREE.BufferAttribute(this.ink, 3);
       const material = paint(`
@@ -449,7 +489,7 @@
 
     // The sky is painted once into a panorama: cumulus banked behind the ranges and
     // long brushed cirrus above, each with a lit side and a shaded one.
-    sky(renderer, scene) {
+    sky(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
       const { paint } = QA, target = new THREE.WebGLRenderTarget(3072, 1024, { depthBuffer: false, minFilter: THREE.LinearFilter, generateMipmaps: false });
       target.texture.wrapS = THREE.RepeatWrapping;
       const P = this.peak, summit = Math.atan2(P.x - 2, -(P.z - 35));
@@ -509,6 +549,7 @@
       return dome;
     }
   }
-  const f6 = v => v.toFixed(5);
-  QA.Horizon = Horizon;
-})(window.QuietAscent);
+  const f6 = (v: number) => v.toFixed(5);
+  return Horizon;
+}
+window.QuietAscent.Horizon = createHorizonModule(window.QuietAscent);

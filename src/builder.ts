@@ -1,20 +1,58 @@
 // Quiet Ascent — Correct-by-Construction World Builder, Level Graph & Spatial Registry
 // Eliminates floating objects, wall gaps, level-through-rock collisions, and prop clipping by construction.
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createBuilderModule() {
 
   // ===========================================================================
   // 1. SPATIAL REGISTRY — Single source of truth for footprints & colliders
   // ===========================================================================
-  const DEFAULT_CONFLICTS = {
+  const DEFAULT_CONFLICTS: Record<string, string[]> = {
     structure: ['structure', 'platform', 'trail'],
     platform: ['structure'],
     prop: ['structure', 'prop'],
     foliage: ['trail', 'clearing', 'vista', 'structure', 'platform', 'prop', 'foliage'],
   };
 
+  interface SpatialFootprintInput {
+    id?: string;
+    layer?: string;
+    type?: 'circle' | 'box';
+    cx: number;
+    cz: number;
+    radius?: number;
+    halfW?: number;
+    halfD?: number;
+    rotY?: number;
+    minY?: number;
+    maxY?: number;
+    solid?: boolean;
+  }
+
+  interface SpatialFootprint {
+    id: string;
+    layer: string;
+    type: 'circle' | 'box';
+    cx: number;
+    cz: number;
+    radius?: number;
+    halfW?: number;
+    halfD?: number;
+    rotY: number;
+    minY?: number;
+    maxY?: number;
+    solid: boolean;
+  }
+
+  type WallCollider =
+    | { type: 'cylinder'; cx: number; cz: number; radius: number; minY: number; maxY: number; id: string }
+    | { type: 'box'; cx: number; cz: number; halfW: number; halfD: number; rotY: number; minY: number; maxY: number; id: string };
+
+  interface Bounds2D { minX: number; maxX: number; minZ: number; maxZ: number }
+
   class SpatialRegistry {
-    [key: string]: any;
+    cellSize: number;
+    grid: Map<number, SpatialFootprint[]>;
+    entries: SpatialFootprint[];
+    wallColliders: WallCollider[];
     constructor(cellSize = 10) {
       this.cellSize = cellSize;
       this.grid = new Map();
@@ -22,36 +60,38 @@
       this.wallColliders = [];
     }
 
-    _key(cx, cz) {
+    _key(cx: number, cz: number) {
       return (cx << 16) ^ (cz & 0xffff);
     }
 
-    _boundsOf(fp) {
-      if (fp.type === 'circle') {
+    _boundsOf(fp: SpatialFootprintInput): Bounds2D {
+      if (fp.type === 'circle' || !fp.type) {
         const r = fp.radius || 0.5;
         return { minX: fp.cx - r, maxX: fp.cx + r, minZ: fp.cz - r, maxZ: fp.cz + r };
       }
       const rot = fp.rotY || 0;
       const cos = Math.abs(Math.cos(rot));
       const sin = Math.abs(Math.sin(rot));
-      const ex = fp.halfW * cos + fp.halfD * sin;
-      const ez = fp.halfW * sin + fp.halfD * cos;
+      const hw = fp.halfW || 0;
+      const hd = fp.halfD || 0;
+      const ex = hw * cos + hd * sin;
+      const ez = hw * sin + hd * cos;
       return { minX: fp.cx - ex, maxX: fp.cx + ex, minZ: fp.cz - ez, maxZ: fp.cz + ez };
     }
 
-    _overlaps2D(a, b, pad = 0) {
-      if (a.type === 'circle' && b.type === 'circle') {
-        const minD = a.radius + b.radius + pad;
+    _overlaps2D(a: SpatialFootprintInput, b: SpatialFootprintInput, pad = 0) {
+      if ((a.type || 'circle') === 'circle' && (b.type || 'circle') === 'circle') {
+        const minD = (a.radius || 0) + (b.radius || 0) + pad;
         const dx = a.cx - b.cx;
         const dz = a.cz - b.cz;
         return dx * dx + dz * dz < minD * minD;
       }
       // Circle vs OBB
-      if (a.type === 'circle' && b.type === 'box') {
-        return this._circleOverlapsBox(a.cx, a.cz, a.radius + pad, b);
+      if ((a.type || 'circle') === 'circle' && b.type === 'box') {
+        return this._circleOverlapsBox(a.cx, a.cz, (a.radius || 0) + pad, b);
       }
-      if (a.type === 'box' && b.type === 'circle') {
-        return this._circleOverlapsBox(b.cx, b.cz, b.radius + pad, a);
+      if (a.type === 'box' && (b.type || 'circle') === 'circle') {
+        return this._circleOverlapsBox(b.cx, b.cz, (b.radius || 0) + pad, a);
       }
       // Box vs Box (conservative bounding-circle + SAT in both local frames)
       const ab = this._boundsOf(a);
@@ -61,22 +101,24 @@
       return this._obbOverlapsObb(a, b, pad);
     }
 
-    _circleOverlapsBox(cx, cz, r, box) {
+    _circleOverlapsBox(cx: number, cz: number, r: number, box: SpatialFootprintInput) {
       const dx = cx - box.cx;
       const dz = cz - box.cz;
       const cos = Math.cos(box.rotY || 0);
       const sin = Math.sin(box.rotY || 0);
       const lx = dx * cos - dz * sin;
       const lz = dx * sin + dz * cos;
-      const clx = Math.max(-box.halfW, Math.min(box.halfW, lx));
-      const clz = Math.max(-box.halfD, Math.min(box.halfD, lz));
+      const hw = box.halfW || 0;
+      const hd = box.halfD || 0;
+      const clx = Math.max(-hw, Math.min(hw, lx));
+      const clz = Math.max(-hd, Math.min(hd, lz));
       const ox = lx - clx;
       const oz = lz - clz;
       return ox * ox + oz * oz < r * r;
     }
 
-    _obbOverlapsObb(a, b, pad = 0) {
-      const getAxes = (box) => {
+    _obbOverlapsObb(a: SpatialFootprintInput, b: SpatialFootprintInput, pad = 0) {
+      const getAxes = (box: SpatialFootprintInput): [number, number][] => {
         const c = Math.cos(box.rotY || 0);
         const s = Math.sin(box.rotY || 0);
         return [
@@ -84,11 +126,11 @@
           [s, c],
         ];
       };
-      const getCorners = (box, p) => {
+      const getCorners = (box: SpatialFootprintInput, p: number): [number, number][] => {
         const c = Math.cos(box.rotY || 0);
         const s = Math.sin(box.rotY || 0);
-        const hw = box.halfW + p * 0.5;
-        const hd = box.halfD + p * 0.5;
+        const hw = (box.halfW || 0) + p * 0.5;
+        const hd = (box.halfD || 0) + p * 0.5;
         return [
           [box.cx + hw * c + hd * s, box.cz - hw * s + hd * c],
           [box.cx - hw * c + hd * s, box.cz + hw * s + hd * c],
@@ -116,14 +158,14 @@
       return true;
     }
 
-    _overlapsY(a, b) {
+    _overlapsY(a: SpatialFootprintInput, b: SpatialFootprintInput) {
       if (a.minY === undefined || a.maxY === undefined || b.minY === undefined || b.maxY === undefined) {
         return true;
       }
       return a.minY < b.maxY && b.minY < a.maxY;
     }
 
-    findConflicts(footprint, conflictLayers, opts: any = {}) {
+    findConflicts(footprint: SpatialFootprintInput, conflictLayers: string[], opts: { padding?: number; ignoreId?: string } = {}) {
       if (!conflictLayers || conflictLayers.length === 0) return [];
       const pad = opts.padding || 0;
       const ignoreId = opts.ignoreId || null;
@@ -134,8 +176,8 @@
       const z0 = Math.floor((b.minZ - pad) / s);
       const z1 = Math.floor((b.maxZ + pad) / s);
 
-      const seen = new Set();
-      const hits = [];
+      const seen = new Set<SpatialFootprint>();
+      const hits: SpatialFootprint[] = [];
       for (let gx = x0; gx <= x1; gx++) {
         for (let gz = z0; gz <= z1; gz++) {
           const bucket = this.grid.get(this._key(gx, gz));
@@ -156,8 +198,8 @@
       return hits;
     }
 
-    register(entry) {
-      const fp = {
+    register(entry: SpatialFootprintInput) {
+      const fp: SpatialFootprint = {
         id: entry.id || `entity-${this.entries.length}`,
         layer: entry.layer || 'prop',
         type: entry.type || 'circle',
@@ -197,7 +239,7 @@
             type: 'cylinder',
             cx: fp.cx,
             cz: fp.cz,
-            radius: fp.radius,
+            radius: fp.radius || 0.5,
             minY: fp.minY !== undefined ? fp.minY : -10,
             maxY: fp.maxY !== undefined ? fp.maxY : 50,
             id: fp.id,
@@ -207,8 +249,8 @@
             type: 'box',
             cx: fp.cx,
             cz: fp.cz,
-            halfW: fp.halfW,
-            halfD: fp.halfD,
+            halfW: fp.halfW || 0.5,
+            halfD: fp.halfD || 0.5,
             rotY: fp.rotY || 0,
             minY: fp.minY !== undefined ? fp.minY : -10,
             maxY: fp.maxY !== undefined ? fp.maxY : 50,
@@ -223,10 +265,104 @@
   // ===========================================================================
   // 2. LEVEL GRAPH — Carve-first topology (rock walls are the negative space!)
   // ===========================================================================
-  const waterCellKey = (x,z) => Math.floor(x) + ',' + Math.floor(z);
+  const waterCellKey = (x: number,z: number) => Math.floor(x) + ',' + Math.floor(z);
+
+  interface GraphNodeSpec {
+    id: string;
+    x: number;
+    z: number;
+    y: number;
+    radius?: number;
+    radiusX?: number;
+    radiusZ?: number;
+    flatRadius?: number;
+    blendRadius?: number;
+    flatFrac?: number;
+    blendFrac?: number;
+    kind?: string;
+    excludeFoliageRadius?: number | null;
+  }
+  interface GraphNode {
+    id: string;
+    x: number;
+    z: number;
+    y: number;
+    radiusX: number;
+    radiusZ: number;
+    flatRadius: number;
+    blendRadius: number;
+    elliptical: boolean;
+    flatFrac: number;
+    blendFrac: number;
+    kind: string;
+    excludeFoliageRadius: number | null;
+  }
+  type EdgeWaypointTuple = [number, number, number, number?, string?];
+  interface GraphEdgeSpec {
+    id: string;
+    waypoints: EdgeWaypointTuple[];
+    halfWidth?: number;
+    kind?: string;
+  }
+  interface GraphWaypoint { x: number; z: number; y: number; halfWidth: number; kind: string }
+  interface GraphEdge { id: string; waypoints: GraphWaypoint[]; cumLen: number[]; totalLen: number; kind: string }
+  interface WaterwaySpec {
+    id: string;
+    points: [number, number][];
+    waterLevel: number;
+    marsh?: boolean;
+    wadeDepth?: number;
+    bedY?: number;
+    bedHeight?: (x: number, z: number) => number;
+    innerWidth?: number;
+    outerWidth?: number;
+    bounds?: Bounds2D;
+  }
+  interface Waterway {
+    id: string;
+    points: [number, number][];
+    waterLevel: number;
+    marsh: boolean;
+    wadeDepth: number;
+    bedY?: number;
+    bedHeight?: (x: number, z: number) => number;
+    innerWidth: number;
+    outerWidth: number;
+    bounds?: Bounds2D;
+  }
+  interface CutSpec { x: number; z: number; rx: number; rz: number; depth: number }
+  interface VistaSpec { benchId: string; lipX: number; lipY: number; z: number; halfWidth: number; north: number; south: number; floor: number; feather?: number }
+  interface Vista { benchId: string; lipX: number; lipY: number; z: number; halfWidth: number; north: number; south: number; floor: number; feather: number }
+  interface SpineSample { dist: number; y: number; width: number; kind: string }
+  interface SegmentIndex {
+    count: number;
+    ax: Float64Array; az: Float64Array; vx: Float64Array; vz: Float64Array;
+    invLenSq: Float64Array; ay: Float64Array; dy: Float64Array; aw: Float64Array; dw: Float64Array;
+    kindA: string[]; kindB: string[];
+    cellSize: number; bucketMinZ: number; bucketCount: number;
+    buckets: Int32Array[] | null;
+  }
+  type WaterFlowSample = ((px: number, pz: number) => number | null) & { kind: string };
+  interface WaterCellPatch { polygon: [number, number][]; water: Waterway }
 
   class LevelGraph {
-    [key: string]: any;
+    nodes: Map<string, GraphNode>;
+    nodeList: GraphNode[];
+    vistas: Vista[];
+    edges: Map<string, GraphEdge>;
+    edgeList: GraphEdge[];
+    waterways: Waterway[];
+    cuts: CutSpec[];
+    _bounds: Bounds2D | null;
+    _segIndex: SegmentIndex | null;
+    _lastSpine: SpineSample | null;
+    _lastSdf: number;
+    waterCells?: Map<string, WaterCellPatch[]>;
+    shorelines: [[number, number], [number, number]][];
+    flowCells?: Map<string, WaterFlowSample[]>;
+    heightProfile?: (x: number, z: number, y: number) => number;
+    finishHeight?: (x: number, z: number, y: number) => number;
+
     constructor() {
       this.nodes = new Map();
       this.nodeList = [];
@@ -239,10 +375,11 @@
       this._segIndex = null;
       this._lastSpine = null;
       this._lastSdf = 0;
+      this.shorelines = [];
     }
 
-    addNode(spec) {
-      const node = {
+    addNode(spec: GraphNodeSpec) {
+      const node: GraphNode = {
         id: spec.id,
         x: spec.x,
         z: spec.z,
@@ -263,8 +400,8 @@
       return node;
     }
 
-    addEdge(spec) {
-      const waypoints = spec.waypoints.map((pt) => ({
+    addEdge(spec: GraphEdgeSpec) {
+      const waypoints: GraphWaypoint[] = spec.waypoints.map((pt) => ({
         x: pt[0],
         z: pt[1],
         y: pt[2],
@@ -282,7 +419,7 @@
         cumLen.push(totalLen);
       }
 
-      const edge = {
+      const edge: GraphEdge = {
         id: spec.id,
         waypoints,
         cumLen,
@@ -296,8 +433,8 @@
       return edge;
     }
 
-    addWaterway(spec) {
-      const ww = {
+    addWaterway(spec: WaterwaySpec) {
+      const ww: Waterway = {
         id: spec.id,
         points: spec.points,
         waterLevel: spec.waterLevel,
@@ -313,7 +450,7 @@
       return ww;
     }
 
-    addCut(spec) {
+    addCut(spec: CutSpec) {
       this.cuts.push({
         x: spec.x,
         z: spec.z,
@@ -323,20 +460,20 @@
       });
     }
 
-    getNode(id) {
+    getNode(id: string) {
       const n = this.nodes.get(id);
       if (!n) throw new Error(`LevelGraph: unknown node "${id}"`);
       return n;
     }
 
-    getEdge(id) {
+    getEdge(id: string) {
       const e = this.edges.get(id);
       if (!e) throw new Error(`LevelGraph: unknown edge "${id}"`);
       return e;
     }
 
     // Sample a point along a named edge at normalized parameter t in [0, 1]
-    sampleEdge(edgeId, t) {
+    sampleEdge(edgeId: string, t: number) {
       const edge = this.getEdge(edgeId);
       const clampedT = Math.max(0, Math.min(1, t));
       const targetDist = clampedT * edge.totalLen;
@@ -387,7 +524,7 @@
     }
 
     // Distance to a polyline
-    _distanceToPolyline(pts, x, z) {
+    _distanceToPolyline(pts: [number, number][], x: number, z: number) {
       let minD = Infinity;
       for (let i = 0; i < pts.length - 1; i++) {
         const ax = pts[i][0], az = pts[i][1];
@@ -402,18 +539,18 @@
       return minD;
     }
 
-    _buildSegmentIndex() {
-      const segAx = [];
-      const segAz = [];
-      const segVx = [];
-      const segVz = [];
-      const segInvLenSq = [];
-      const segAy = [];
-      const segDy = [];
-      const segAw = [];
-      const segDw = [];
-      const segKindA = [];
-      const segKindB = [];
+    _buildSegmentIndex(): SegmentIndex {
+      const segAx: number[] = [];
+      const segAz: number[] = [];
+      const segVx: number[] = [];
+      const segVz: number[] = [];
+      const segInvLenSq: number[] = [];
+      const segAy: number[] = [];
+      const segDy: number[] = [];
+      const segAw: number[] = [];
+      const segDw: number[] = [];
+      const segKindA: string[] = [];
+      const segKindB: string[] = [];
       let minZ = Infinity;
       let maxZ = -Infinity;
 
@@ -449,12 +586,12 @@
       const useBuckets = count > 140;
       let bucketMinZ = 0;
       let bucketCount = 0;
-      let typedBuckets = null;
+      let typedBuckets: Int32Array[] | null = null;
 
       if (useBuckets) {
         bucketMinZ = Math.floor((minZ - padZ) / cellSize) * cellSize;
         bucketCount = Math.max(1, Math.ceil((maxZ + padZ - bucketMinZ) / cellSize) + 1);
-        const buckets = new Array(bucketCount);
+        const buckets: number[][] = new Array(bucketCount);
         for (let b = 0; b < bucketCount; b++) buckets[b] = [];
 
         for (let s = 0; s < count; s++) {
@@ -467,7 +604,7 @@
           }
         }
 
-        typedBuckets = new Array(bucketCount);
+        typedBuckets = new Array<Int32Array>(bucketCount);
         for (let b = 0; b < bucketCount; b++) {
           typedBuckets[b] = new Int32Array(buckets[b]);
         }
@@ -495,7 +632,7 @@
     }
 
     // Smoothly-blended closest-point & elevation sampler across all edges (zero bend seams)
-    sampleSpine(x, z) {
+    sampleSpine(x: number, z: number) {
       const idx = this._segIndex || this._buildSegmentIndex();
       let bestDistSq = Infinity;
       let bestY = 0;
@@ -506,7 +643,7 @@
       let widthSum = 0;
 
       const { ax, az, vx, vz, invLenSq, ay, dy, aw, dw, kindA, kindB, buckets } = idx;
-      let bucket = null;
+      let bucket: Int32Array | null = null;
       if (buckets !== null) {
         const bIdx = Math.floor((z - idx.bucketMinZ) / idx.cellSize);
         if (bIdx >= 0 && bIdx < idx.bucketCount && buckets[bIdx].length > 0) {
@@ -553,7 +690,7 @@
     }
 
     // Signed distance to the carved playable region (<= 0 means inside a clearing or trail corridor)
-    signedDistanceToPlayable(x, z, precomputedSpine = null) {
+    signedDistanceToPlayable(x: number, z: number, precomputedSpine: SpineSample | null = null) {
       const s = precomputedSpine || this.sampleSpine(x, z);
       let sdf = s.dist - s.width;
       for (let i = 0; i < this.nodeList.length; i++) {
@@ -572,12 +709,12 @@
 
     // East-facing overlooks widen from a level lip. Slopes are lateral metres
     // per metre outwards, so extending the terrain cannot narrow the opening.
-    addVista({ benchId, lipX, lipY, z, halfWidth, north, south, floor, feather = 12 }) {
+    addVista({ benchId, lipX, lipY, z, halfWidth, north, south, floor, feather = 12 }: VistaSpec) {
       this.vistas.push({ benchId, lipX, lipY, z, halfWidth, north, south, floor, feather });
       this._bounds = null;
     }
 
-    vistaWeight(v, x, z) {
+    vistaWeight(v: Vista, x: number, z: number) {
       const d = x - v.lipX;
       if (d <= -5) return 0;
       const width = v.halfWidth + Math.max(0, d) * (z < v.z ? v.north : v.south);
@@ -585,7 +722,7 @@
         (1 - THREE.MathUtils.smoothstep(Math.abs(z - v.z), width, width + v.feather));
     }
 
-    isInVistaArc(x, z) {
+    isInVistaArc(x: number, z: number) {
       return this.vistas.some(v => this.vistaWeight(v, x, z) > 0);
     }
 
@@ -621,7 +758,7 @@
 
     // Carve-first continuous heightfield evaluation:
     // Playable nodes/edges are carved smoothly; everything outside rises into continuous cliff walls!
-    getGroundHeight(x, z) {
+    getGroundHeight(x: number, z: number) {
       this._lastSpine = null;
       const b = this.computeTerrainBounds();
       if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return null;
@@ -685,7 +822,7 @@
           const blend = 1 - THREE.MathUtils.smoothstep(d, ww.innerWidth, ww.outerWidth);
           const bed = ww.bedHeight
             ? ww.bedHeight(x, z)
-            : ww.bedY + Math.sin(x * 0.34 + z * 0.29) * 0.13;
+            : (ww.bedY ?? 0) + Math.sin(x * 0.34 + z * 0.29) * 0.13;
           y = THREE.MathUtils.lerp(y, bed, blend);
           if (ww.wadeDepth) y = Math.max(y, ww.waterLevel - ww.wadeDepth);
         }
@@ -745,31 +882,32 @@
       return y;
     }
 
-    *_closedBasins(p, indices, columns, water) {
+    *_closedBasins(p: THREE.BufferAttribute, indices: ArrayLike<number>, columns: number, water: Waterway) {
       const {waterLevel: level, bounds: b} = water;
-      const inside = i => !b || (p.getX(i)>=b.minX && p.getX(i)<=b.maxX &&
+      const inside = (i: number) => !b || (p.getX(i)>=b.minX && p.getX(i)<=b.maxX &&
         p.getZ(i)>=b.minZ && p.getZ(i)<=b.maxZ);
       // The submerged portion of a triangle is convex. Its wet corners
       // therefore belong to one basin, even across a diagonal grid edge.
-      const incident = new Map();
+      const incident = new Map<number, number[]>();
       for (let f=0; f<indices.length; f+=3) {
         for (let k=f; k<f+3; k++) {
           const i = indices[k];
           if (p.getY(i)>=level || !inside(i)) continue;
-          if (!incident.has(i)) incident.set(i,[]);
-          incident.get(i).push(f);
+          let list = incident.get(i);
+          if (!list) { list = []; incident.set(i, list); }
+          list.push(f);
         }
       }
-      const seen = new Set();
+      const seen = new Set<number>();
       for (const seed of incident.keys()) {
         if (seen.has(seed)) continue;
-        const basin = [seed], faces = new Set();
+        const basin = [seed], faces = new Set<number>();
         seen.add(seed);
         let open = false, fed = false;
         for (const i of basin) {
           if (i<columns || i>=p.count-columns || i%columns===0 || i%columns===columns-1) open=true;
           if (!fed && this._distanceToPolyline(water.points,p.getX(i),p.getZ(i))<=water.outerWidth) fed=true;
-          for (const f of incident.get(i)) {
+          for (const f of incident.get(i) || []) {
             if (faces.has(f)) continue;
             faces.add(f);
             for (let k=f; k<f+3; k++) {
@@ -786,11 +924,11 @@
       }
     }
 
-    _clipWaterFace(p, indices, f, level, shores) {
-      let crossing;
+    _clipWaterFace(p: THREE.BufferAttribute, indices: ArrayLike<number>, f: number, level: number, shores: [[number, number], [number, number]][]): [number, number][] {
+      let crossing: [number, number] | undefined;
       // Clip at the exact bed/water intersection on each terrain edge.
       // Interpolate from the wet end on both faces to avoid cracks.
-      const polygon=[];
+      const polygon: [number, number][] = [];
       for (let k=0;k<3;k++) {
         const a=indices[f+k], c=indices[f+(k+1)%3];
         const wet=p.getY(a)<level;
@@ -809,11 +947,11 @@
 
     // Fill the final triangulated terrain, after every trail, cut and vista.
     // Bounds limit where water can originate and escape. They are never shores.
-    buildWaterSurface(terrain, columns, wetVertices) {
-      const p = terrain.attributes.position;
-      const indices = terrain.index.array;
-      const vertices = [], marsh = [];
-      const cells = new Map();
+    buildWaterSurface(terrain: THREE.BufferGeometry, columns: number, wetVertices: Uint8Array | number[]) {
+      const p = terrain.attributes.position as THREE.BufferAttribute;
+      const indices = terrain.index!.array;
+      const vertices: number[] = [], marsh: number[] = [];
+      const cells = new Map<string, WaterCellPatch[]>();
       this.waterCells = cells;
       this.shorelines = [];
 
@@ -831,12 +969,13 @@
               }
             }
             const xs=polygon.map(v=>v[0]), zs=polygon.map(v=>v[1]);
-            const patch={polygon,water};
+            const patch: WaterCellPatch = {polygon,water};
             for (let x=Math.floor(Math.min(...xs));x<=Math.max(...xs);x++) {
               for (let z=Math.floor(Math.min(...zs));z<=Math.max(...zs);z++) {
                 const key=waterCellKey(x,z);
-                if (!cells.has(key)) cells.set(key,[]);
-                cells.get(key).push(patch);
+                let list = cells.get(key);
+                if (!list) { list = []; cells.set(key, list); }
+                list.push(patch);
               }
             }
           }
@@ -850,7 +989,7 @@
 
     // The exact shoreline polylines include small islands and bank corners
     // that sampling only the centre or rim of a rock would miss.
-    bankDistance(x,z) {
+    bankDistance(x: number, z: number) {
       let distance = Infinity;
       for (const segment of this.shorelines) {
         distance = Math.min(distance, this._distanceToPolyline(segment,x,z));
@@ -859,37 +998,37 @@
     }
 
     // Sloping streams and shelves use the same triangles as their visible mesh.
-    registerWaterSurface(geometry, kind) {
-      const p = geometry.attributes.position, ids = geometry.index.array;
-      this.flowCells ??= new Map();
+    registerWaterSurface(geometry: THREE.BufferGeometry, kind: string) {
+      const p = geometry.attributes.position as THREE.BufferAttribute, ids = geometry.index!.array;
+      const flowCells = this.flowCells ?? (this.flowCells = new Map<string, WaterFlowSample[]>());
       for (let i=0;i<ids.length;i+=3) {
         const [a,b,c] = [ids[i],ids[i+1],ids[i+2]];
         const x=p.getX(a), z=p.getZ(a);
         const bx=p.getX(b)-x, bz=p.getZ(b)-z, cx=p.getX(c)-x, cz=p.getZ(c)-z;
         const det=bx*cz-bz*cx;
         if (Math.abs(det)<1e-8) continue;
-        const sample = (px,pz) => {
+        const sample: WaterFlowSample = Object.assign((px: number, pz: number) => {
           const u=((px-x)*cz-(pz-z)*cx)/det;
           const v=((pz-z)*bx-(px-x)*bz)/det;
           if (u<0 || v<0 || u+v>1) return null;
           return p.getY(a)*(1-u-v)+p.getY(b)*u+p.getY(c)*v;
-        };
-        sample.kind = kind;
+        }, { kind });
         for (let ix=Math.floor(x+Math.min(0,bx,cx));ix<=x+Math.max(0,bx,cx);ix++) {
           for (let iz=Math.floor(z+Math.min(0,bz,cz));iz<=z+Math.max(0,bz,cz);iz++) {
             const key=waterCellKey(ix,iz);
-            if (!this.flowCells.has(key)) this.flowCells.set(key,[]);
-            this.flowCells.get(key).push(sample);
+            let list = flowCells.get(key);
+            if (!list) { list = []; flowCells.set(key, list); }
+            list.push(sample);
           }
         }
       }
     }
 
-    getWaterLevel(x, z, groundY, filter = null) {
+    getWaterLevel(x: number, z: number, groundY?: number | null, filter: string | null = null) {
       const flows=this.flowCells?.get(waterCellKey(x,z));
       if (flows) {
         // Use the highest matching surface at confluences.
-        let top=null;
+        let top: number | null = null;
         for (const sample of flows) {
           if (filter && sample.kind === 'marsh') continue;
           const height=sample(x,z);
@@ -911,7 +1050,7 @@
       return null;
     }
 
-    isInsideClearing(x, z, pad = 0) {
+    isInsideClearing(x: number, z: number, pad = 0) {
       for (let i = 0; i < this.nodeList.length; i++) {
         const n = this.nodeList[i];
         if (n.elliptical) {
@@ -933,10 +1072,10 @@
   // precedence, then caps in mount order. Work in world XZ so this also
   // handles rotated decks, chipped corners and partial overlaps.
   const contact = .003;
-  const side = (a,b,p) => (b.x-a.x)*(p.z-a.z)-(b.z-a.z)*(p.x-a.x);
+  const side = (a: XZ, b: XZ, p: XZ) => (b.x-a.x)*(p.z-a.z)-(b.z-a.z)*(p.x-a.x);
 
-  function clipPolygon(poly, distance) {
-    const result = [];
+  function clipPolygon<T extends XZ>(poly: T[], distance: (p: T) => number): XZ[] {
+    const result: XZ[] = [];
     let a = poly[poly.length-1], da = distance(a);
     for (const b of poly) {
       const db = distance(b);
@@ -953,8 +1092,8 @@
 
   // The mask is convex and clockwise. Peel off the outside of each edge
   // in turn. Only the part inside every edge belongs to the earlier mesh.
-  function subtractFace(poly, mask) {
-    const pieces = [];
+  function subtractFace(poly: XZ[], mask: XZ[]): XZ[][] {
+    const pieces: XZ[][] = [];
     let inside = poly;
     for (let i=0;i<mask.length;i++) {
       const a=mask[i], b=mask[(i+1)%mask.length];
@@ -966,20 +1105,25 @@
     return pieces;
   }
 
+  interface WalkableCap { height: number; points: XZ[] }
+  type FaceVertex = number | { ids: number[]; weights: number[] };
+
   class WalkableFaces {
-    [key: string]: any;
-    constructor(terrain, columns) {
+    terrain: THREE.BufferGeometry;
+    columns: number;
+    caps: WalkableCap[];
+    constructor(terrain: THREE.BufferGeometry, columns: number) {
       this.terrain = terrain;
       this.columns = columns;
       this.caps = [];
     }
 
-    *masks(triangle, height) {
+    *masks(triangle: XZ[], height: number) {
       const xs=triangle.map(p=>p.x), zs=triangle.map(p=>p.z);
       const left=Math.min(...xs), right=Math.max(...xs);
       const near=Math.min(...zs), far=Math.max(...zs);
       // Two triangles per cell, split along the same diagonal as the drawn ground.
-      const p=this.terrain.attributes.position;
+      const p=this.terrain.attributes.position as THREE.BufferAttribute;
       const w=this.columns-1, h=p.count/this.columns-1;
       const dx=w/(p.getX(w)-p.getX(0)), dz=h/(p.getZ(p.count-1)-p.getZ(0));
       const x0=Math.max(0,Math.floor((left-p.getX(0))*dx)-1);
@@ -1002,16 +1146,17 @@
       }
     }
 
-    mount(group, height) {
+    mount(group: THREE.Object3D, height: number) {
       group.updateMatrixWorld(true);
-      group.traverse(mesh=>{
-        if (!mesh.isMesh) return;
-        const geo=mesh.geometry, attrs=geo.attributes, pos=attrs.position;
+      group.traverse(obj=>{
+        if (!(obj instanceof THREE.Mesh)) return;
+        const mesh = obj;
+        const geo=mesh.geometry, attrs=geo.attributes, pos=attrs.position as THREE.BufferAttribute;
         const indices=geo.index?.array;
         const count=indices ? indices.length : pos.count;
-        const output=[];
+        const output: FaceVertex[][] = [];
         let changed=false;
-        const point=i=>mesh.localToWorld(new THREE.Vector3(pos.getX(i),pos.getY(i),pos.getZ(i)));
+        const point=(i: number)=>mesh.localToWorld(new THREE.Vector3(pos.getX(i),pos.getY(i),pos.getZ(i)));
         for (let f=0;f<count;f+=3) {
           const ids=indices ? [indices[f],indices[f+1],indices[f+2]] : [f,f+1,f+2];
           const tri=ids.map(point);
@@ -1020,7 +1165,7 @@
             output.push(ids);
             continue;
           }
-          let pieces=[tri];
+          let pieces: XZ[][] = [tri];
           for (const mask of this.masks(tri,height)) {
             pieces=pieces.flatMap(poly=>subtractFace(poly,mask));
             if (!pieces.length) break;
@@ -1042,11 +1187,12 @@
         // Interpolate every original attribute, including local position,
         // normals, UVs and vertex paint. Never mutate shared source buffers.
         const result=new THREE.BufferGeometry();
-        for (const [name,attr] of Object.entries(attrs) as [string, any][]) {
-          const values=[], n=attr.itemSize;
+        for (const [name,attr] of Object.entries(attrs)) {
+          const buf = attr as THREE.BufferAttribute;
+          const values: number[] = [], n=buf.itemSize;
           for (const face of output) for (const v of face) for (let k=0;k<n;k++) {
-            values.push(typeof v==='number' ? attr.array[v*n+k] :
-              v.ids.reduce((sum,id,i)=>sum+v.weights[i]*attr.array[id*n+k],0));
+            values.push(typeof v==='number' ? buf.array[v*n+k] :
+              v.ids.reduce((sum,id: number,i)=>sum+v.weights[i]*buf.array[id*n+k],0));
           }
           result.setAttribute(name,new THREE.Float32BufferAttribute(values,n));
         }
@@ -1055,9 +1201,126 @@
     }
   }
 
+  interface BuilderWorldLike {
+    graph?: LevelGraph;
+    waterLevel?: number;
+    landscape?: {
+      clearance?: {
+        overlapsFlow(x: number, y: number, z: number, hx: number, hy: number, hz: number): boolean;
+        blocksPlant(x: number, z: number, radius: number): boolean;
+      };
+    };
+    getWaterLevel?(x: number, z: number): number | null;
+    getGrottoGroundHeight(x: number, z: number): number | null;
+    getTerrainSurface?(x: number, z: number): string;
+  }
+  type BuilderPlatform = Platform & {
+    mesh: THREE.Object3D;
+    position: THREE.Vector3;
+    support: { kind: string; bottomY: number };
+    rotationY?: number;
+    clearanceRadius?: number;
+  };
+  interface FootprintSpec {
+    type?: 'circle' | 'box';
+    radius?: number;
+    halfW?: number;
+    halfD?: number;
+    rotY?: number;
+  }
+  interface MountGroundSpec {
+    id?: string;
+    x: number;
+    z: number;
+    rotY?: number;
+    embed?: number;
+    layer?: string;
+    allowPlatforms?: boolean;
+    conflictPolicy?: 'skip' | 'warn' | 'throw' | 'ignore';
+    conflictLayers?: string[];
+    conflictPadding?: number;
+    ignoreId?: string;
+    footprint?: FootprintSpec;
+    strict?: boolean;
+    maxSlope?: number;
+    minAboveWater?: number;
+    height?: number;
+    solid?: boolean;
+    foundation?: { extraDepth?: number; material: THREE.Material };
+    freeze?: boolean;
+    occluder?: boolean;
+    register?: boolean;
+    trackProp?: boolean;
+    propType?: string;
+  }
+  interface MountExtrudedSpec {
+    id?: string;
+    type: 'cylinder' | 'box';
+    x: number;
+    z: number;
+    topY: number;
+    rotY?: number;
+    radius?: number;
+    outerRadius?: number;
+    halfW?: number;
+    halfD?: number;
+    minDepth?: number;
+    embed?: number;
+    surface?: string;
+    freeze?: boolean;
+  }
+  interface MountSpanSpec {
+    id?: string;
+    x?: number;
+    z?: number;
+    rotY?: number;
+    depth?: number;
+    topY?: number;
+    fromXZ?: [number, number];
+    toXZ?: [number, number];
+    clearance?: number;
+    width?: number;
+    deckHeight?: number;
+    cut?: { start: number; end: number };
+    surface?: string;
+    freeze?: boolean;
+  }
+  interface MountOnPlatformSpec {
+    id?: string;
+    localX?: number;
+    localZ?: number;
+    offsetY?: number;
+    margin?: number;
+    rotY?: number;
+    footprint?: FootprintSpec;
+    height?: number;
+    layer?: string;
+    solid?: boolean;
+    freeze?: boolean;
+    trackProp?: boolean;
+    propType?: string;
+  }
+  interface MountAirSpec {
+    x?: number;
+    y?: number;
+    z?: number;
+    rotY?: number;
+    freeze?: boolean;
+  }
+
   class WorldBuilder {
-    [key: string]: any;
-    constructor(scene, world, opts: any = {}) {
+    scene: THREE.Scene;
+    world: BuilderWorldLike;
+    registry: SpatialRegistry;
+    platforms: BuilderPlatform[];
+    masses: THREE.Object3D[];
+    placedProps: { type: string; pos: THREE.Vector3; platform: Platform | null; grounded: boolean; solid: boolean }[];
+    cameraOccluders: THREE.Object3D[];
+    staticRoots: THREE.Object3D[];
+    mountCount: { ground: number; extrude: number; span: number; attach: number; air: number };
+    walkableFaces!: WalkableFaces;
+
+    constructor(scene: THREE.Scene, world: BuilderWorldLike, opts: { cellSize?: number } = {}) {
       this.scene = scene;
       this.world = world;
       this.registry = new SpatialRegistry(opts.cellSize || 10);
@@ -1075,7 +1338,7 @@
 
     // Flow takes precedence over rigid placements. Resolve the envelope
     // before constructing any meshes, supports, colliders or attachments.
-    _inFlow(x,z,base,top,halfW,halfD,yaw=0) {
+    _inFlow(x: number, z: number, base: number, top: number, halfW: number, halfD: number, yaw = 0) {
       const field = this.world.landscape?.clearance;
       if (!field) return false;
       const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
@@ -1083,7 +1346,7 @@
     }
 
     // Sample min/max/center elevation across a 2D footprint (circle or oriented box)
-    sampleFootprintElevation(x, z, footprint: any = {}, allowPlatforms = true) {
+    sampleFootprintElevation(x: number, z: number, footprint: FootprintSpec = {}, allowPlatforms = true) {
       const P = window.QuietAscent.Placement;
       const plats = allowPlatforms ? this.platforms : null;
       const center = P.surfaceAt(this.world, plats, x, z);
@@ -1091,7 +1354,7 @@
 
       let minY = center.y;
       let maxY = center.y;
-      const samplePts = [];
+      const samplePts: [number, number][] = [];
 
       if (footprint.type === 'box' && footprint.halfW && footprint.halfD) {
         const cos = Math.cos(footprint.rotY || 0);
@@ -1134,7 +1397,7 @@
     // Automatically seats at minY - embed, optionally adds conforming foundation skirt,
     // checks spatial conflicts, and registers unified footprint + collider.
     // -------------------------------------------------------------------------
-    mountGround(object3D, spec) {
+    mountGround(object3D: THREE.Object3D, spec: MountGroundSpec) {
       const P = window.QuietAscent.Placement;
       const x = spec.x;
       const z = spec.z;
@@ -1143,7 +1406,7 @@
       const layer = spec.layer || 'prop';
       const allowPlatforms = spec.allowPlatforms !== false;
       const conflictPolicy = spec.conflictPolicy || (layer === 'foliage' ? 'skip' : 'warn');
-      const fpSpec = spec.footprint || { type: 'circle', radius: 0.4 };
+      const fpSpec: FootprintSpec = spec.footprint || { type: 'circle', radius: 0.4 };
 
       const elev = this.sampleFootprintElevation(x, z, { ...fpSpec, rotY }, allowPlatforms);
       if (!elev) {
@@ -1173,7 +1436,7 @@
       const hasFoundation = Boolean(spec.foundation);
       const seatY = hasFoundation ? elev.centerY : elev.minY - embed;
 
-      const footprint = {
+      const footprint: SpatialFootprint = {
         id: spec.id || `${layer}-${this.registry.entries.length}`,
         layer,
         type: fpSpec.type || 'circle',
@@ -1188,8 +1451,8 @@
         solid: spec.solid !== false,
       };
 
-      if (this._inFlow(x,z,footprint.minY,footprint.maxY,
-          fpSpec.halfW ?? fpSpec.radius,fpSpec.halfD ?? fpSpec.radius,rotY)) return null;
+      if (this._inFlow(x,z,footprint.minY!,footprint.maxY!,
+          fpSpec.halfW ?? fpSpec.radius ?? 0.4,fpSpec.halfD ?? fpSpec.radius ?? 0.4,rotY)) return null;
 
       const conflictLayers = spec.conflictLayers !== undefined ? spec.conflictLayers : DEFAULT_CONFLICTS[layer] || [];
       if (conflictLayers.length > 0 && conflictPolicy !== 'ignore') {
@@ -1211,7 +1474,7 @@
       object3D.rotation.y = rotY;
 
       // Auto-conforming foundation skirt so rigid structures on sloped terrain NEVER float!
-      if (hasFoundation) {
+      if (spec.foundation) {
         const drop = Math.max(0, seatY - elev.minY) + (spec.foundation.extraDepth || 0.45);
         if (drop > 0.05) {
           const fMat = spec.foundation.material;
@@ -1257,11 +1520,11 @@
       return { object: object3D, pos: object3D.position.clone(), elev, footprint };
     }
 
-    setTerrain(geometry, columns) {
+    setTerrain(geometry: THREE.BufferGeometry, columns: number) {
       this.walkableFaces = new WalkableFaces(geometry, columns);
     }
 
-    _mountPlatform(group, x, topY, z, rotY, spec) {
+    _mountPlatform(group: THREE.Object3D, x: number, topY: number, z: number, rotY: number, spec: { freeze?: boolean }) {
       group.position.set(x, topY, z);
       group.rotation.y = rotY;
       this.walkableFaces.mount(group, topY);
@@ -1272,7 +1535,7 @@
     // -------------------------------------------------------------------------
     // MOUNT 2: EXTRUDED (stepping stones, terraces, stumps — always extruded to bedrock!)
     // -------------------------------------------------------------------------
-    mountExtruded(buildFn, spec) {
+    mountExtruded(buildFn: (height: number) => THREE.Object3D, spec: MountExtrudedSpec) {
       const P = window.QuietAscent.Placement;
       const x = spec.x;
       const z = spec.z;
@@ -1280,7 +1543,7 @@
       const rotY = spec.rotY || 0;
       const fpRadius =
         spec.type === 'cylinder'
-          ? spec.radius
+          ? (spec.radius || 1)
           : Math.hypot(spec.halfW || 1, spec.halfD || 1);
 
       const resolvedHeight = P.computeBedrockDepth(this.world, x, z, topY, {
@@ -1289,19 +1552,19 @@
         embed: spec.embed !== undefined ? spec.embed : 1.4,
       });
 
-      const radius = spec.outerRadius ?? spec.radius;
+      const radius = spec.outerRadius ?? spec.radius ?? 1;
       if (this._inFlow(x,z,topY-resolvedHeight,topY,spec.halfW ?? radius,spec.halfD ?? radius,rotY)) return null;
       const group = buildFn(resolvedHeight);
       this._mountPlatform(group, x, topY, z, rotY, spec);
       this.masses.push(group);
 
-      const plat =
+      const plat: BuilderPlatform =
         spec.type === 'cylinder'
           ? {
               type: 'cylinder',
               mesh: group,
               position: new THREE.Vector3(x, topY, z),
-              radius: spec.radius,
+              radius: spec.radius || 1,
               topY,
               height: resolvedHeight,
               surface: spec.surface || 'stone',
@@ -1311,8 +1574,8 @@
               type: 'box',
               mesh: group,
               position: new THREE.Vector3(x, topY, z),
-              halfW: spec.halfW,
-              halfD: spec.halfD,
+              halfW: spec.halfW || 1,
+              halfD: spec.halfD || 1,
               rotationY: rotY,
               topY,
               height: resolvedHeight,
@@ -1343,11 +1606,15 @@
     // -------------------------------------------------------------------------
     // MOUNT 3: SPAN (bridges, walkways, log crossings — auto-grounded pilings to bedrock!)
     // -------------------------------------------------------------------------
-    mountSpan(buildFn, spec, addSupportsFn) {
-      let x = spec.x;
-      let z = spec.z;
+    mountSpan(
+      buildFn: (dims: { width: number; height: number; depth: number; rotY: number; x: number; topY: number; z: number }) => THREE.Object3D,
+      spec: MountSpanSpec,
+      addSupportsFn?: (plat: BuilderPlatform) => void
+    ) {
+      let x = spec.x ?? 0;
+      let z = spec.z ?? 0;
       let rotY = spec.rotY || 0;
-      let depth = spec.depth;
+      let depth = spec.depth ?? 0;
       let topY = spec.topY;
 
       if (spec.fromXZ && spec.toXZ) {
@@ -1363,26 +1630,27 @@
           topY = Math.max(y0 !== null ? y0 : 0, y1 !== null ? y1 : 0) + (spec.clearance || 0.15);
         }
       }
+      const resolvedTopY = topY ?? 0;
 
       const width = spec.width || 3.0;
       const deckHeight = spec.deckHeight || 0.42;
       const halfD = depth/2 + (spec.cut ? width/2*Math.max(Math.abs(spec.cut.start),Math.abs(spec.cut.end)) : 0);
-      if (this._inFlow(x,z,topY-deckHeight,topY+.5,width/2,halfD,rotY)) return null;
-      const group = buildFn({ width, height: deckHeight, depth, rotY, x, topY, z });
-      this._mountPlatform(group, x, topY, z, rotY, spec);
+      if (this._inFlow(x,z,resolvedTopY-deckHeight,resolvedTopY+.5,width/2,halfD,rotY)) return null;
+      const group = buildFn({ width, height: deckHeight, depth, rotY, x, topY: resolvedTopY, z });
+      this._mountPlatform(group, x, resolvedTopY, z, rotY, spec);
 
-      const plat = {
+      const plat: BuilderPlatform = {
         type: 'box',
         mesh: group,
-        position: new THREE.Vector3(x, topY, z),
+        position: new THREE.Vector3(x, resolvedTopY, z),
         halfW: width / 2,
         cut: spec.cut,
         halfD: depth / 2,
         rotationY: rotY,
-        topY,
+        topY: resolvedTopY,
         height: deckHeight,
         surface: spec.surface || 'wood',
-        support: { kind: 'span', bottomY: topY - deckHeight },
+        support: { kind: 'span', bottomY: resolvedTopY - deckHeight },
       };
 
       this.platforms.push(plat);
@@ -1400,7 +1668,7 @@
         halfD,
         rotY,
         minY: plat.support.bottomY,
-        maxY: topY + 0.5,
+        maxY: resolvedTopY + 0.5,
         solid: false,
       });
 
@@ -1411,13 +1679,13 @@
     // -------------------------------------------------------------------------
     // MOUNT 4: ATTACH TO PLATFORM (derived Y from parent platform, clamped inside bounds)
     // -------------------------------------------------------------------------
-    mountOnPlatform(object3D, platform, spec) {
+    mountOnPlatform(object3D: THREE.Object3D, platform: BuilderPlatform | null, spec: MountOnPlatformSpec) {
       const P = window.QuietAscent.Placement;
       if (!platform) return null;
       const pos = P.pointOnPlatform(platform, spec);
       const rotY = spec.rotY !== undefined ? spec.rotY : platform.rotationY || 0;
-      const fp = spec.footprint || {radius:.4};
-      if (this._inFlow(pos.x,pos.z,pos.y,pos.y+(spec.height || 2),fp.halfW ?? fp.radius,fp.halfD ?? fp.radius,rotY)) return null;
+      const fp: FootprintSpec = spec.footprint || {radius:.4};
+      if (this._inFlow(pos.x,pos.z,pos.y,pos.y+(spec.height || 2),fp.halfW ?? fp.radius ?? .4,fp.halfD ?? fp.radius ?? .4,rotY)) return null;
       object3D.position.copy(pos);
       object3D.rotation.y = rotY;
       this.scene.add(object3D);
@@ -1463,7 +1731,7 @@
     // -------------------------------------------------------------------------
     // MOUNT 5: AIR (visual-only atmospheric layer — cannot register colliders!)
     // -------------------------------------------------------------------------
-    mountAir(object3D, spec: any = {}) {
+    mountAir(object3D: THREE.Object3D, spec: MountAirSpec = {}) {
       if (spec.x !== undefined) object3D.position.set(spec.x, spec.y || 0, spec.z || 0);
       if (spec.rotY !== undefined) object3D.rotation.y = spec.rotY;
       this.scene.add(object3D);
@@ -1476,7 +1744,11 @@
     // TOPOLOGICAL / RELATIVE PLACEMENT HELPERS (Step 3)
     // Agents place props relative to named Edges & Nodes instead of raw (x, z)!
     // =========================================================================
-    placeOnEdge(edgeId, spec, callback) {
+    placeOnEdge<T>(
+      edgeId: string,
+      spec: { t?: number; lateralMeters?: number; lateral?: number; yawOffset?: number },
+      callback: (ctx: { x: number; z: number; y: number; yaw: number; halfWidth: number; tangentX: number; tangentZ: number; rightX: number; rightZ: number }) => T
+    ) {
       const graph = this.world.graph;
       if (!graph) throw new Error('WorldBuilder.placeOnEdge requires world.graph');
       const s = graph.sampleEdge(edgeId, spec.t !== undefined ? spec.t : 0.5);
@@ -1500,7 +1772,11 @@
       });
     }
 
-    placeInNode(nodeId, spec, callback) {
+    placeInNode<T>(
+      nodeId: string,
+      spec: { angle?: number; rFrac?: number; dist?: number; rotY?: number; yawMode?: 'inward' | 'outward'; yawOffset?: number },
+      callback: (ctx: { x: number; z: number; y: number; yaw: number; node: GraphNode }) => T
+    ) {
       const graph = this.world.graph;
       if (!graph) throw new Error('WorldBuilder.placeInNode requires world.graph');
       const node = graph.getNode(nodeId);
@@ -1521,7 +1797,7 @@
     }
 
     // Reserve a clearing/trail region in the spatial registry if needed
-    isBlockedForFoliage(x, z, radius) {
+    isBlockedForFoliage(x: number, z: number, radius: number) {
       const field = this.world.landscape?.clearance;
       if (field && field.blocksPlant(x,z,radius)) return true;
       const hits = this.registry.findConflicts(
@@ -1542,7 +1818,6 @@
     }
   }
 
-  window.QuietAscent.SpatialRegistry = SpatialRegistry;
-  window.QuietAscent.LevelGraph = LevelGraph;
-  window.QuietAscent.WorldBuilder = WorldBuilder;
-})();
+  return { SpatialRegistry, LevelGraph, WorldBuilder };
+}
+Object.assign(window.QuietAscent, createBuilderModule());

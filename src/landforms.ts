@@ -1,19 +1,22 @@
 // Compile landscape descriptions in dependency order. Authors supply data only.
 // Terrain and water precede clearances, then solids, then vegetation.
-(function (QA) {
+function createLandformsModule(QA: Window['QuietAscent']) {
   const V = THREE.Vector3, MU = THREE.MathUtils;
 
   // Convex volumes represented by inward-facing supporting planes. An entire
   // solid must stay outside at least one plane of each volume. The same
   // constraint then holds for every point inside every triangle.
+  interface ClearancePlane { normal: THREE.Vector3; limit: number }
+  interface ClearanceVolume { kind: string; planes: ClearancePlane[] }
+
   class ClearanceField {
-    [key: string]: any;
+    volumes: ClearanceVolume[];
     constructor() { this.volumes = []; }
 
-    reserve(points, directions = [], kind = 'passage') {
+    reserve(points: THREE.Vector3[], directions: THREE.Vector3[] = [], kind = 'passage') {
       const axes = [new V(1, 0, 0), new V(0, 1, 0), new V(0, 0, 1)];
       const normals = [...directions, ...axes, ...axes.map(n => n.clone().multiplyScalar(-1))];
-      const planes = normals.map(normal => {
+      const planes: ClearancePlane[] = normals.map(normal => {
         normal.normalize();
         let limit = Infinity;
         for (const point of points) limit = Math.min(limit, normal.dot(point));
@@ -23,25 +26,26 @@
     }
 
     // Remove the vertical component when reserving the full column for foliage.
-    blocksPlant(x, z, radius) {
+    blocksPlant(x: number, z: number, radius: number) {
       return this.volumes.some(({ planes }) => planes.every(({ normal: n, limit }) =>
         n.y !== 0 || x * n.x + z * n.z + radius >= limit));
     }
 
     // A bounding box projects onto a normal by the sum of its axis extents.
-    overlapsFlow(x, y, z, rx, ry, rz) {
+    overlapsFlow(x: number, y: number, z: number, rx: number, ry: number, rz: number) {
       return this.volumes.some(({ kind, planes }) => kind === 'flow' && planes.every(({ normal: n, limit }) =>
         x * n.x + y * n.y + z * n.z + Math.abs(n.x) * rx + Math.abs(n.y) * ry + Math.abs(n.z) * rz >= limit));
     }
 
-    fitRock(rock) {
+    fitRock(rock: THREE.Mesh) {
       const center = rock.position;
-      const gap = plane => plane.limit - plane.normal.dot(center);
-      const nearest = planes => planes.reduce((a, b) => gap(a) > gap(b) ? a : b);
+      const gap = (plane: ClearancePlane) => plane.limit - plane.normal.dot(center);
+      const nearest = (planes: ClearancePlane[]) => planes.reduce((a, b) => gap(a) > gap(b) ? a : b);
       const margin = .15;
       const inside = this.volumes.find(({ planes }) => gap(nearest(planes)) < margin);
       if (inside) {
-        let best = Infinity, direction;
+        let best = Infinity;
+        let direction: THREE.Vector3 | undefined;
         for (const { normal } of inside.planes) {
           let distance = 0;
           for (let step = 0; step < this.volumes.length; step++) {
@@ -61,18 +65,18 @@
           }
           if (distance < best) { best = distance; direction = normal; }
         }
-        center.addScaledVector(direction, -best);
+        if (direction) center.addScaledVector(direction, -best);
       }
       rock.updateMatrixWorld(true);
-      const cuts = [];
+      const cuts: { axis: THREE.Vector3; distance: number }[] = [];
       for (const { planes } of this.volumes) {
         const plane = nearest(planes);
         const distance = gap(plane);
         if (distance <= 0) return false;
-        const local = (x, y, z) => plane.normal.dot(rock.localToWorld(new V(x, y, z)).sub(center));
+        const local = (x: number, y: number, z: number) => plane.normal.dot(rock.localToWorld(new V(x, y, z)).sub(center));
         cuts.push({ axis: new V(local(1, 0, 0), local(0, 1, 0), local(0, 0, 1)), distance });
       }
-      const p = rock.geometry.attributes.position;
+      const p = rock.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < p.count; i++) {
         const v = new V(p.getX(i), p.getY(i), p.getZ(i));
         for (const { axis, distance } of cuts) {
@@ -93,20 +97,175 @@
   // every later query reads those same triangles, so nothing can float or sink.
   const GIVE = 2.4; // Where the banks and the crag begin to climb
 
+  interface TerrainLine {
+    points: number[][];
+    arc: number[];
+    length: number;
+    minX: number; maxX: number; minZ: number; maxZ: number;
+    ax: Float64Array; az: Float64Array; vx: Float64Array; vz: Float64Array; invLen2: Float64Array;
+    cells: Map<number, number[]>;
+    faint?: boolean;
+    at(s: number): { x: number; y: number; z: number; tx: number; tz: number; w: number };
+    nearest(x: number, z: number, out?: TerrainLineHit): TerrainLineHit | null;
+    sideOf(pt: [number, number]): number;
+  }
+  interface TerrainLineHit {
+    d: number;
+    s: number;
+    side: number;
+    _at: number;
+    v(i: number): number;
+  }
+  interface TerrainOutline {
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number; cell: number };
+    rects: { minX: number; maxX: number; minZ: number; maxZ: number }[];
+    own: { minZ: number }[][];
+    centre: [number, number];
+    sides: { ax: number; az: number; bx: number; bz: number; nx: number; nz: number }[];
+    inside(x: number, z: number): boolean;
+    depth(x: number, z: number): number;
+    within(x: number, z: number, margin?: number): [number, number];
+    share(r: number, x: number, z: number): number;
+    nearest(x: number, z: number, out?: { x: number; z: number; d: number }): { x: number; z: number; d: number };
+    reach(dx: number, dz: number): number;
+  }
+  interface TerrainLake {
+    level: number;
+    depth: number;
+    minX: number; maxX: number; minZ: number; maxZ: number;
+    island?: { x: number; z: number; r: number; y: number; shelf?: { x: number; z: number; y: number } };
+    shore(x: number, z: number): number;
+  }
+  interface BasinPlan {
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number; cell: number };
+    spots: [number, number, number][];
+    biomes: Record<string, [number, number, number][]>;
+    trails: Record<string, number[][]>;
+    faint?: string[];
+    regions?: BasinPlan[];
+    hollow: { trail: string; end: number; half: [number, number][] };
+    windfalls: { on?: [string, number]; turn: number; span: [number, number]; root?: [number, number]; tip?: [number, number] }[];
+    views: Record<string, { from: [number, number, number]; to: [number, number, number]; near: number; far: number }>;
+    gorges: Record<string, number[][]>;
+    bridge: { from: [number, number]; to: [number, number]; y: number; width: number; sag: number };
+    falling?: string[];
+    sheer?: string[];
+    ramparts?: { line: number[][]; up: [number, number]; gaps?: [number, number, number][] }[];
+    scarps: { line: number[][]; up: [number, number]; drop: number; reach: number }[];
+    water: Record<string, { points: number[][]; marsh?: boolean }>;
+    leaps: { water: string; at: [number, number] }[];
+    creekStart: [number, number];
+    bars: [number, number, number, number][];
+    creekRoute: [number, number, number, number][];
+    bluffs: { water: string; from: [number, number]; to: [number, number]; up: [number, number] }[];
+    falls: { x: number; z: number; pool: number; radius: number; lip: number; out: [number, number] };
+    tarn: { x: number; z: number; level: number; rx: number; rz: number; yaw: number; depth: number };
+    lakes?: { level: number; pts: number[][]; depth: number; island: { x: number; z: number; r: number; y: number; shelf?: { x: number; z: number; y: number } } }[];
+    keepsake?: { at: [number, number] };
+    rills: [number, number, number, number, number, number][];
+    jumpHint: { x: number; z: number; r: number };
+    mountain: { x: number; z: number };
+    start: XZ;
+    camps: { at: [number, number]; name?: string }[];
+    places?: Record<string, [number, number]>;
+    pier?: { start: [number, number] };
+    splitRock?: { at: [number, number] };
+    spanner?: { at: [number, number] };
+    homes?: Record<string, unknown>;
+    hollowEnd?: XZ;
+    fork: { x: number; z: number; y: number; r: number };
+    overlook: { x: number; z: number; y: number; r: number };
+    tower: { x: number; z: number; y: number; r: number };
+    camp: { x: number; z: number; y: number; r: number; seat: [number, number] };
+    pads?: [number, number, number, number][];
+    washouts: [number, number, number][];
+    vistas: { from: [number, number, number]; to: [number, number, number]; near: number; far: number }[];
+    [key: string]: unknown;
+  }
+  interface BasinSpan {
+    trail?: string;
+    a: { x: number; z: number; y: number };
+    b: { x: number; z: number; y: number };
+    length: number;
+    tx: number;
+    tz: number;
+    y: number;
+    sag: number;
+    half: number;
+    bearing: number;
+    board?: number;
+  }
+  interface BasinGrid {
+    cols: number;
+    rows: number;
+    h: Float32Array;
+    trailDist: Float32Array;
+    trailWidth: Float32Array;
+    canyon: Float32Array;
+    faint: Uint8Array;
+    live: Uint8Array;
+  }
+  type WaterSurfaceGeo = THREE.BufferGeometry & { inlet?: boolean; lake?: TerrainLake };
+
   class Basin extends QA.LevelGraph {
-    [key: string]: any;
+    plan: BasinPlan;
+    regions: BasinPlan[];
+    outline: TerrainOutline;
+    trails: Record<string, TerrainLine>;
+    _trailsList: TerrainLine[];
+    _tMinCX: number; _tMinCZ: number; _tGridW: number; _tGridH: number;
+    _trailGrid: ({ line: TerrainLine; list: number[] }[] | undefined)[];
+    _hollowLine: TerrainLine;
+    _viewsList: { ax: number; az: number; ay: number; bx: number; bz: number; by: number; dx: number; dz: number; invLen2: number; invLen: number; near: number; far: number }[];
+    _minViewY: number;
+    gorges: TerrainLine[];
+    chasm: TerrainLine;
+    falls: { line: TerrainLine; out: number }[];
+    sheer: TerrainLine[];
+    gorge: Record<string, TerrainLine>;
+    ramparts: { line: TerrainLine; gaps: [number, number, number][]; up: number }[];
+    scarps: { line: TerrainLine; up: number; drop: number; reach: number }[];
+    courses: { id: string; wade: boolean; line: TerrainLine; depth: number }[];
+    creek: TerrainLine;
+    leaps: { line: TerrainLine; s: number; side: number; half: number }[];
+    bars: { x: number; z: number; y: number; tx: number; tz: number; long: number; half: number }[];
+    bluffs: { line: TerrainLine; from: number; to: number; side: number; height: number }[];
+    _bluffMinX: number; _bluffMaxX: number; _bluffMinZ: number; _bluffMaxZ: number;
+    pools: { x: number; z: number; level: number; rx: number; rz: number; yaw: number; depth: number; wade: boolean }[];
+    lakes: TerrainLake[];
+    footbridges: BasinSpan[];
+    ropeBridge: BasinSpan;
+    spans: BasinSpan[];
+    _rills: { ax: number; az: number; dx: number; dz: number; invLen2: number; half: number; deep: number; minX: number; maxX: number; minZ: number; maxZ: number }[];
+    _pads: { x: number; z: number; r: number; y: number; maxR2: number }[];
+    _spanBounds: { minX: number; maxX: number; minZ: number; maxZ: number }[];
+    _poolsCos: number[]; _poolsSin: number[]; _poolsInvRx: number[]; _poolsInvRz: number[];
+    _tarnMaxR2: number;
+    _hit: TerrainLineHit;
+    _spineHit: { dist: number; y: number; width: number; faint?: boolean; kind: string };
+    _hollowHit: { face: number; tread: number; depth: number; held: number };
+    _bedH: Float64Array;
+    _bedT: Float64Array;
+    grid!: BasinGrid;
+    _bMinX = 0; _bMinZ = 0; _bW = 0; _bH = 0; _bStep = 4;
+    _canyonGrid!: Float32Array;
+    _woodsGrid!: Float32Array;
+    _meadowGrid!: Float32Array;
+    _biomeGrid = false;
+    surveys?: { grid: Float32Array; across: number; down: number; minX: number; minZ: number }[];
+
     // `near`, if given, is a finished Basin to copy, and the height at which to stop copying
     // and work things out afresh. See `alone`.
-    constructor(plan, near = null) {
+    constructor(plan: BasinPlan, near: Basin | null = null) {
       super();
       this.plan = plan;
       const T = QA.Terrain;
       this.regions = plan.regions || [plan];
-      this.outline = new T.Outline(this.regions.map(region => region.bounds));
+      this.outline = new T.Outline(this.regions.map(region => region.bounds)) as unknown as TerrainOutline;
       this.trails = {};
       for (const [id, points] of Object.entries(plan.trails)) {
-        this.trails[id] = new T.Line(points, 30);
-        this.addEdge({ id, waypoints: this.trails[id].points });
+        this.trails[id] = new T.Line(points, 30) as unknown as TerrainLine;
+        this.addEdge({ id, waypoints: this.trails[id].points as unknown as [number, number, number][] });
       }
       this._trailsList = Object.values(this.trails);
       // Unified flat spatial grid across all trails so sampleSpine() does 1 array lookup instead of ~20 Map lookups.
@@ -133,46 +292,46 @@
       // A trail nobody keeps has nothing to show for itself.
       for (const id of plan.faint || []) this.trails[id].faint = true;
       this._fellAcross(plan.windfalls);
-      this._viewsList = (Object.values(plan.views) as any[]).map(v => {
+      this._viewsList = Object.values(plan.views).map(v => {
         const [ax, az, ay] = v.from, [bx, bz, by] = v.to;
         const dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
         return { ax, az, ay, bx, bz, by, dx, dz, invLen2: 1 / len2, invLen: 1 / Math.sqrt(len2), near: v.near, far: v.far };
       });
-      this._minViewY = this._viewsList.reduce((m, v) => Math.min(m, v.ay, v.by), Infinity);
-      const cut = {};
-      this.gorges = (Object.entries(plan.gorges) as [string, any][]).map(([id, points]) => cut[id] = new T.Line(points, Math.max(60, 46 + Math.max(...points.map(p => p[3])))));
+      this._minViewY = this._viewsList.reduce((m: number, v) => Math.min(m, v.ay, v.by), Infinity);
+      const cut: Record<string, TerrainLine> = {};
+      this.gorges = Object.entries(plan.gorges).map(([id, points]) => cut[id] = new T.Line(points, Math.max(60, 46 + Math.max(...points.map(p => p[3])))) as unknown as TerrainLine);
       // The gorge the rope bridge crosses is a fall, along its whole length.
-      const { from, to } = plan.bridge, mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
-      const reach = line => line.nearest(...mid)?.d ?? Infinity;
+      const { from, to } = plan.bridge, mid: [number, number] = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+      const reach = (line: TerrainLine) => line.nearest(mid[0], mid[1])?.d ?? Infinity;
       this.chasm = this.gorges.reduce((a, b) => reach(b) < reach(a) ? b : a);
       // `out` is how far past the floor the drop begins.
       this.falls = [{ line: this.chasm, out: 10 }, ...(plan.falling || []).map(id => ({ line: cut[id], out: 26 }))];
       this.sheer = (plan.sheer || []).map(id => cut[id]);
       this.gorge = cut;
       this.ramparts = (plan.ramparts || []).map(({ line: points, up, gaps = [] }) => {
-        const line = new T.Line(points.map(p => [...p, -99]), 40);
-        return { line, gaps, up: line.nearest(...up).side };
+        const line = new T.Line(points.map(p => [...p, -99]), 40) as unknown as TerrainLine;
+        return { line, gaps, up: line.nearest(up[0], up[1])!.side };
       });
       this.scarps = plan.scarps.map(s => {
-        const line = new T.Line(s.line, 40);
+        const line = new T.Line(s.line, 40) as unknown as TerrainLine;
         return { ...s, line, up: line.sideOf(s.up) };
       });
-      this.courses = (Object.entries(plan.water) as [string, any][]).map(([id, c]) => {
-        const points = [];
+      this.courses = Object.entries(plan.water).map(([id, c]) => {
+        const points: { steps: number }[] = [];
         // Steep reaches break into pools and falls instead of a tilted sheet.
         c.points.slice(0, -1).forEach((a, i) => {
           const b = c.points[i + 1], drop = a[2] - b[2];
           const run = Math.hypot(b[0] - a[0], b[1] - a[1]);
           points.push({ steps: drop / run > .13 ? Math.max(1, Math.round(drop / 1.15)) : 0 });
         });
-        const line = new T.Line(c.points, 26, 1.4);
+        const line = new T.Line(c.points, 26, 1.4) as unknown as TerrainLine;
         this._stepLevels(line.points, c.points, points);
         return { id, wade: !!c.marsh, line, depth: c.marsh ? .42 : 1.35 };
       });
-      this.creek = this.courses.find(c => c.id === 'creek').line;
+      this.creek = this.courses.find(c => c.id === 'creek')!.line;
       this.leaps = plan.leaps.map(leap => this._sizeLeap(leap));
       // Gravel bars, placed like the boulders by distance up the creek.
-      const foot = this.creek.nearest(...plan.creekStart).s;
+      const foot = this.creek.nearest(plan.creekStart[0], plan.creekStart[1])!.s;
       this.bars = plan.bars.map(([up, off, long, half]) => {
         const p = this.creek.at(foot - up);
         return { x: p.x - p.tz * off, z: p.z + p.tx * off, y: p.y, tx: p.tx, tz: p.tz, long, half };
@@ -180,8 +339,8 @@
       // A bluff stands higher than a jump from the tallest thing in the creek can carry Ada.
       const perch = Math.max(...plan.creekRoute.map(([, , , lift]) => lift));
       this.bluffs = plan.bluffs.map(({ water, from, to, up }) => {
-        const { line } = this.courses.find(c => c.id === water), ends = [from, to].map(p => line.nearest(...p).s);
-        return { line, from: Math.min(...ends), to: Math.max(...ends), side: line.nearest(...up).side, height: perch + QA.Moves.jumpHeight + 1 };
+        const { line } = this.courses.find(c => c.id === water)!, ends = [from, to].map(p => line.nearest(p[0], p[1])!.s);
+        return { line, from: Math.min(...ends), to: Math.max(...ends), side: line.nearest(up[0], up[1])!.side, height: perch + QA.Moves.jumpHeight + 1 };
       });
       this._bluffMinX = Infinity; this._bluffMaxX = -Infinity; this._bluffMinZ = Infinity; this._bluffMaxZ = -Infinity;
       for (const b of this.bluffs) {
@@ -195,10 +354,10 @@
         { ...plan.tarn, wade: false },
         { x: f.x, z: f.z, level: f.pool, rx: f.radius, rz: f.radius * .86, yaw: 0, depth: .5, wade: true },
       ];
-      this.lakes = (plan.lakes || []).map(lake => new T.Lake(lake));
+      this.lakes = (plan.lakes || []).map(lake => new T.Lake(lake) as TerrainLake);
       // Whatever is left on an island has a small level place to itself, a step above the water.
       const keep = plan.keepsake?.at, host = keep && this.lakes.find(l => l.island && Math.hypot(l.island.x - keep[0], l.island.z - keep[1]) < l.island.r + 12);
-      if (host) host.island = { ...host.island, shelf: { x: keep[0], z: keep[1], y: host.level + .9 } };
+      if (host && host.island && keep) host.island = { ...host.island, shelf: { x: keep[0], z: keep[1], y: host.level + .9 } };
       this.shorelines = [];
       this._gradeFords();
       this.footbridges = this._findFootbridges();
@@ -226,7 +385,7 @@
       this._poolsInvRx = this.pools.map(p => 1 / p.rx);
       this._poolsInvRz = this.pools.map(p => 1 / p.rz);
       this._tarnMaxR2 = (Math.max(this.pools[0].rx, this.pools[0].rz) * 1.85) ** 2;
-      this._hit = new T.LineHit(null, 0, 0, 0, 1, 0);
+      this._hit = new T.LineHit(null, 0, 0, 0, 1, 0) as TerrainLineHit;
       this._spineHit = { dist: 99, y: 0, width: 1.6, kind: 'dirt' };
       this._hollowHit = { face: 0, tread: 0, depth: -20, held: -20 };
       this._bedH = new Float64Array(16);
@@ -241,16 +400,16 @@
 
     // Water that only a long jump clears. Its width falls between the two jumps, and
     // the far side is a beach. `at` is any point on that beach.
-    _sizeLeap({ water, at }) {
-      const { line } = this.courses.find(c => c.id === water), n = line.nearest(...at);
+    _sizeLeap({ water, at }: { water: string; at: [number, number] }) {
+      const { line } = this.courses.find(c => c.id === water)!, n = line.nearest(at[0], at[1])!;
       const leap = { line, s: n.s, side: n.side, half: (QA.Moves.jumpReach + QA.Moves.longReach) / 4 };
       line.points.forEach((p, i) => { p[3] = MU.lerp(p[3], leap.half, this._leapReach(leap, line.arc[i])); });
       return leap;
     }
-    _leapReach(leap, s) { return 1 - MU.smoothstep(Math.abs(s - leap.s), 13, 19); }
+    _leapReach(leap: { s: number }, s: number) { return 1 - MU.smoothstep(Math.abs(s - leap.s), 13, 19); }
 
     // A windfall given by the trail it lies over is put there, root and tip.
-    _fellAcross(windfalls) {
+    _fellAcross(windfalls: BasinPlan['windfalls']) {
       for (const w of windfalls) {
         if (!w.on) continue;
         const p = this.trails[w.on[0]].at(w.on[1]), c = Math.cos(w.turn), s = Math.sin(w.turn), dx = -p.tz * c + p.tx * s, dz = p.tx * c + p.tz * s;
@@ -260,8 +419,8 @@
     }
 
     // Metres on to the high side of the nearest stretch of a rampart, and how high it stands there.
-    _rampart(x, z) {
-      let best = null;
+    _rampart(x: number, z: number) {
+      let best: { d: number; q: number; high: number; near: number; foot: number } | null = null;
       for (const { line, gaps, up } of this.ramparts) {
         const n = line.nearest(x, z, this._hit);
         if (!n || best && n.d > best.d) continue;
@@ -273,15 +432,15 @@
     }
 
     // Ground too sheer for a foothold, so nobody gets up it in hops.
-    slippery(x, z) {
+    slippery(x: number, z: number) {
       if (this.bluffWeight(x, z) > .1) return true;
-      const r = this.ramparts.length && this._rampart(x, z);
+      const r = this.ramparts.length ? this._rampart(x, z) : null;
       if (r && r.high > 1 && Math.abs(r.q) < 4) return true;
       return this.sheer.some(line => { const n = line.nearest(x, z, this._hit); if (!n || n.d > n.v(3) + 20) return false; const p = line.points; return n.d > n.v(3) - 1.5 || Math.abs(p[n._at + 1][2] - p[n._at][2]) > 1.5; });
     }
 
     // On the near side of a leap. A bluff belongs to the far side and stops at the water.
-    _beforeLeap(x, z) {
+    _beforeLeap(x: number, z: number) {
       const leaps = this.leaps, hit = this._hit;
       for (let i = 0; i < leaps.length; i++) {
         const n = leaps[i].line.nearest(x, z, hit);
@@ -291,7 +450,7 @@
     }
 
     // How far a point belongs to a bluff, from 0 to 1. Its steep face gives no footing.
-    bluffWeight(x, z) {
+    bluffWeight(x: number, z: number) {
       if (x < this._bluffMinX || x > this._bluffMaxX || z < this._bluffMinZ || z > this._bluffMaxZ) return 0;
       const { smoothstep: s } = MU, bluffs = this.bluffs, hit = this._hit;
       let k = 0;
@@ -312,7 +471,7 @@
       return k;
     }
 
-    _stepLevels(points, authored, reaches) {
+    _stepLevels(points: number[][], authored: number[][], reaches: { steps: number }[]) {
       const { smoothstep: s } = MU;
       let at = 0;
       reaches.forEach(({ steps }, i) => {
@@ -331,10 +490,10 @@
     // at a walkable grade, whatever heights the plan gave it nearby.
     _gradeFords() {
       const { clamp } = MU, grade = .3;
-      for (const trail of Object.values(this.trails) as any[]) for (const { line, wade } of this.courses) {
+      for (const trail of Object.values(this.trails)) for (const { line, wade } of this.courses) {
         if (!wade) continue;
-        const fords = [];
-        let before = null;
+        const fords: { s: number; y: number }[] = [];
+        let before: TerrainLineHit | null = null;
         for (let s = 0; s <= trail.length; s += .5) {
           const p = trail.at(s), n = line.nearest(p.x, p.z);
           if (n && before && before.side !== n.side && n.d < 1.5) fords.push({ s, y: n.v(2) + .1 });
@@ -352,11 +511,11 @@
     // Wherever a trail meets water too deep to wade there is a footbridge. Its ends
     // lie past the banks, and `_seatSpan` shapes the ground to carry them, so
     // the plan never states a bridge and none can hang in the air or leave a step.
-    _findFootbridges() {
-      const found = [], bank = 3.1;
-      for (const [id, trail] of Object.entries(this.trails) as [string, any][]) for (const { line, wade } of this.courses) {
+    _findFootbridges(): BasinSpan[] {
+      const found: BasinSpan[] = [], bank = 3.1;
+      for (const [id, trail] of Object.entries(this.trails)) for (const { line, wade } of this.courses) {
         if (wade) continue;
-        let from = null, level = -Infinity;
+        let from: number | null = null, level = -Infinity;
         for (let s = 0; s <= trail.length; s += .25) {
           const p = trail.at(s), n = line.nearest(p.x, p.z), wet = n && n.d < n.v(3) + bank;
           if (wet) {
@@ -365,7 +524,7 @@
           } else if (from !== null) {
             const a = trail.at(from), b = trail.at(s), length = Math.hypot(b.x - a.x, b.z - a.z);
             // A trail may brush a bank without crossing.
-            const side = q => line.nearest(q.x, q.z)?.side;
+            const side = (q: XZ) => line.nearest(q.x, q.z)?.side;
             if (side(a) !== side(b)) found.push({ trail: id, a, b, length, tx: (b.x - a.x) / length, tz: (b.z - a.z) / length,
               y: Math.max(level + 1.15, (a.y + b.y) / 2), sag: 0, half: 1.15, bearing: 1.5 });
             from = null;
@@ -376,23 +535,23 @@
       return found;
     }
 
-    _ropeBridge() {
+    _ropeBridge(): BasinSpan {
       const { from, to, y, width, sag } = this.plan.bridge, length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-      const end = ([x, z]) => ({ x, z, y: this.sampleSpine(x, z).y });
+      const end = ([x, z]: [number, number]) => ({ x, z, y: this.sampleSpine(x, z).y });
       return { a: end(from), b: end(to), length, tx: (to[0] - from[0]) / length, tz: (to[1] - from[1]) / length,
         y, sag, half: width / 2, bearing: 1.5, board: .5 };
     }
 
     // Height of a bridge's deck, `along` metres from its first end. The ground, the
     // boards and the ropes all read this, so no bridge can sink into its own bank.
-    deckAt({ y, sag, length }, along) {
+    deckAt({ y, sag, length }: { y: number; sag: number; length: number }, along: number) {
       const t = MU.clamp(along / length, 0, 1);
       return y - sag * (1 - (2 * t - 1) ** 2);
     }
 
     // Ground is flush with the deck where the deck rests on it, clear beneath the
     // span, and ramps gently back to the trail beyond.
-    _seatSpan(span, x, z, h) {
+    _seatSpan(span: BasinSpan, x: number, z: number, h: number) {
       const { a, b, tx, tz, y, sag, half, length, bearing, board = 0 } = span;
       const { smoothstep: s, lerp, clamp } = MU;
       const along = (x - a.x) * tx + (z - a.z) * tz, across = Math.abs((z - a.z) * tx - (x - a.x) * tz);
@@ -412,26 +571,26 @@
     computeTerrainBounds() { return this.outline.bounds; }
 
     // Falls frame: u runs back into the cliff, v across it.
-    fallsFrame(x, z) {
+    fallsFrame(x: number, z: number) {
       const { x: fx, z: fz, out } = this.plan.falls;
       const dx = x - fx, dz = z - fz;
       return { u: -(dx * out[0] + dz * out[1]), v: dx * -out[1] + dz * out[0] };
     }
-    fallsPoint(u, v, y) {
+    fallsPoint(u: number, v: number, y: number) {
       const { x, z, out } = this.plan.falls;
       return new V(x - u * out[0] - v * out[1], y, z - u * out[1] + v * out[0]);
     }
-    insideCave({ x, y, z }) {
+    insideCave({ x, y, z }: { x: number; y: number; z: number }) {
       const { u, v } = this.fallsFrame(x, z);
       return u > 6.5 && u < 22 && Math.abs(v) < 4.5 && y < 28;
     }
 
-    biome(name, x, z) {
+    biome(name: string, x: number, z: number) {
       const k = QA.Terrain.regionWeight(this.plan.biomes[name], x, z);
       return name === 'canyon' ? Math.max(k, this.redrock(x, z)) : k;
     }
     // A great gorge is red rock from its floor to a little way back from its rim.
-    redrock(x, z) {
+    redrock(x: number, z: number) {
       let k = 0;
       for (let i = 1; i < this.falls.length; i++) {
         const { line, out } = this.falls[i], n = line.nearest(x, z, this._hit);
@@ -441,7 +600,7 @@
     }
 
     // Height of the nearest running water, for wetting rocks at the waterline.
-    stage(x, z) {
+    stage(x: number, z: number) {
       let best = Infinity, y = -Infinity;
       for (const c of this.courses) {
         const n = c.line.nearest(x, z);
@@ -451,7 +610,7 @@
     }
 
     // Distance outside the nearest standing or running water (negative within).
-    shore(x, z) {
+    shore(x: number, z: number) {
       let d = 30;
       const hit = this._hit;
       for (let i = 0; i < this.courses.length; i++) {
@@ -475,8 +634,8 @@
       }
       return d;
     }
-    _offIsland(island, x, z) { return Math.hypot(x - island.x, (z - island.z) * 1.25) + 2 * QA.Terrain.noise(x * .15, z * .15); }
-    _poolRadius(p, x, z, idx = -1) {
+    _offIsland(island: { x: number; z: number }, x: number, z: number) { return Math.hypot(x - island.x, (z - island.z) * 1.25) + 2 * QA.Terrain.noise(x * .15, z * .15); }
+    _poolRadius(p: Basin['pools'][number], x: number, z: number, idx = -1) {
       const c = idx >= 0 ? this._poolsCos[idx] : Math.cos(p.yaw);
       const s = idx >= 0 ? this._poolsSin[idx] : Math.sin(p.yaw);
       const irx = idx >= 0 ? this._poolsInvRx[idx] : 1 / p.rx;
@@ -487,7 +646,7 @@
     }
 
     // Trees and shoulders must stay under this height.
-    sightCeiling(x, z) {
+    sightCeiling(x: number, z: number) {
       let y = Infinity;
       const views = this._viewsList;
       for (let i = 0; i < views.length; i++) {
@@ -503,7 +662,7 @@
       return y;
     }
 
-    sampleSpine(x, z, out = null) {
+    sampleSpine(x: number, z: number, out: { dist: number; y: number; width: number; faint?: boolean; kind: string } | null = null) {
       let best = Infinity, faint = false, y = 0, width = 1.6, wSum = 0, ySum = 0, sSum = 0;
       const gx = Math.floor(x * 0.0625) - this._tMinCX, gz = Math.floor(z * 0.0625) - this._tMinCZ;
       const entries = gx >= 0 && gx < this._tGridW && gz >= 0 && gz < this._tGridH ? this._trailGrid[gz * this._tGridW + gx] : null;
@@ -532,7 +691,7 @@
       return { dist, y, width, faint, kind: 'dirt' };
     }
 
-    sculpt(x, z, surveyH, cacheOut = null, cacheIdx = 0) {
+    sculpt(x: number, z: number, surveyH: number, cacheOut: { trailDist: Float32Array; trailWidth: Float32Array; canyon: Float32Array; faint: Uint8Array } | null = null, cacheIdx = 0) {
       const { smoothstep: s, lerp, clamp } = MU, { noise } = QA.Terrain, plan = this.plan, hit = this._hit;
       const canyon = this._biomeGrid ? this._sampleBiome(this._canyonGrid, x, z) : this.biome('canyon', x, z);
       const woods = this._biomeGrid ? this._sampleBiome(this._woodsGrid, x, z) : this.biome('woods', x, z);
@@ -678,7 +837,7 @@
           const e = this._offIsland(lake.island, x, z);
           isle = lerp(lake.island.y, lake.level - 5, s(e, 2, lake.island.r + 12));
           const { shelf } = lake.island, out = shelf ? Math.hypot(x - shelf.x, z - shelf.z) : 9;
-          if (out < 4.6) isle = lerp(shelf.y, isle, s(out, 1.5, 4.6));
+          if (shelf && out < 4.6) isle = lerp(shelf.y, isle, s(out, 1.5, 4.6));
           bed = Math.max(bed, isle);
         }
         bedH[nBeds] = bed; bedT[nBeds] = s(d, 1, 18); nBeds++;
@@ -697,7 +856,7 @@
     }
 
     // Between the walls of a gorge that is a fall, such as the one under the rope bridge.
-    inChasm(x, z) {
+    inChasm(x: number, z: number) {
       return this.falls.some(({ line, out }) => { const n = line.nearest(x, z); return !!n && n.d < n.v(3) + out; });
     }
 
@@ -706,19 +865,19 @@
     // js/cliffs.js stands rock behind this line, and the rock is what stops her. The floor
     // runs level for GIVE metres under it, and only there is she held regardless, so
     // there is no way out where a wall has no rock, and no invisible one in front of it.
-    wallDepth(x, z) {
+    wallDepth(x: number, z: number) {
       const h = this.hollow(x, z, this._hollowHit);
       return Math.max(this._rimDepth(x, z), h ? h.depth : -20);
     }
     // Metres past the line that holds her, or negative short of it. The give is on the
     // side she comes from only, so the band round the hollow keeps its far edge.
-    overrun(x, z) {
+    overrun(x: number, z: number) {
       const h = this.hollow(x, z, this._hollowHit);
       return Math.max(this._rimDepth(x, z) - GIVE, h ? h.held : -20);
     }
-    barred(x, z) { return this.overrun(x, z) > 0; }
+    barred(x: number, z: number) { return this.overrun(x, z) > 0; }
 
-    _rimDepth(x, z) {
+    _rimDepth(x: number, z: number) {
       const { noise } = QA.Terrain, edge = this.outline.depth(x, z);
       if (edge > 20) return -20;
       // At the bottom of a fall there is nobody to stop.
@@ -728,7 +887,7 @@
 
     // How far up the bank of the hollow a point is. The floor runs level under the
     // rock, which needs the room to stand out, and beyond the crest the ground eases back to the woods.
-    hollow(x, z, outObj = null) {
+    hollow(x: number, z: number, outObj: { face: number; tread: number; depth: number; held: number } | null = null) {
       const { end, half } = this.plan.hollow, n = this._hollowLine.nearest(x, z, this._hit);
       if (!n || n.s > end) return null;
       const { smoothstep: s, lerp } = MU;
@@ -744,7 +903,7 @@
     }
 
     // The crag keeps under the views that look past it.
-    _raiseRim(x, z, h) {
+    _raiseRim(x: number, z: number, h: number) {
       const { noise } = QA.Terrain, wall = MU.smoothstep(this._rimDepth(x, z), 2.4, 6.2);
       if (!wall) return h;
       const rise = 13 + 4 * noise(x * .05 + 3, z * .05);
@@ -752,7 +911,7 @@
     }
 
     // A cliff with a slot running back into it. js/features.js roofs the slot.
-    _sculptFalls(x, z, h) {
+    _sculptFalls(x: number, z: number, h: number) {
       const { smoothstep: s, lerp } = MU, f = this.plan.falls;
       if (Math.abs(x - f.x) > 65 || Math.abs(z - f.z) > 65) return h;
       const { u, v } = this.fallsFrame(x, z);
@@ -767,11 +926,11 @@
       return h - p.depth * (1 - s(this._poolRadius(p, x, z), .62, 1.04)) * (1 - s(u, 3, 6));
     }
 
-    bake(near) {
+    bake(near: Basin | null) {
       const { minX, maxX, minZ, maxZ, cell } = this.outline.bounds;
       const cols = Math.round((maxX - minX) / cell) + 1, rows = Math.round((maxZ - minZ) / cell) + 1;
       const count = cols * rows, { lerp } = MU;
-      const index = (x, z) => Math.round((z - minZ) / cell) * cols + Math.round((x - minX) / cell);
+      const index = (x: number, z: number) => Math.round((z - minZ) / cell) * cols + Math.round((x - minX) / cell);
       // Fast path: hydrate pre-baked terrain & biome grids when available (skips ~500ms of sculpt() at boot).
       const baked = !near && QA.baked?.terrain;
       if (baked && baked.cols === cols && baked.rows === rows) {
@@ -836,29 +995,31 @@
         for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) grid[j * across + i] = survey.at(b.minX + i * step, b.minZ + j * step);
         return { grid, across, down, minX: b.minX, minZ: b.minZ };
       });
-      const level = (r, x, z) => {
-        const { grid, across, down, minX: x0, minZ: z0 } = this.surveys[r], u = (x - x0) / step, v = (z - z0) / step;
+      const level = (r: number, x: number, z: number) => {
+        const { grid, across, down, minX: x0, minZ: z0 } = this.surveys![r], u = (x - x0) / step, v = (z - z0) / step;
         const i = Math.min(across - 2, u | 0), j = Math.min(down - 2, v | 0), fx = u - i, fz = v - j, k = j * across + i;
         return (grid[k] * (1 - fx) + grid[k + 1] * fx) * (1 - fz) + (grid[k + across] * (1 - fx) + grid[k + across + 1] * fx) * fz;
       };
       // Before anything else, how high the ground outside each rampart comes.
       if (!near) for (const { line, up } of this.ramparts) {
-        const foot = line.points.map(([x, z], i) => {
+        const foot = line.points.map(([x, z], i: number) => {
           const a = line.points[Math.max(0, i - 1)], b = line.points[Math.min(line.points.length - 1, i + 1)], len = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / len * up, nz = (b[0] - a[0]) / len * up;
           return Math.max(...[-1, -3, -5, -8].map(q => { const r = this.regions.length - 1, u = x + nx * q, v = z + nz * q; return this.sculpt(u, v, level(r, u, v)); }));
         });
-        line.points.forEach((p, i) => { p[3] = Math.max(...foot.slice(Math.max(0, i - 2), i + 3)); });
+        line.points.forEach((p, i: number) => { p[3] = Math.max(...foot.slice(Math.max(0, i - 2), i + 3)); });
       }
       this.regions.forEach(({ bounds: b }, r) => {
-        const others = [];
+        const others: { idx: number; b: BasinPlan['bounds'] }[] = [];
         for (let o = 0; o < this.regions.length; o++) if (o !== r) others.push({ idx: o, b: this.regions[o].bounds });
-        const reach = near && near.outline.own[r].reduce((low, o) => Math.max(low, o.minZ), -Infinity) + JOIN;
+        const reach = near ? near.outline.own[r].reduce((low: number, o) => Math.max(low, o.minZ), -Infinity) + JOIN : Infinity;
         for (let z = b.minZ; z <= b.maxZ; z += cell) {
           const row = index(b.minX, z);
           // Ground the other Basin already has, away from anything joined to it.
           if (near && z > reach) {
             const from = Math.round((z - near.outline.bounds.minZ) / cell) * near.grid.cols + Math.round((b.minX - near.outline.bounds.minX) / cell);
-            for (const key of Object.keys(this.grid)) if (this.grid[key].length) this.grid[key].set(near.grid[key].subarray(from, from + cols), row);
+            for (const key of ['h', 'trailDist', 'trailWidth', 'canyon', 'faint', 'live'] as const) {
+              this.grid[key].set(near.grid[key].subarray(from, from + cols), row);
+            }
             continue;
           }
           // Pre-filter overlapping regions for this Z row.
@@ -903,7 +1064,7 @@
       }
     }
 
-    _sampleBiome(grid, x, z) {
+    _sampleBiome(grid: Float32Array, x: number, z: number) {
       const u = (x - this._bMinX) * 0.25, v = (z - this._bMinZ) * 0.25;
       const i = u <= 0 ? 0 : u >= this._bW - 2 ? this._bW - 2 : (u | 0);
       const j = v <= 0 ? 0 : v >= this._bH - 2 ? this._bH - 2 : (v | 0);
@@ -912,7 +1073,7 @@
     }
 
     // The exact triangle under a point, using the diagonal of PlaneGeometry.
-    getGroundHeight(x, z) {
+    getGroundHeight(x: number, z: number) {
       const { minX, minZ, cell } = this.outline.bounds, { cols, rows, h } = this.grid;
       const u = (x - minX) / cell, v = (z - minZ) / cell;
       if (!this.outline.inside(x, z)) return null;
@@ -923,16 +1084,16 @@
       return c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
     }
 
-    getWaterLevel(x, z, groundY, filter = null) {
+    getWaterLevel(x: number, z: number, groundY?: number | null, filter: string | null = null) {
       return super.getWaterLevel(x, z, groundY ?? this.getGroundHeight(x, z), filter);
     }
 
     // Running water is a ribbon and still water a disc. Both dip a little under
     // the bank, so the shoreline is wherever they meet the ground.
-    waterSurfaces() {
-      const surfaces = [];
-      const add = (xyz, uv, ink, index, kind) => {
-        const g = new THREE.BufferGeometry();
+    waterSurfaces(): WaterSurfaceGeo[] {
+      const surfaces: WaterSurfaceGeo[] = [];
+      const add = (xyz: number[], uv: number[], ink: number[], index: number[], kind: string) => {
+        const g: WaterSurfaceGeo = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
         g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
         g.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
@@ -942,13 +1103,13 @@
       };
       let headSpeed = 1.5;
       for (const { line, wade } of this.courses) {
-        const xyz = [], uv = [], ink = [], index = [], P = line.points;
+        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], index: number[] = [], P = line.points;
         const end = P[P.length - 1];
         const inlet = this.lakes.find(lake => lake.shore(end[0], end[1]) < 0 && Math.abs(end[2] - lake.level) < .01);
         // Seconds the current takes to get here. A pattern in (seconds - time) always
         // runs downstream, and stretches where the water is quick instead of shearing.
         let seconds = 0, last = 0;
-        P.forEach((p, i) => {
+        P.forEach((p, i: number) => {
           const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
           const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / len, nz = (b[0] - a[0]) / len;
           const steep = MU.clamp((a[2] - b[2]) / len * 1.5, 0, 1);
@@ -977,8 +1138,8 @@
       const head = this.creek.at(0);
       for (const p of this.pools) {
         const tarn = p === this.pools[0];
-        const xyz = [], uv = [], ink = [], index = [], n = 48;
-        const vertex = (x, z, rim) => {
+        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], index: number[] = [], n = 48;
+        const vertex = (x: number, z: number, rim: number) => {
           xyz.push(x, p.level, z);
           const dx = x - head.x, dz = z - head.z;
           if (tarn) uv.push(dz * head.tx - dx * head.tz, (dx * head.tx + dz * head.tz) / headSpeed);
@@ -997,15 +1158,17 @@
       }
       // A lake is a net of squares reaching a little under its banks.
       for (const lake of this.lakes) {
-        const xyz = [], uv = [], ink = [], index = [], seen = new Map(), S = 4;
+        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], index: number[] = [], seen = new Map<number, number>(), S = 4;
         const i0 = Math.floor(lake.minX / S) - 1, j0 = Math.floor(lake.minZ / S) - 1, i1 = Math.ceil(lake.maxX / S) + 1, j1 = Math.ceil(lake.maxZ / S) + 1;
-        const at = (i, j) => {
+        const at = (i: number, j: number) => {
           const key = i * 4096 + j;
-          if (!seen.has(key)) {
-            seen.set(key, xyz.length / 3);
+          let idx = seen.get(key);
+          if (idx === undefined) {
+            idx = xyz.length / 3;
+            seen.set(key, idx);
             xyz.push(i * S, lake.level, j * S); uv.push(i * S, j * S); ink.push(0, MU.smoothstep(lake.shore(i * S, j * S), -7, -.5), 0);
           }
-          return seen.get(key);
+          return idx;
         };
         for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
           if (lake.shore((i + .5) * S, (j + .5) * S) > 7) continue;
@@ -1020,21 +1183,43 @@
   }
   QA.Basin = Basin;
 
+  interface CascadeSpec {
+    plunge: [number, number];
+    source: [number, number, number][];
+    lipY?: number;
+    lip: [number, number];
+    landing: [number, number, number];
+    spill: [number, number, number];
+    widths: [number, number, number, number];
+    arches: [number, number];
+  }
+  interface CascadeLevelLike {
+    scene: THREE.Scene;
+    world: {
+      getWaterLevel(x: number, z: number): number | null;
+      getGrottoGroundHeight(x: number, z: number): number | null;
+    };
+    waterfallMaterials: THREE.ShaderMaterial[];
+    waterfallRipples: { mesh: THREE.Mesh; offset: number }[];
+    waterfallMist: { mesh: THREE.Mesh; origin: THREE.Vector3; offset: number; speed: number; rise: number; driftX: number; driftZ: number; baseScale: number }[];
+  }
+
   class Landforms {
-    [key: string]: any;
-    constructor(plan) {
+    plan: BasinPlan;
+    clearance: ClearanceField;
+    constructor(plan: BasinPlan) {
       this.plan = plan;
       this.clearance = new ClearanceField();
     }
 
-    build(level) {
-      QA.Features.build(level, this.plan);
+    build(level: Parameters<typeof QA.Features.build>[0]) {
+      QA.Features.build(level, this.plan as unknown as Parameters<typeof QA.Features.build>[1]);
     }
 
-    _reserveFlow(sheets, top, foot) {
-      const points = [];
+    _reserveFlow(sheets: THREE.Mesh[], top: { x: number; y: number; z: number }, foot: { x: number; y: number; z: number }) {
+      const points: THREE.Vector3[] = [];
       for (const sheet of sheets) {
-        const p = sheet.geometry.attributes.position;
+        const p = sheet.geometry.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < p.count; i++) points.push(new V(p.getX(i), p.getY(i), p.getZ(i)));
       }
       const dx = foot.x - top.x, dz = foot.z - top.z;
@@ -1044,10 +1229,11 @@
       ] : [], 'flow');
     }
 
-    _cascade(level, spec) {
-      const fogColor = level.scene.fog ? level.scene.fog.color : new THREE.Color(0xd8b594);
-      const fogDensity = level.scene.fog ? level.scene.fog.density : 0.0022;
-      const makeWaterMat = (speed, isFall) => {
+    _cascade(level: CascadeLevelLike, spec: CascadeSpec) {
+      const fog = level.scene.fog as THREE.FogExp2 | null;
+      const fogColor = fog ? fog.color : new THREE.Color(0xd8b594);
+      const fogDensity = fog ? fog.density : 0.0022;
+      const makeWaterMat = (speed: number, isFall: boolean) => {
         const mat = new THREE.ShaderMaterial({
           transparent: true,
           depthWrite: false,
@@ -1118,10 +1304,10 @@
       const fallMat = makeWaterMat(2.4, true);
       const creekMat = makeWaterMat(1.15, false);
 
-      const buildRibbon = (pts, mat) => {
-        const positions = [];
-        const uvs = [];
-        const indices = [];
+      const buildRibbon = (pts: { x: number; y: number; z: number; w: number; crown?: number }[], mat: THREE.Material) => {
+        const positions: number[] = [];
+        const uvs: number[] = [];
+        const indices: number[] = [];
         let dist = 0;
         for (let i = 0; i < pts.length; i++) {
           const p = pts[i];
@@ -1161,11 +1347,11 @@
       };
 
       const segsX = 6;
-      const buildFallSheet = (top, bot, topW, botW, archOut) => {
+      const buildFallSheet = (top: THREE.Vector3, bot: THREE.Vector3, topW: number, botW: number, archOut: number) => {
         const segsY = 12;
-        const positions = [];
-        const uvs = [];
-        const indices = [];
+        const positions: number[] = [];
+        const uvs: number[] = [];
+        const indices: number[] = [];
         let dx = bot.x - top.x;
         let dz = bot.z - top.z;
         const hLen = Math.hypot(dx, dz) || 1;
@@ -1219,7 +1405,7 @@
       const poolY = level.world.getWaterLevel(px, pz);
       const footY = poolY ?? level.world.getGrottoGroundHeight(px, pz);
       if (footY === null || spec.source.length < 2) return;
-      const upperPts = [];
+      const upperPts: { x: number; y: number; z: number; w: number; crown?: number }[] = [];
       for (const [x, z, w] of spec.source) {
         const ground = level.world.getGrottoGroundHeight(x, z);
         if (ground === null) return;
@@ -1239,7 +1425,7 @@
       const ledge = new THREE.BufferGeometry();
       const a = upper.geometry.attributes.position, b = lower.geometry.attributes.position;
       const row = segsX + 1;
-      const strip = [], uv = [], faces = [];
+      const strip: number[] = [], uv: number[] = [], faces: number[] = [];
       for (let i = 0; i < row; i++) {
         const j = a.count - row + i;
         strip.push(a.getX(j), a.getY(j), a.getZ(j), b.getX(i), b.getY(i), b.getZ(i));
@@ -1292,5 +1478,6 @@
       }
     }
   }
-  QA.Landforms = Landforms;
-})(window.QuietAscent);
+  return { Basin, Landforms };
+}
+Object.assign(window.QuietAscent, createLandformsModule(window.QuietAscent));

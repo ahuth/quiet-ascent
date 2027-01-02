@@ -1,10 +1,9 @@
 // Crisp Stylized Art-Style Library for Quiet Ascent (Wind Waker HD / BotW inspired)
 // Zero blurry repeating textures: provides crisp stepped cel-soft gradient ramps,
 // soft contact-shadow & sunbeam decals, and a clean Alpine IBL map for metallic accents.
-(function () {
-  window.QuietAscent = window.QuietAscent || {};
+function createTexturesModule() {
 
-  function makeCanvas(w, h) {
+  function makeCanvas(w: number, h: number) {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
@@ -12,8 +11,13 @@
   }
 
   class TextureLibrary {
-    [key: string]: any;
-    constructor(renderer) {
+    readonly renderer: import('three').WebGLRenderer;
+    readonly toonRamp: import('three').DataTexture;
+    readonly toonRampSoft: import('three').DataTexture;
+    readonly softShadowTex: import('three').CanvasTexture;
+    readonly sunbeamTex: import('three').CanvasTexture;
+    readonly envMap: import('three').Texture | null;
+    constructor(renderer: import('three').WebGLRenderer) {
       this.renderer = renderer;
 
       // Three.js MeshToonMaterial samples u = dot(N, L) * 0.5 + 0.5 (u = 0.5 is the light/shadow terminator!)
@@ -43,7 +47,7 @@
     }
 
     // 1D gradient DataTexture for MeshToonMaterial (LinearFilter across 128 samples keeps band edges razor-clean without jaggies!)
-    _createToonRamp(stops) {
+    _createToonRamp(stops: { stop: number, val: number }[]) {
       const width = 128;
       const data = new Uint8Array(width * 4);
       for (let i = 0; i < width; i++) {
@@ -78,7 +82,7 @@
     _createSoftShadowTexture() {
       const size = 128;
       const c = makeCanvas(size, size);
-      const ctx = c.getContext('2d');
+      const ctx = window.QuietAscent.canvas2D(c);
       const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
       g.addColorStop(0.0, 'rgba(12, 24, 38, 0.88)');
       g.addColorStop(0.45, 'rgba(14, 28, 44, 0.58)');
@@ -94,7 +98,7 @@
     // Soft volumetric sunbeam gradient texture (for Grotto morning light shafts & Cleft exit rays)
     _createSunbeamTexture() {
       const c = makeCanvas(128, 256);
-      const ctx = c.getContext('2d');
+      const ctx = window.QuietAscent.canvas2D(c);
       const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
       vGrad.addColorStop(0.0, 'rgba(255, 245, 210, 0.0)');
       vGrad.addColorStop(0.18, 'rgba(255, 240, 192, 0.48)');
@@ -119,12 +123,12 @@
     }
 
     // Clean Alpine Sky PMREM map (used subtly by metallic brass & iron accents)
-    _createAlpineEnvMap(renderer) {
+    _createAlpineEnvMap(renderer: import('three').WebGLRenderer) {
       if (!renderer || !THREE.PMREMGenerator) return null;
       const w = 256;
       const h = 128;
       const c = makeCanvas(w, h);
-      const ctx = c.getContext('2d');
+      const ctx = window.QuietAscent.canvas2D(c);
 
       const grad = ctx.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0.0, '#1e5cb3');
@@ -155,5 +159,6 @@
     }
   }
 
-  window.QuietAscent.TextureLibrary = TextureLibrary;
-})();
+  return TextureLibrary;
+}
+window.QuietAscent.TextureLibrary = createTexturesModule();

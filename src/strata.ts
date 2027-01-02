@@ -1,13 +1,17 @@
 // Weathered rock. Steep ground is redrawn as beds worn back into ledges,
 // buttresses and gullies. RockContact uses the original grid and the replacement
 // triangles below for footing, including where smoothing raises the surface.
-(function (QA) {
+function createStrataModule(QA: Window['QuietAscent']) {
   const { smoothstep: s, clamp } = THREE.MathUtils, N = 2; // Each metre of wall is split N ways.
-  function rng(seed) { let a = seed; return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const rng = QA.random;
 
   // Only vertices surrounded by replacement cells may move. All seams
   // and all ordinary terrain keep the original heightfield coordinates.
-  function weather(graph, pos, ink, shoreline) {
+  function weather(graph: {
+    grid: Pick<import('./types').BakedWorldData['terrain'], 'h' | 'cols' | 'rows' | 'trailDist' | 'live'>;
+    outline: { depth(x: number, z: number): number };
+    wallDepth(x: number, z: number): number;
+  }, pos: import('three').BufferAttribute, ink: Float32Array, shoreline: Float32Array) {
     const { h, cols, rows, trailDist, live } = graph.grid, { noise } = QA.Terrain;
     const size = cols * rows, steep = new Float32Array(size), depth = new Float32Array(size), taken = new Uint8Array(size);
     for (let j = 1; j + 1 < rows; j++) {
@@ -209,5 +213,6 @@
     }
     return { taken, walls };
   }
-  QA.Strata = { weather };
-})(window.QuietAscent);
+  return { weather };
+}
+window.QuietAscent.Strata = createStrataModule(window.QuietAscent);

@@ -1,17 +1,26 @@
+type RockVector = import('three').Vector3;
+type RockGeometry = import('three').BufferGeometry;
+type IndexedRock = { position: import('three').BufferAttribute | import('three').InterleavedBufferAttribute, indices: ArrayLike<number> };
+interface RockGround {
+  getGroundHeight(x: number, z: number): number | null;
+  outline: { bounds: { minX: number, minZ: number, cell: number } };
+  grid: { cols: number };
+}
+
 // Index the final triangles, including the offsets carved into weathered rock.
 // Each 3 m bucket stores index offsets grouped by geometry, not copies of vertices.
 class RockContact {
-  buckets = new Map<number, Map<any, number[]>>();
+  buckets = new Map<number, Map<IndexedRock, number[]>>();
   triangle = new THREE.Triangle();
   point = new THREE.Vector3();
   closest = new THREE.Vector3();
 
   // Weathered cells replace the regular grid. Keep every facet for footing,
   // including flat caps that should never block horizontal motion.
-  surface = new Map<number, Map<any, number[]>>();
+  surface = new Map<number, Map<IndexedRock, number[]>>();
   down = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
 
-  groundHeight(graph, x, z) {
+  groundHeight(graph: RockGround, x: number, z: number) {
     const base = graph.getGroundHeight(x, z);
     if (base === null) return null;
     const bucket = this.surface.get(Math.floor(x / 3) * 4096 + Math.floor(z / 3));
@@ -23,7 +32,7 @@ class RockContact {
     let top = this.taken[k] ? -Infinity : base;
     const { a, b, c } = this.triangle;
     for (const [geometry, list] of bucket) {
-      const pos = geometry.attributes.position, indices = geometry.index.array;
+      const pos = geometry.position, indices = geometry.indices;
       for (const i of list) {
         this.triangle.setFromAttributeAndIndices(pos, indices[i], indices[i+1], indices[i+2]);
         this.down.origin.set(x, Math.max(a.y, b.y, c.y) + 1, z);
@@ -33,9 +42,9 @@ class RockContact {
     return top === -Infinity ? base : top;
   }
 
-  taken: Uint8Array;
+  taken: Uint8Array = new Uint8Array(0);
 
-  terrain({ taken, walls }) {
+  terrain({ taken, walls }: { taken: Uint8Array, walls: RockGeometry[] }) {
     this.taken = taken;
     for (const g of walls) {
       this.add(g, this.surface);
@@ -43,8 +52,10 @@ class RockContact {
     }
   }
 
-  add(geometry, buckets = this.buckets) {
-    const pos = geometry.attributes.position, indices = geometry.index.array;
+  add(source: RockGeometry, buckets = this.buckets) {
+    const position = source.getAttribute('position');
+    const geometry = { position, indices: source.index?.array ?? Uint32Array.from({ length: position.count }, (_, i) => i) };
+    const pos = geometry.position, indices = geometry.indices;
     const { a, b, c } = this.triangle;
     for (let i = 0; i < indices.length; i += 3) {
       this.triangle.setFromAttributeAndIndices(pos, indices[i], indices[i+1], indices[i+2]);
@@ -64,14 +75,14 @@ class RockContact {
 
   // Whatever is drawn in these groups stops her exactly where it is seen to be,
   // however far it flares past the footprint its maker declared.
-  gather(groups) {
+  gather(groups: Iterable<import('three').Object3D>) {
     for (const group of groups) {
       group.updateMatrixWorld(true);
       group.traverseVisible(mesh => {
-        if (!mesh.isMesh) return;
+        if (!(mesh instanceof THREE.Mesh)) return;
         const source = mesh.geometry, geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', source.attributes.position.clone().applyMatrix4(mesh.matrixWorld));
-        geometry.setIndex(source.index || new THREE.BufferAttribute(Uint32Array.from({ length: source.attributes.position.count }, (_, i) => i), 1));
+        geometry.setIndex(source.index);
         this.add(geometry);
       });
     }
@@ -79,7 +90,7 @@ class RockContact {
 
   // Walk the step in short pieces, and after each push her straight back out of any
   // face she has come too near. What is left of the step carries her along it.
-  move(position, prevX, prevZ, low) {
+  move(position: RockVector, prevX: number, prevZ: number, low: boolean) {
     const toX = position.x, toZ = position.z, heights = low ? [.43] : [.52, .86, 1.2];
     const length = Math.hypot(toX - prevX, toZ - prevZ), pieces = Math.max(1, Math.ceil(length / .15));
     // Every piece is as long as the first, however long she has been held, and
@@ -117,7 +128,7 @@ class RockContact {
 
   // The face she is furthest into: how far she must go, level, to clear it and which way.
   pressed = { depth: 0, x: 0, z: 0 };
-  press(position, heights, radius = .35) {
+  press(position: RockVector, heights: number[], radius = .35) {
     const found = this.pressed, point = this.point, closest = this.closest;
     found.depth = 0;
     for (let x = Math.floor((position.x - radius) / 3); x <= Math.floor((position.x + radius) / 3); x++)
@@ -125,7 +136,7 @@ class RockContact {
         const bucket = this.buckets.get(x * 4096 + z);
         if (!bucket) continue;
         for (const [geometry, list] of bucket) {
-          const pos = geometry.attributes.position, indices = geometry.index.array;
+          const pos = geometry.position, indices = geometry.indices;
           for (const i of list) {
             this.triangle.setFromAttributeAndIndices(pos, indices[i], indices[i+1], indices[i+2]);
             for (const height of heights) {
@@ -146,7 +157,7 @@ class RockContact {
 
   // Advance in intervals shorter than the radius. Inflate each probe by half
   // the interval so even a glancing contact between probes is covered.
-  limit(origin, direction, distance, radius) {
+  limit(origin: RockVector, direction: RockVector, distance: number, radius: number) {
     const count = Math.ceil(distance / .15);
     if (!count) return distance;
     const step = distance / count, r = radius + step / 2;
@@ -157,7 +168,7 @@ class RockContact {
           const bucket = this.buckets.get(x * 4096 + z);
           if (!bucket) continue;
           for (const [geometry, list] of bucket) {
-            const pos = geometry.attributes.position, indices = geometry.index.array;
+            const pos = geometry.position, indices = geometry.indices;
             for (const i of list) {
               this.triangle.setFromAttributeAndIndices(pos, indices[i], indices[i+1], indices[i+2]);
               this.triangle.closestPointToPoint(p, this.closest);

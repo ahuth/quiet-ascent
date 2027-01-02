@@ -1,20 +1,43 @@
 // One regional sheet plus an independently scaled sheet for each camp-to-camp leg.
 // North points right so the long axis of the valley follows the kiosk frame.
-(function (QA) {
+function createTrailMapModule() {
+  interface TrailMapGraph {
+    getGroundHeight(x: number, z: number): number | null;
+    getEdge(id: string): { waypoints: XZ[] };
+    getNode(id: string): XZ;
+    waterways: { points: [number, number][]; innerWidth: number }[];
+  }
+  type TrailMapCamp = [string, string, string];
+  interface TrailMapLeg {
+    name: string;
+    trail: string[];
+    spurs: string[];
+    labels?: [number, number, string, boolean?, number?][];
+  }
+  interface TrailMapBoard {
+    id: string;
+    note?: unknown;
+  }
+  interface TrailMapSheet {
+    svg: string;
+    markers: Map<string, string>;
+  }
+
   // Intersect a coarse terrain grid with elevation planes. Skip unsurveyed land.
-  function contours(graph, scale, left, top) {
+  function contours(graph: TrailMapGraph, scale: number, left: number, top: number) {
     const paths = ['', ''];
-    const row = y => Array.from({length:129}, (_,i) =>
+    const row = (y: number) => Array.from({length:129}, (_,i) =>
       graph.getGroundHeight((y-top)/scale, (left-i*5)/scale));
     let prev = row(0);
     for (let y=5; y<=340; y+=5) {
       const next = row(y);
       for (let i=1; i<next.length; i++) {
-        const h = [prev[i-1],prev[i],next[i],next[i-1]];
-        if (h.includes(null)) continue;
+        const raw = [prev[i-1],prev[i],next[i],next[i-1]];
+        if (raw.some((v): v is null => v === null)) continue;
+        const h = raw as number[];
         const low = Math.floor(Math.min(...h)/8)+1, high = Math.floor(Math.max(...h)/8);
         for (let k=low; k<=high; k++) {
-          const pts = [];
+          const pts: string[] = [];
           for (let j=0; j<4; j++) {
             const a=h[j], b=h[(j+1)%4];
             if ((a<k*8)===(b<k*8)) continue;
@@ -32,8 +55,13 @@
   }
 
   class TrailMap {
-    [key: string]: any;
-    constructor(graph, camps, legs) {
+    camps: TrailMapCamp[];
+    legs: TrailMapLeg[];
+    graph: TrailMapGraph;
+    pages: (TrailMapSheet | undefined)[];
+    page = 0;
+    board?: TrailMapBoard;
+    constructor(graph: TrailMapGraph, camps: TrailMapCamp[], legs: TrailMapLeg[]) {
       this.camps = camps;
       this.legs = legs;
       this.graph = graph;
@@ -46,11 +74,11 @@
       }
     }
 
-    draw(page) {
+    draw(page: number): TrailMapSheet {
       const {graph, camps, legs} = this;
       const selected = page ? [legs[page-1]] : legs;
       const nodes = camps.slice(page ? page-1 : 0,page ? page+1 : undefined);
-      const edges = keys => keys.map(key=>graph.getEdge(key).waypoints);
+      const edges = (keys: string[]) => keys.map(key=>graph.getEdge(key).waypoints);
       const main = selected.flatMap(leg=>edges(leg.trail));
       const side = selected.flatMap(leg=>edges(leg.spurs));
       const points = [...main,...side].flat();
@@ -58,11 +86,11 @@
       const scale = Math.min((page ? 516 : 425)/(Math.max(...zs)-Math.min(...zs)), 158/(Math.max(...xs)-Math.min(...xs)));
       const left=(page ? 320 : 272)+scale*(Math.min(...zs)+Math.max(...zs))/2;
       const top=154-scale*(Math.min(...xs)+Math.max(...xs))/2;
-      const project = (x,z)=>[Math.round(left-z*scale),Math.round(top+x*scale)];
-      const path = pts => 'M'+pts.map(p=>project(p.x,p.z).join(',')).join('L');
-      const markers = new Map();
+      const project = (x: number,z: number): [number, number]=>[Math.round(left-z*scale),Math.round(top+x*scale)];
+      const path = (pts: XZ[]) => 'M'+pts.map(p=>project(p.x,p.z).join(',')).join('L');
+      const markers = new Map<string, string>();
       let svg = contours(graph,scale,left,top);
-      const line = (d,color,width,dash='none') =>
+      const line = (d: string, color: string, width: number, dash='none') =>
         `<path d="${d}" stroke="${color}" stroke-width="${width}" stroke-dasharray="${dash}" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`;
       for (const w of graph.waterways) {
         const d=path(w.points.map(([x,z])=>({x,z})));
@@ -71,7 +99,7 @@
       const trail=main.map(path).join('');
       svg+=line(trail,'#fffaf0',5)+line(trail,'#bb422f',2.7);
       svg+=line(side.map(path).join(''),'#55432f',1.9,'3 3');
-      const label=(x,y,text,fill='#26392e')=>`<text x="${x}" y="${y}" text-anchor="middle" fill="${fill}" font-size="10" font-weight="700" stroke="#f0efda" stroke-width="3" paint-order="stroke">${text}</text>`;
+      const label=(x: number, y: number, text: string, fill='#26392e')=>`<text x="${x}" y="${y}" text-anchor="middle" fill="${fill}" font-size="10" font-weight="700" stroke="#f0efda" stroke-width="3" paint-order="stroke">${text}</text>`;
       const labels=selected.flatMap(leg=>leg.labels || []);
       for (const [x,z,name,below,dx=0] of labels) {
         const [u,v]=project(x,z);
@@ -98,12 +126,12 @@
       return {svg,markers};
     }
 
-    step(delta) {
+    step(delta: number) {
       const count = this.legs.length+1;
       this.display((this.page+delta+count)%count,this.board);
     }
 
-    display(page,board?) {
+    display(page: number, board?: TrailMapBoard) {
       this.page=page;
       this.board=board;
       const sheet=this.pages[page] || (this.pages[page]=this.draw(page));
@@ -116,8 +144,9 @@
       const mark=sheet.markers.get(board.id);
       here.style.display=mark ? '' : 'none';
       if (mark) here.setAttribute('transform',mark);
-      document.querySelector('#map-pinned-note').classList.toggle('hidden',!!page || !board.note);
+      document.querySelector('#map-pinned-note')?.classList.toggle('hidden',!!page || !board.note);
     }
   }
-  QA.TrailMap=TrailMap;
-})(window.QuietAscent);
+  return TrailMap;
+}
+window.QuietAscent.TrailMap = createTrailMapModule();
