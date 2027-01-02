@@ -1028,6 +1028,7 @@ function createMainModule() {
       this.allWallColliders = [...this.level.wallColliders, ...this.world.wallColliders];
       this._buildSpatialGrids();
       QA.Water.buildFlowMap(this.world, { wallColliders: this.allWallColliders, pier: this.level.pier });
+      QA.Water.initEffects(this.scene, this.world);
 
       // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
       this.scene.updateMatrixWorld(true);
@@ -1045,6 +1046,7 @@ function createMainModule() {
 
     _surveyHidden() {
       this.world.hidden = new QA.Hidden(this.scene, this.world.graph, [this.world.sky, this.ada.group, this.ada.dropShadow, this.level.boat?.model?.group,
+        ...QA.Water.state.effectMeshes,
         ...this.hikers.people.map((p: { root: THREE.Object3D }) => p.root),
         ...this.level.chimneySmoke.map((p: { mesh: THREE.Object3D }) => p.mesh),
         ...this.dustPuffs.map((p: DustPuff) => p.mesh)].filter((o): o is THREE.Object3D => !!o));
@@ -1924,7 +1926,10 @@ function createMainModule() {
       if (this._rise < 0 && boat.lake.shore(p.x, p.z) < 60) {
         this._rise = 7 + Math.random() * 9;
         const a = Math.random() * 6.28, r = 12 + Math.random() * 30, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-        if (boat.lake.shore(x, z) < -4) QA.Lake.drop(x, z, .8);
+        if (boat.lake.shore(x, z) < -4) {
+          QA.Lake.drop(x, z, .8);
+          QA.Water.splash(x, boat.lake.level, z, .75, 'fish');
+        }
       }
     }
 
@@ -2355,8 +2360,9 @@ function createMainModule() {
       // Resolve stepping stones before testing water, and fail before a ledge grab.
       const waterY = this.world.getHazardWaterLevel(this.playerPos.x, this.playerPos.z, grottoY);
       if (waterY !== null && !deck && !(this.fromBoat && this.level.boat?.dry(this.playerPos)) && (landedY ?? this.playerPos.y) <= waterY) {
+        const impactStrength = Math.min(1.4, 0.55 + Math.abs(this.playerVel.y) * 0.08);
         this.sound.playSplash(Math.min(1.2, 0.45 + Math.abs(this.playerVel.y) * 0.06));
-        this._spawnDust(new THREE.Vector3(this.playerPos.x, waterY, this.playerPos.z), 7, 2.2, 0xe8fbff, 1.8);
+        QA.Water.splash(this.playerPos.x, waterY, this.playerPos.z, impactStrength, 'plunge');
         QA.Lake.drop(this.playerPos.x, this.playerPos.z, 2);
         const { boat } = this.level;
         if (this.fromBoat && boat) this._triggerRespawn(boat.seat(new THREE.Vector3()), waterY);
@@ -2380,7 +2386,7 @@ function createMainModule() {
           this.isSliding = false;
           if (!wasGrounded || this.groundSurface !== 'marsh') {
             this.sound.playSplash(0.45);
-            this._spawnDust(new THREE.Vector3(this.playerPos.x, marshY, this.playerPos.z), 5, 1.5, 0xe8fbff, 0.9);
+            QA.Water.splash(this.playerPos.x, marshY, this.playerPos.z, 0.8, 'wade');
           }
         }
         this.groundSurface = landedSurface;
@@ -2420,7 +2426,7 @@ function createMainModule() {
             const surface = this.playerPos.clone();
             const marshLevel = this.world.getWaterLevel(surface.x, surface.z, grottoY);
             if (marshLevel !== null) surface.y = marshLevel;
-            this._spawnDust(surface, 3, 0.9, 0xe8fbff, 0.55);
+            QA.Water.splash(surface.x, surface.y, surface.z, 0.5, 'wade');
             QA.Lake.drop(surface.x, surface.z, .7);
           } else {
             this._spawnDust(this.playerPos, 1, 0.8);
@@ -2934,6 +2940,7 @@ function createMainModule() {
       this._updateCamera(dt);
       this.hikers.update(dt);
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, false, this.camera);
+      QA.Water.update(dt, this.camera.position, !!this.world.graph.insideCave(this.playerPos));
       this._updateDust(dt);
 
       if (this.elapsedTime - this._lastAmbienceCheck >= 0.12) {

@@ -291,7 +291,11 @@ function createLakeModule(QA: Window['QuietAscent']) {
       }
       const caught = before % 1 < .08 && t >= .08 || Math.floor(this.phase) !== Math.floor(before) && t >= .08, left = before % 1 < .5 && t >= .5;
       if (working && (caught || left)) {
-        for (const side of [-1, 1]) if (!(Math.abs(pull) < .12 && side * lean > 0)) { const [px, pz] = this.hull(side * 2.15, caught ? .75 : -.75); drop(px, pz, caught ? .8 : .55); }
+        for (const side of [-1, 1]) if (!(Math.abs(pull) < .12 && side * lean > 0)) {
+          const [px, pz] = this.hull(side * 2.15, caught ? .75 : -.75);
+          drop(px, pz, caught ? .8 : .55);
+          QA.Water?.splash(px, this.lake.level, pz, caught ? .85 : .55, 'oar');
+        }
         splash?.(caught ? .2 : .1);
       }
       this.wake += Math.abs(this.speed) * dt;

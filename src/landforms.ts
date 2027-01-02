@@ -1453,41 +1453,6 @@ function createLandformsModule(QA: Window['QuietAscent']) {
       const sheets = [upper, shelf, lower];
 
       this._reserveFlow(sheets, upperLip, plungePos);
-      if (poolY === null) return;
-
-      const rippleGeo = new THREE.RingGeometry(0.45, 0.72, 20);
-      for (let i = 0; i < 3; i++) {
-        const rMat = new THREE.MeshBasicMaterial({
-          color: 0xf4fbff, transparent: true, opacity: 0.45,
-          depthWrite: false, side: THREE.DoubleSide,
-        });
-        const ring = new THREE.Mesh(rippleGeo, rMat);
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(plungePos.x, plungePos.y + 0.04, plungePos.z);
-        level.scene.add(ring);
-        level.waterfallRipples.push({ mesh: ring, offset: i / 3 });
-      }
-
-      const mistGeo = new THREE.DodecahedronGeometry(0.42, 1);
-      for (let i = 0; i < 8; i++) {
-        const isMid = i < 3;
-        const origin = isMid
-          ? new V(midPool.x + 0.3, midPool.y + 0.15, midPool.z + 0.3)
-          : new V(plungePos.x + 0.35 + (i % 3 - 1) * 0.5, plungePos.y + 0.25, plungePos.z + 0.35);
-        const mMat = new THREE.MeshBasicMaterial({
-          color: 0xeef8ff, transparent: true, opacity: 0.25, depthWrite: false,
-        });
-        const puff = new THREE.Mesh(mistGeo, mMat);
-        puff.position.copy(origin);
-        level.scene.add(puff);
-        level.waterfallMist.push({
-          mesh: puff, origin, offset: i / 8,
-          speed: isMid ? 0.42 : 0.32 + (i % 3) * 0.05,
-          rise: isMid ? 1.5 : 2.2,
-          driftX: 0.72, driftZ: 0.58,
-          baseScale: isMid ? 0.75 : 1.05,
-        });
-      }
     }
   }
   return { Basin, Landforms };

@@ -96,6 +96,7 @@ declare global {
     export type FogExp2 = THREE_NS.FogExp2;
     export type Group = THREE_NS.Group;
     export type HemisphereLight = THREE_NS.HemisphereLight;
+    export type InstancedBufferAttribute = THREE_NS.InstancedBufferAttribute;
     export type InstancedBufferGeometry = THREE_NS.InstancedBufferGeometry;
     export type InstancedMesh = THREE_NS.InstancedMesh;
     export type IUniform<T = unknown> = THREE_NS.IUniform<T>;

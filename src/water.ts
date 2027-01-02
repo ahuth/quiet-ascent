@@ -77,6 +77,8 @@ function createWaterModule(QA: Window['QuietAscent']) {
     drops: [] as CascadeDrop[],
     turbulenceSpots: [] as TurbulenceSpot[],
     obstacles: [] as WaterObstacle[],
+    quality: 1.0,
+    effectMeshes: [] as THREE.Object3D[],
   };
 
   // Sample the baked flowmap on CPU (used by audio/boat/splash queries).
@@ -452,10 +454,474 @@ function createWaterModule(QA: Window['QuietAscent']) {
     return tex;
   }
 
+  // ------------------------------------------------------- INSTANCED SPLASHES & MIST
+  const MAX_DROPS = 360;
+  const MAX_MIST = 160;
+  const _dummy = new THREE.Object3D();
+  const _veilUniform = { value: 1.0 };
+
+  interface ContinuousEmitter {
+    x: number;
+    y: number;
+    z: number;
+    dirX: number;
+    dirZ: number;
+    spread: number;
+    rate: number;
+    mistRate: number;
+    speed: number;
+    scale: number;
+    farRange: number;
+    accumDrop: number;
+    accumMist: number;
+    isGrotto?: boolean;
+  }
+
+  class SplashSystem {
+    dropMesh: THREE.InstancedMesh;
+    mistMesh: THREE.InstancedMesh;
+    // SOA buffers for droplets
+    dPx = new Float32Array(MAX_DROPS);
+    dPy = new Float32Array(MAX_DROPS);
+    dPz = new Float32Array(MAX_DROPS);
+    dVx = new Float32Array(MAX_DROPS);
+    dVy = new Float32Array(MAX_DROPS);
+    dVz = new Float32Array(MAX_DROPS);
+    dAge = new Float32Array(MAX_DROPS);
+    dLife = new Float32Array(MAX_DROPS);
+    dScale = new Float32Array(MAX_DROPS);
+    dActive = new Uint8Array(MAX_DROPS);
+    dCursor = 0;
+
+    // SOA buffers for mist puffs
+    mPx = new Float32Array(MAX_MIST);
+    mPy = new Float32Array(MAX_MIST);
+    mPz = new Float32Array(MAX_MIST);
+    mVx = new Float32Array(MAX_MIST);
+    mVy = new Float32Array(MAX_MIST);
+    mVz = new Float32Array(MAX_MIST);
+    mAge = new Float32Array(MAX_MIST);
+    mLife = new Float32Array(MAX_MIST);
+    mScale = new Float32Array(MAX_MIST);
+    mGrotto = new Uint8Array(MAX_MIST);
+    mActive = new Uint8Array(MAX_MIST);
+    mCursor = 0;
+
+    emitters: ContinuousEmitter[] = [];
+    rngState = 1337;
+
+    constructor(scene: THREE.Scene) {
+      const { paint } = QA;
+
+      // Crisp painterly droplets / foam beads
+      const dropGeo = new THREE.IcosahedronGeometry(0.13, 0);
+      const dropMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { ...paint.uniforms },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          varying float vShade;
+          void main() {
+            vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vShade = normalize(normal).y * 0.5 + 0.5;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vWorldPos;
+          varying float vShade;
+          ${paint.common}
+          void main() {
+            vec3 p = vWorldPos;
+            float beam = sunlight(p, vec3(0., 1., 0.), 2.0);
+            vec3 base = mix(vec3(.74, .88, .94), vec3(.98, .99, .97), edge(vShade, .45, .18));
+            vec3 c = base * mix(vec3(.76, .84, .95), vec3(1.04, 1.02, .98), beam);
+            gl_FragColor = vec4(air(c, p), 0.88);
+          }
+        `,
+      });
+      this.dropMesh = new THREE.InstancedMesh(dropGeo, dropMat, MAX_DROPS);
+      this.dropMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.dropMesh.frustumCulled = false;
+      this.dropMesh.userData.noShadow = true;
+      this.dropMesh.renderOrder = 4;
+      this.dropMesh.count = 0;
+      scene.add(this.dropMesh);
+
+      // Soft painterly mist / waterfall boil puffs (thins via uVeil inside the grotto)
+      const mistGeo = new THREE.DodecahedronGeometry(0.55, 1);
+      const mistAlpha = new THREE.InstancedBufferAttribute(new Float32Array(MAX_MIST), 1);
+      mistAlpha.setUsage(THREE.DynamicDrawUsage);
+      mistGeo.setAttribute('aAlpha', mistAlpha);
+      const mistMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { ...paint.uniforms, uVeil: _veilUniform },
+        vertexShader: `
+          attribute float aAlpha;
+          varying vec3 vWorldPos;
+          varying float vAlpha;
+          varying float vUp;
+          void main() {
+            vAlpha = aAlpha;
+            vUp = normalize(normal).y * 0.5 + 0.5;
+            vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uVeil;
+          varying vec3 vWorldPos;
+          varying float vAlpha;
+          varying float vUp;
+          ${paint.common}
+          void main() {
+            if (vAlpha <= 0.005) discard;
+            vec3 p = vWorldPos;
+            vec4 area = texture2D(region, mapUv(p.xz));
+            float beam = sunlight(p, vec3(0., 1., 0.), 2.5);
+            vec3 c = mix(vec3(.78, .88, .94), vec3(.98, .99, .97), .35 + .65 * vUp);
+            c *= mix(vec3(.74, .82, .94), vec3(1.03, 1.01, .97), beam);
+            c = lamp(c, p, area.r);
+            gl_FragColor = vec4(air(c, p), vAlpha);
+          }
+        `,
+      });
+      this.mistMesh = new THREE.InstancedMesh(mistGeo, mistMat, MAX_MIST);
+      this.mistMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.mistMesh.frustumCulled = false;
+      this.mistMesh.userData.noShadow = true;
+      this.mistMesh.renderOrder = 4;
+      this.mistMesh.count = 0;
+      scene.add(this.mistMesh);
+      state.effectMeshes.push(this.dropMesh, this.mistMesh);
+    }
+
+    rand() {
+      let a = (this.rngState = (this.rngState + 0x6d2b79f5) | 0);
+      a = Math.imul(a ^ (a >>> 15), 1 | a);
+      a = (a + Math.imul(a ^ (a >>> 7), 61 | a)) ^ a;
+      return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
+    }
+
+    addEmitter(e: Omit<ContinuousEmitter, 'accumDrop' | 'accumMist'>) {
+      this.emitters.push({ ...e, accumDrop: this.rand(), accumMist: this.rand() });
+    }
+
+    spawnDrop(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, scale: number) {
+      const i = this.dCursor;
+      this.dCursor = (this.dCursor + 1) % MAX_DROPS;
+      this.dPx[i] = x; this.dPy[i] = y; this.dPz[i] = z;
+      this.dVx[i] = vx; this.dVy[i] = vy; this.dVz[i] = vz;
+      this.dAge[i] = 0; this.dLife[i] = life; this.dScale[i] = scale;
+      this.dActive[i] = 1;
+    }
+
+    spawnMist(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, scale: number, isGrotto = false) {
+      const i = this.mCursor;
+      this.mCursor = (this.mCursor + 1) % MAX_MIST;
+      this.mPx[i] = x; this.mPy[i] = y; this.mPz[i] = z;
+      this.mVx[i] = vx; this.mVy[i] = vy; this.mVz[i] = vz;
+      this.mAge[i] = 0; this.mLife[i] = life; this.mScale[i] = scale;
+      this.mGrotto[i] = isGrotto ? 1 : 0;
+      this.mActive[i] = 1;
+    }
+
+    burst(x: number, y: number, z: number, strength = 1, kind: 'plunge' | 'wade' | 'oar' | 'fish' = 'wade') {
+      const q = state.quality;
+      const count = Math.max(2, Math.round((kind === 'plunge' ? 22 : kind === 'oar' ? 7 : kind === 'fish' ? 8 : 9) * strength * q));
+      const upBase = kind === 'plunge' ? 4.8 : kind === 'fish' ? 3.2 : kind === 'oar' ? 2.1 : 2.5;
+      const spreadBase = kind === 'plunge' ? 3.4 : kind === 'fish' ? 1.4 : kind === 'oar' ? 2.2 : 2.0;
+      for (let i = 0; i < count; i++) {
+        const a = this.rand() * Math.PI * 2;
+        const spd = (0.35 + this.rand() * 0.75) * spreadBase * Math.sqrt(strength);
+        const vy = (0.55 + this.rand() * 0.65) * upBase * Math.sqrt(strength);
+        this.spawnDrop(
+          x + Math.cos(a) * 0.2,
+          y + 0.05,
+          z + Math.sin(a) * 0.2,
+          Math.cos(a) * spd,
+          vy,
+          Math.sin(a) * spd,
+          0.35 + this.rand() * 0.35,
+          (kind === 'plunge' ? 1.1 : 0.75) * (0.7 + this.rand() * 0.6)
+        );
+      }
+      if (kind === 'plunge' || (kind === 'oar' && strength > 0.5)) {
+        const mCount = kind === 'plunge' ? 4 : 1;
+        for (let i = 0; i < mCount; i++) {
+          const a = this.rand() * Math.PI * 2;
+          this.spawnMist(
+            x + Math.cos(a) * 0.35,
+            y + 0.15,
+            z + Math.sin(a) * 0.35,
+            Math.cos(a) * 0.7,
+            0.9 + this.rand() * 0.6,
+            Math.sin(a) * 0.7,
+            0.7 + this.rand() * 0.45,
+            (kind === 'plunge' ? 0.95 : 0.45) * strength
+          );
+        }
+      }
+    }
+
+    update(dt: number, cameraPos: THREE.Vector3, behindFalls: boolean) {
+      if (dt <= 0) return;
+      _veilUniform.value += ((behindFalls ? 0.18 : 1.0) - _veilUniform.value) * Math.min(1, dt * 8);
+      const q = state.quality;
+
+      // 1. Step continuous emitters (distance culled to camera)
+      for (let i = 0; i < this.emitters.length; i++) {
+        const e = this.emitters[i];
+        const dx = e.x - cameraPos.x, dz = e.z - cameraPos.z;
+        const d2 = dx * dx + dz * dz;
+        const maxR = e.farRange;
+        if (d2 > maxR * maxR) continue;
+        const distFade = 1 - MU.smoothstep(Math.sqrt(d2), maxR * 0.55, maxR);
+        const effQ = q * distFade;
+
+        if (e.rate > 0) {
+          e.accumDrop += dt * e.rate * effQ;
+          const n = Math.min(6, e.accumDrop | 0);
+          e.accumDrop -= n;
+          for (let k = 0; k < n; k++) {
+            const a = this.rand() * Math.PI * 2;
+            const r = this.rand() * e.spread;
+            const outSpd = (0.4 + this.rand() * 0.85) * e.speed;
+            this.spawnDrop(
+              e.x + Math.cos(a) * r,
+              e.y + this.rand() * 0.2,
+              e.z + Math.sin(a) * r,
+              e.dirX * outSpd + (this.rand() - 0.5) * e.speed * 0.9,
+              (0.65 + this.rand() * 0.75) * e.speed,
+              e.dirZ * outSpd + (this.rand() - 0.5) * e.speed * 0.9,
+              0.38 + this.rand() * 0.36,
+              e.scale * (0.65 + this.rand() * 0.7)
+            );
+          }
+        }
+        if (e.mistRate > 0) {
+          e.accumMist += dt * e.mistRate * effQ;
+          const m = Math.min(3, e.accumMist | 0);
+          e.accumMist -= m;
+          for (let k = 0; k < m; k++) {
+            const a = this.rand() * Math.PI * 2;
+            const r = this.rand() * e.spread * 0.9;
+            this.spawnMist(
+              e.x + Math.cos(a) * r,
+              e.y + 0.15 + this.rand() * 0.25,
+              e.z + Math.sin(a) * r,
+              e.dirX * (0.7 + this.rand() * 0.6) + (this.rand() - 0.5) * 0.5,
+              0.85 + this.rand() * 0.9,
+              e.dirZ * (0.7 + this.rand() * 0.6) + (this.rand() - 0.5) * 0.5,
+              1.15 + this.rand() * 0.9,
+              e.scale * (0.8 + this.rand() * 0.7),
+              !!e.isGrotto
+            );
+          }
+        }
+      }
+
+      // 2. Integrate active droplets
+      let dropCount = 0;
+      const g = -12.5;
+      for (let i = 0; i < MAX_DROPS; i++) {
+        if (!this.dActive[i]) continue;
+        const age = (this.dAge[i] += dt);
+        const life = this.dLife[i];
+        if (age >= life) { this.dActive[i] = 0; continue; }
+        this.dVy[i] += g * dt;
+        const px = (this.dPx[i] += this.dVx[i] * dt);
+        const py = (this.dPy[i] += this.dVy[i] * dt);
+        const pz = (this.dPz[i] += this.dVz[i] * dt);
+        const t = age / life;
+        const env = Math.sin(t * Math.PI);
+        const s = this.dScale[i] * (0.4 + 0.85 * env);
+        _dummy.position.set(px, py, pz);
+        _dummy.rotation.set(age * 4.5, i * 1.1, age * 3.1);
+        _dummy.scale.set(s, s * (1 + Math.min(1.1, Math.abs(this.dVy[i]) * 0.14)), s);
+        _dummy.updateMatrix();
+        this.dropMesh.setMatrixAt(dropCount++, _dummy.matrix);
+      }
+      this.dropMesh.count = dropCount;
+      this.dropMesh.instanceMatrix.needsUpdate = true;
+
+      // 3. Integrate active mist puffs
+      let mistCount = 0;
+      const alphaAttr = this.mistMesh.geometry.getAttribute('aAlpha') as THREE.InstancedBufferAttribute;
+      const alphaArr = alphaAttr.array as Float32Array;
+      const grottoVeil = _veilUniform.value;
+      for (let i = 0; i < MAX_MIST; i++) {
+        if (!this.mActive[i]) continue;
+        const age = (this.mAge[i] += dt);
+        const life = this.mLife[i];
+        if (age >= life) { this.mActive[i] = 0; continue; }
+        const drag = Math.exp(-1.1 * dt);
+        this.mVx[i] *= drag;
+        this.mVz[i] *= drag;
+        const px = (this.mPx[i] += this.mVx[i] * dt);
+        const py = (this.mPy[i] += this.mVy[i] * dt);
+        const pz = (this.mPz[i] += this.mVz[i] * dt);
+        const t = age / life;
+        const s = this.mScale[i] * (0.55 + t * 1.55);
+        _dummy.position.set(px, py, pz);
+        _dummy.rotation.set(i * 0.7 + age * 0.4, i * 1.3 + age * 0.5, 0);
+        _dummy.scale.setScalar(s);
+        _dummy.updateMatrix();
+        this.mistMesh.setMatrixAt(mistCount, _dummy.matrix);
+        const baseA = Math.sin(t * Math.PI) * 0.34;
+        alphaArr[mistCount] = this.mGrotto[i] ? baseA * grottoVeil : baseA;
+        mistCount++;
+      }
+      this.mistMesh.count = mistCount;
+      this.mistMesh.instanceMatrix.needsUpdate = true;
+      alphaAttr.needsUpdate = true;
+    }
+  }
+
+  let splashSys: SplashSystem | null = null;
+
+  // Build arched falling water curtains for steep creek/ravine/outlet drops (>= 1.6m vertical drop).
+  function buildDropCurtains(scene: THREE.Scene, drops: CascadeDrop[]) {
+    const bigDrops = drops.filter(d => d.drop >= 1.6);
+    if (!bigDrops.length) return;
+    const { paint } = QA;
+    const curtainMat = paint(`
+      float t = time * 2.5;
+      float flowV = st.y * 2.8 - t;
+      vec2 flowA = vec2(st.x * 5.5, flowV * 1.15);
+      float n1 = noise(flowA + vec2(0., noise(flowA * .7) * 1.1));
+      float n2 = noise(vec2(st.x * 11., flowV * 2.0) + n1 * .8);
+      c = mix(vec3(.09, .38, .45), vec3(.24, .62, .66), edge(n1 * .6 + n2 * .4, .48, .12));
+      float edgeFoam = (1. - smoothstep(0., .22, st.x)) + (1. - smoothstep(0., .22, 1. - st.x));
+      float crestFoam = (1. - smoothstep(0., .22, st.y)) * .9 + (1. - smoothstep(0., .26, 1. - st.y)) * 1.05;
+      float streakFoam = edge(n1 * n2 + .18 * sin(flowV * 5. + st.x * 9.), .50, .10);
+      float foam = clamp(streakFoam * .75 + edgeFoam * .5 + crestFoam * (.75 + .3 * n2), 0., 1.);
+      n = normalize(bed);
+      if (dot(n, cameraPosition - p) < 0.) n = -n;
+      float beam = sunlight(p, n, 2.0);
+      c *= mix(vec3(.64, .74, .90), vec3(1.06, 1.03, .97), beam);
+      c = mix(c, mix(vec3(.76, .86, .94), vec3(.98, .99, .96), beam), edge(foam, .46, .12));
+      float edgeAlpha = smoothstep(0., .12, st.x) * smoothstep(0., .12, 1. - st.x);
+      float alpha = clamp((.78 + foam * .20) * edgeAlpha, 0., .96);
+    `, {
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertex: `
+        float mid = sin(uv.y * 3.14159);
+        float billow = sin(uv.y * 8. - time * 7.2 + uv.x * 4.5) * .08;
+        p += normalize(bed + vec3(0., 1e-4, 0.)) * billow * mid;
+      `,
+      uniforms: { ...paint.uniforms },
+      finish: `
+        c = lamp(c, p, area.r);
+        gl_FragColor = vec4(air(c, p), alpha);
+      `,
+    });
+
+    const segsX = 6, segsY = 10;
+    for (const d of bigDrops) {
+      const positions: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = [];
+      const sx = -d.dirZ, sz = d.dirX;
+      const topW = d.width * 0.85, botW = d.width * 1.1;
+      const arch = Math.min(0.85, 0.25 + d.drop * 0.08);
+      for (let iy = 0; iy <= segsY; iy++) {
+        const v = iy / segsY;
+        const hFrac = Math.pow(v, 0.72);
+        const yFrac = v * v * 0.70 + v * 0.30;
+        const cx = MU.lerp(d.top.x, d.bot.x, hFrac) + d.dirX * Math.sin(v * Math.PI) * arch;
+        const cz = MU.lerp(d.top.z, d.bot.z, hFrac) + d.dirZ * Math.sin(v * Math.PI) * arch;
+        const cy = MU.lerp(d.top.y + 0.08, d.bot.y - 0.15, yFrac);
+        const halfW = MU.lerp(topW, botW, v);
+        for (let ix = 0; ix <= segsX; ix++) {
+          const u = ix / segsX;
+          const side = (u - 0.5) * 2;
+          const bulge = (1 - side * side) * 0.12;
+          positions.push(cx + sx * side * halfW + d.dirX * bulge, cy, cz + sz * side * halfW + d.dirZ * bulge);
+          uvs.push(u, v);
+          colors.push(1, 1, 1);
+        }
+      }
+      const stride = segsX + 1;
+      for (let iy = 0; iy < segsY; iy++) for (let ix = 0; ix < segsX; ix++) {
+        const a = iy * stride + ix, b = (iy + 1) * stride + ix;
+        indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, curtainMat);
+      mesh.userData.noShadow = true;
+      mesh.renderOrder = 2;
+      scene.add(mesh);
+      state.effectMeshes.push(mesh);
+    }
+  }
+
+  function initEffects(scene: THREE.Scene, world: WaterWorldRef) {
+    splashSys = new SplashSystem(scene);
+    buildDropCurtains(scene, state.drops);
+
+    // 1. Redrock grotto waterfall: mid-shelf crash + plunge pool boil & mist
+    const f = world.graph.plan.falls;
+    const ox = f.out[0], oz = f.out[1];
+    if (f.shelf !== undefined) {
+      splashSys.addEmitter({
+        x: f.x - ox * 3.0, y: f.shelf + 0.15, z: f.z - oz * 3.0,
+        dirX: ox, dirZ: oz, spread: 2.2,
+        rate: 22, mistRate: 4.5, speed: 2.9, scale: 1.05, farRange: 260, isGrotto: true,
+      });
+    }
+    splashSys.addEmitter({
+      x: f.x + ox * 0.2, y: f.pool + 0.15, z: f.z + oz * 0.2,
+      dirX: ox, dirZ: oz, spread: 3.1,
+      rate: 36, mistRate: 7.5, speed: 3.4, scale: 1.25, farRange: 260, isGrotto: true,
+    });
+
+    // 2. Creek stepped falls, Woodland 2 ravine beck falls, and outlet cascades
+    for (const d of state.drops) {
+      const intensity = MU.clamp(d.drop / 4.5, 0.45, 1.4);
+      splashSys.addEmitter({
+        x: d.bot.x, y: d.bot.y + 0.1, z: d.bot.z,
+        dirX: d.dirX, dirZ: d.dirZ, spread: Math.max(0.8, d.width * 0.7),
+        rate: 16 * intensity, mistRate: d.drop >= 1.6 ? 3.8 * intensity : 1.2 * intensity,
+        speed: 2.0 + intensity * 1.1, scale: 0.7 + intensity * 0.45, farRange: 110,
+      });
+    }
+
+    // 3. Upstream faces of high-turbulence boulders in fast water
+    for (const sp of state.turbulenceSpots) {
+      splashSys.addEmitter({
+        x: sp.x, y: sp.y, z: sp.z,
+        dirX: sp.dirX, dirZ: sp.dirZ, spread: 0.45,
+        rate: 4.5 * sp.strength, mistRate: 0,
+        speed: 1.5 + sp.strength * 0.9, scale: 0.55 + sp.strength * 0.25, farRange: 60,
+      });
+    }
+  }
+
+  function splash(x: number, y: number, z: number, strength = 1, kind: 'plunge' | 'wade' | 'oar' | 'fish' = 'wade') {
+    splashSys?.burst(x, y, z, strength, kind);
+  }
+
+  function update(dt: number, cameraPos: THREE.Vector3, behindFalls = false) {
+    splashSys?.update(dt, cameraPos, behindFalls);
+  }
+
   return {
     uniforms,
     state,
     buildFlowMap,
+    initEffects,
+    splash,
+    update,
     sampleFlowCPU,
     MAX_SPEED,
   };
