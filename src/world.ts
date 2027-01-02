@@ -610,48 +610,61 @@
     _shaftSites(region) {
       const giants = this.placedFoliage.filter(tree => tree.kind === 'giant');
       const sites = [], random = mulberry32(877);
+      const azimuth = Math.atan2(SUN.z, SUN.x), reach = Math.hypot(SUN.x, SUN.z);
       for (const id of Object.keys(region.trails)) {
         const line = this.graph.trails[id];
         if (line.faint) continue;
         for (let u = 4; u < line.length; u += 4) {
-          const q = line.at(u), offset = (random() - .5) * 12;
-          const x = q.x - q.tz * offset, z = q.z + q.tx * offset, width = .8 + random() * .9;
-          if (sites.some(([a, b]) => (x - a) ** 2 + (z - b) ** 2 < 8 ** 2)) continue;
+          const q = line.at(u), crossing = 6 + random() * 3, width = 1 + random() * .75;
+          // Keep the sunward side, easing shallow angles across the tread in long straight stands.
+          const along = (q.tx * SUN.x + q.tz * SUN.z) / reach;
+          const side = Math.sign(q.tx * SUN.z - q.tz * SUN.x) || 1;
+          const turn = Math.max(0, Math.PI / 3 - Math.acos(Math.min(1, Math.abs(along))));
+          const angle = azimuth + side * Math.sign(along) * turn;
+          const x = q.x - Math.cos(angle) * reach * crossing, z = q.z - Math.sin(angle) * reach * crossing;
+          if (sites.some(([a, b]) => (x - a) ** 2 + (z - b) ** 2 < 9 ** 2)) continue;
           let left = 0, right = 0;
           for (const tree of giants) {
-            if ((tree.x - x) ** 2 + (tree.z - z) ** 2 > 22 ** 2) continue;
+            if ((tree.x - q.x) ** 2 + (tree.z - q.z) ** 2 > 22 ** 2) continue;
             if ((tree.z - q.z) * q.tx > (tree.x - q.x) * q.tz) left++;
             else right++;
           }
-          if (left >= 2 && right >= 2 && left + right >= 5) sites.push([x, z, width]);
+          if (left >= 2 && right >= 2 && left + right >= 5) sites.push([x, z, width, angle]);
         }
       }
       return sites;
     }
 
-    // Light coming down between the crowns. Each shaft asks the cast shadows whether the sun gets through there
-    // with shade either side, and shows only if it does.
+    // Use canopy shadows to vary the light, leaving a faint shaft in deep shade.
     _shafts(region) {
-      const batch = new Batch(96), { x: sx, y: sy, z: sz } = SUN;
-      for (const [x, z, width] of this._shaftSites(region)) {
+      const batch = new Batch(96), reach = Math.hypot(SUN.x, SUN.z);
+      for (const [x, z, width, angle] of this._shaftSites(region)) {
         const ground = this.getGrottoGroundHeight(x, z);
         if (ground === null) continue;
         // Fade out above head height, leaving the ground to the ordinary sunlight.
         const y = ground + 2.5, length = 22;
-        const foot = [x, y, z], head = [x + sx * length, y + sy * length, z + sz * length];
-        batch.quad(foot, foot, head, head, [width, Math.sin(x + z), 0]);
+        const foot = [x, y, z], head = [x + Math.cos(angle) * reach * length, y + SUN.y * length, z + Math.sin(angle) * reach * length];
+        batch.quad(foot, foot, head, head, [width, Math.sin(x + z), angle]);
       }
       const meshes = batch.draw(this.scene, paint(`
-        vec3 wide=normalize(cross(SUN,cameraPosition-p)); float across=abs(st.x-.5)*2., far=distance(cameraPosition,p);
+        vec3 wide=normalize(cross(axis,cameraPosition-p)); float across=abs(st.x-.5)*2., far=distance(cameraPosition,p);
         float k=(1.-smoothstep(.1,1.,across))*smoothstep(0.,.30,st.y)*(1.-smoothstep(.45,1.,st.y))*smoothstep(5.,13.,far)*(1.-smoothstep(32.,52.,far));
+        // Fade end-on views where the shaft would look like a vertical smear.
+        vec2 viewXZ=cameraPosition.xz-p.xz;
+        k*=1.-smoothstep(.75,.96,abs(dot(viewXZ,normalize(axis.xz)))/max(length(viewXZ),.001));
         if(k<.01) discard;
         float lit=sunlight(p,vec3(0.),2.);
-        k*=lit*(1.-.5*sunShadow1(p+wide*3.2)-.5*sunShadow1(p-wide*3.2));
+        float shade=1.-.5*sunShadow1(p+wide*3.2)-.5*sunShadow1(p-wide*3.2);
+        k*=.30+.70*lit*mix(.45,1.,shade);
         k*=.8+.2*noise(vec2(st.x*3.+ink.y*9.,time*.12));
         // Blend toward sunlight so overlapping shafts cannot blow out a sightline.
         c=vec3(1.,.86,.56);
       `, {
-        vertex: 'vec3 sun=vec3(' + SUN.toArray().map(v => v.toFixed(5)).join(',') + '); if(distance(cameraPosition,p)<130.) p+=normalize(cross(sun,cameraPosition-p))*color.r*(uv.x-.5)*2.;',
+        declare: 'varying vec3 axis;', head: 'varying vec3 axis;',
+        vertex: `
+          axis=vec3(cos(color.b)*${reach},${SUN.y},sin(color.b)*${reach});
+          p+=normalize(cross(axis,cameraPosition-p))*color.r*(uv.x-.5)*2.;
+        `,
         finish: 'gl_FragColor=vec4(c,k*.34);', transparent: true, depthWrite: false,
       }));
       for (const m of meshes) { m.userData.noShadow = true; m.renderOrder = 3; m.geometry.computeBoundingSphere(); m.geometry.boundingSphere.radius += 3; }
