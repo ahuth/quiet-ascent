@@ -226,7 +226,7 @@
       this.scene = scene;
       this.textures = textures;
       this.rand = mulberry32(7562);
-      this.solids = new window.QuietAscent.Solids(); this.faces = new window.QuietAscent.Faces();
+      this.solids = new window.QuietAscent.Solids(); this.drawn = new window.QuietAscent.RockContact(); this.faces = new window.QuietAscent.Faces();
       this.wallColliders = []; this.cameraOccluders = []; this.placedFoliage = [];
       this.waterLevel = 0;
       this.matBark = new THREE.MeshToonMaterial({ color: 0x4c3426 });

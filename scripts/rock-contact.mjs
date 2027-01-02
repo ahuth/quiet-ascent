@@ -13,7 +13,7 @@ rock.add(plane);
 const V = THREE.Vector3;
 const p = new V(-1, 0, -1);
 rock.move(p, -2, 1, false);
-assert.ok(p.z >= .35 && p.z < .6 && p.x === -1, 'slide along a thin wall');
+assert.ok(p.z >= .35 && p.z < .6 && Math.abs(p.x + 1) < 1e-9, 'slide along a thin wall');
 p.z = 2;
 rock.move(p, -1, .35, true);
 assert.equal(p.z, 2, 'back away from contact');

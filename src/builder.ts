@@ -1062,6 +1062,7 @@
       this.world = world;
       this.registry = new SpatialRegistry(opts.cellSize || 10);
       this.platforms = [];
+      this.masses = []; // Rock and timber masses. Each is solid as drawn.
       this.placedProps = [];
       this.cameraOccluders = [];
       this.staticRoots = [];
@@ -1292,6 +1293,7 @@
       if (this._inFlow(x,z,topY-resolvedHeight,topY,spec.halfW ?? radius,spec.halfD ?? radius,rotY)) return null;
       const group = buildFn(resolvedHeight);
       this._mountPlatform(group, x, topY, z, rotY, spec);
+      this.masses.push(group);
 
       const plat =
         spec.type === 'cylinder'

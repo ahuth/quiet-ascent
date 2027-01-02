@@ -62,38 +62,91 @@ class RockContact {
     }
   }
 
-  origin = new THREE.Vector3();
-  direction = new THREE.Vector3();
-  normal = new THREE.Vector3();
-
-  move(position, prevX, prevZ, low) {
-    const start = this.origin.set(prevX, position.y, prevZ);
-    const delta = this.direction;
-    // Check the torso and head. Project the remaining step along the face.
-    for (let pass = 0; pass < 3; pass++) {
-      delta.set(position.x - start.x, 0, position.z - start.z);
-      const length = delta.length();
-      if (length < 1e-6) break;
-      delta.divideScalar(length);
-      let free = length;
-      for (const height of low ? [.43] : [.52, .86, 1.2]) {
-        start.y = position.y + height;
-        free = this.limit(start, delta, free, .35, true);
-      }
-      start.addScaledVector(delta, free);
-      if (free === length) break;
-      const n = this.normal.setY(0).normalize();
-      delta.addScaledVector(n, -delta.dot(n));
-      position.x = start.x + delta.x * (length - free);
-      position.z = start.z + delta.z * (length - free);
+  // Whatever is drawn in these groups stops her exactly where it is seen to be,
+  // however far it flares past the footprint its maker declared.
+  gather(groups) {
+    for (const group of groups) {
+      group.updateMatrixWorld(true);
+      group.traverseVisible(mesh => {
+        if (!mesh.isMesh) return;
+        const source = mesh.geometry, geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', source.attributes.position.clone().applyMatrix4(mesh.matrixWorld));
+        geometry.setIndex(source.index || new THREE.BufferAttribute(Uint32Array.from({ length: source.attributes.position.count }, (_, i) => i), 1));
+        this.add(geometry);
+      });
     }
-    position.x = start.x;
-    position.z = start.z;
+  }
+
+  // Walk the step in short pieces, and after each push her straight back out of any
+  // face she has come too near. What is left of the step carries her along it.
+  move(position, prevX, prevZ, low) {
+    const toX = position.x, toZ = position.z, heights = low ? [.43] : [.52, .86, 1.2];
+    const length = Math.hypot(toX - prevX, toZ - prevZ), pieces = Math.max(1, Math.ceil(length / .15));
+    // Every piece is as long as the first, however long she has been held, and
+    // what the pushes have taken from the step is carried along beside it.
+    let heldX = 0, heldZ = 0;
+    position.x = prevX;
+    position.z = prevZ;
+    for (let piece = 0; piece < pieces; piece++) {
+      const fromX = position.x, fromZ = position.z, before = this.press(position, heights).depth;
+      const left = 1 - (piece + 1) / pieces;
+      const aimX = toX - (toX - prevX) * left, aimZ = toZ - (toZ - prevZ) * left;
+      position.x = aimX + heldX;
+      position.z = aimZ + heldZ;
+      let worst = this.press(position, heights);
+      for (let pass = 0; pass < 8 && worst.depth > 1e-4; pass++) {
+        position.x += worst.x * worst.depth;
+        position.z += worst.z * worst.depth;
+        worst = this.press(position, heights);
+      }
+      // A push only takes from her step. It never carries her farther than she was
+      // going, so rock cannot drag her off a ledge while she stands still.
+      const gone = Math.hypot(position.x - fromX, position.z - fromZ);
+      if (gone > length / pieces + 1e-9) {
+        const keep = length / pieces / gone;
+        position.x = fromX + (position.x - fromX) * keep;
+        position.z = fromZ + (position.z - fromZ) * keep;
+        worst = this.press(position, heights);
+      }
+      // Caught in a cleft that closes on her: stay where she was rather than go in.
+      if (worst.depth > Math.max(before, .03)) { position.x = fromX; position.z = fromZ; break; }
+      heldX = position.x - aimX;
+      heldZ = position.z - aimZ;
+    }
+  }
+
+  // The face she is furthest into: how far she must go, level, to clear it and which way.
+  pressed = { depth: 0, x: 0, z: 0 };
+  press(position, heights, radius = .35) {
+    const found = this.pressed, point = this.point, closest = this.closest;
+    found.depth = 0;
+    for (let x = Math.floor((position.x - radius) / 3); x <= Math.floor((position.x + radius) / 3); x++)
+      for (let z = Math.floor((position.z - radius) / 3); z <= Math.floor((position.z + radius) / 3); z++) {
+        const bucket = this.buckets.get(x * 4096 + z);
+        if (!bucket) continue;
+        for (const [geometry, list] of bucket) {
+          const pos = geometry.attributes.position, indices = geometry.index.array;
+          for (const i of list) {
+            this.triangle.setFromAttributeAndIndices(pos, indices[i], indices[i+1], indices[i+2]);
+            for (const height of heights) {
+              point.set(position.x, position.y + height, position.z);
+              this.triangle.closestPointToPoint(point, closest);
+              const dx = point.x - closest.x, dy = point.y - closest.y, dz = point.z - closest.z;
+              const level = Math.hypot(dx, dz), depth = Math.sqrt(Math.max(0, radius * radius - dy * dy)) - level;
+              if (depth <= found.depth || level < 1e-5) continue;
+              found.depth = depth;
+              found.x = dx / level;
+              found.z = dz / level;
+            }
+          }
+        }
+      }
+    return found;
   }
 
   // Advance in intervals shorter than the radius. Inflate each probe by half
   // the interval so even a glancing contact between probes is covered.
-  limit(origin, direction, distance, radius, sliding = false) {
+  limit(origin, direction, distance, radius) {
     const count = Math.ceil(distance / .15);
     if (!count) return distance;
     const step = distance / count, r = radius + step / 2;
@@ -109,14 +162,6 @@ class RockContact {
               this.triangle.setFromAttributeAndIndices(pos, indices[i], indices[i+1], indices[i+2]);
               this.triangle.closestPointToPoint(p, this.closest);
               if (p.distanceToSquared(this.closest) >= r*r) continue;
-              if (sliding) {
-                // The closest point defines a separating plane. Moving parallel
-                // to or away from it is safe even if already touching.
-                this.triangle.closestPointToPoint(origin, this.closest);
-                this.closest.subVectors(origin, this.closest);
-                if (this.closest.dot(direction) >= -1e-8) continue;
-                this.normal.copy(this.closest);
-              }
               return n * step;
             }
           }

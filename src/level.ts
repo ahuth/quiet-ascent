@@ -67,6 +67,7 @@
         this.world.finalizeFoliage(this);
       }
       this.world.solids.settle(this.world, this);
+      this.world.drawn.gather(this.builder.masses);
     }
 
     _freezeStaticRoots() {

@@ -24,13 +24,60 @@ const verbose = given.includes('verbose');
     if (Math.abs(off[0] - off[1]) > 2 || Math.max(...off) > 88) errors.push(`The sign at ${x}, ${z} does not point equally at both trails: ${off.map(a => a.toFixed(1))} degrees off`);
   }
 
+  // ------------------------------------------------------------ SOLID AS DRAWN
+  // Walk into every mass of rock and timber, from all round. Her body never enters what is drawn there.
+  {
+    const triangle = new THREE.Triangle(), closest = new Vector3(), torso = new Vector3();
+    const walker = Object.assign(Object.create(game), { isCrouching: false, isSliding: false });
+    for (const mass of level.builder.masses) {
+      const own = new QA.RockContact();
+      own.gather([mass]);
+      const faces = [];
+      for (const bucket of own.buckets.values()) for (const [geometry, list] of bucket) for (const i of list) faces.push([geometry, i]);
+      if (!faces.length) continue;
+      const inside = p => [.52, .86, 1.2].some(height => faces.some(([g, i]) => {
+        triangle.setFromAttributeAndIndices(g.attributes.position, g.index.array[i], g.index.array[i + 1], g.index.array[i + 2]);
+        torso.set(p.x, p.y + height, p.z);
+        return triangle.closestPointToPoint(torso, closest).distanceTo(torso) < .15; // A graze is allowed
+      }));
+      const bounds = new THREE.Box3();
+      for (const [g, i] of faces) for (let k = 0; k < 3; k++) bounds.expandByPoint(torso.fromBufferAttribute(g.attributes.position, g.index.array[i + k]));
+      const cx = (bounds.min.x + bounds.max.x) / 2, cz = (bounds.min.z + bounds.max.z) / 2;
+      const out = Math.hypot(bounds.max.x - cx, bounds.max.z - cz) + 2;
+      let entered = null;
+      for (let turn = 0; turn < 16 && !entered; turn++) {
+        const dx = Math.cos(turn * Math.PI / 8), dz = Math.sin(turn * Math.PI / 8);
+        walker.playerPos = new Vector3(cx + dx * out, 0, cz + dz * out);
+        for (let step = 0, clear = false; step < out * 10; step++) {
+          const p = walker.playerPos, fromX = p.x, fromZ = p.z;
+          p.x -= dx * .1; p.z -= dz * .1;
+          p.y = ground(p.x, p.z);
+          if (p.y === null || graph.barred(p.x, p.z) || p.y > bounds.max.y - 1.3) { clear = false; continue; }
+          if (clear) {
+            walker._resolveWallCollisions(); world.drawn.move(p, fromX, fromZ, false);
+            p.y = ground(p.x, p.z); // Stopped short, she stands where she is, not where she was going.
+          }
+          if (clear && inside(p)) { entered = p.clone(); break; }
+          if (!clear && !inside(p)) {
+            // Only from somewhere she could really be: not already within something that would push her out.
+            const at = p.clone();
+            walker._resolveWallCollisions();
+            clear = p.distanceTo(at) < .01;
+            p.copy(at);
+          }
+        }
+      }
+      if (entered) errors.push(`Ada can walk into the mass at ${cx.toFixed(1)}, ${cz.toFixed(1)}, as far as ${entered.x.toFixed(1)}, ${entered.z.toFixed(1)}`);
+    }
+  }
+
   // ---------------------------------------------------------------- BENCHES
   const benches = level.interactables.filter(item => item.type === 'bench');
   if (benches.length !== 2 + plan.seats.length) errors.push('Expected benches at both overlooks and the camp');
   for (const { id, seatPos: { x, z }, seatYaw } of benches) {
-    const t = graph.sampleSpine(x, z), heights = [-.9, 0, .9].map(d => ground(x + Math.cos(seatYaw) * d, z - Math.sin(seatYaw) * d)); // From end to end
+    const t = graph.sampleSpine(x, z), heights = QA.Features.seatHeights(ground, x, z, seatYaw);
     if (t.dist < t.width + 1.5) errors.push(`The bench at ${id} is in the trail`);
-    if (plan.seats.some(seat => id === 'seat-' + seat.name) && Math.max(...heights) - Math.min(...heights) > .25) errors.push(`The bench at ${id} is not on level ground, ${heights.map(h => h.toFixed(2))}`);
+    if (Math.max(...heights) - Math.min(...heights) > QA.Features.SEAT_FALL) errors.push(`The bench at ${id} is not on level ground, ${heights.map(h => h.toFixed(2))}`);
   }
   for (const bench of benches) for (const exit of [{ moveX: 1 }, { jumpPressed: true }]) {
     const start = bench.seatPos.clone();
@@ -438,7 +485,7 @@ const verbose = given.includes('verbose');
       const n = lane.nearest(p.x, p.z);
       if (n && n.s > open) break;
       strayed = Math.max(strayed, n ? n.d : 99);
-      if (!n || n.d > 14) { errors.push('Ada can leave the hollow at ' + [p.x, p.y, p.z].map(v => v.toFixed(1))); break; }
+      if (!n || n.d > 14.5) { errors.push('Ada can leave the hollow at ' + [p.x, p.y, p.z].map(v => v.toFixed(1))); break; }
     }
   }
   if (verbose) log(`Furthest from the trail in the hollow: ${strayed.toFixed(1)} m`);

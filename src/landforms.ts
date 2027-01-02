@@ -91,6 +91,8 @@
   // One height field for rendering, ground contact, slopes and planting.
   // `sculpt` composes the plan. `bake` samples it once at the mesh vertices, and
   // every later query reads those same triangles, so nothing can float or sink.
+  const GIVE = 2.4; // Where the banks and the crag begin to climb
+
   class Basin extends QA.LevelGraph {
     [key: string]: any;
     // `near`, if given, is a finished Basin to copy, and the height at which to stop copying
@@ -226,7 +228,7 @@
       this._tarnMaxR2 = (Math.max(this.pools[0].rx, this.pools[0].rz) * 1.85) ** 2;
       this._hit = new T.LineHit(null, 0, 0, 0, 1, 0);
       this._spineHit = { dist: 99, y: 0, width: 1.6, kind: 'dirt' };
-      this._hollowHit = { face: 0, tread: 0, depth: -20 };
+      this._hollowHit = { face: 0, tread: 0, depth: -20, held: -20 };
       this._bedH = new Float64Array(16);
       this._bedT = new Float64Array(16);
       this.bake(near);
@@ -699,14 +701,22 @@
       return this.falls.some(({ line, out }) => { const n = line.nearest(x, z); return !!n && n.d < n.v(3) + out; });
     }
 
-    // Metres past the line where Ada is stopped, or negative in the open. Two things
-    // stop her: the crag that closes the country in, and the banks of the hollow.
-    // js/cliffs.js stands rock along the same line.
+    // Metres past the foot of a wall's ground, or negative in the open. Two things wall
+    // her in: the crag that closes the country in, and the banks of the hollow.
+    // js/cliffs.js stands rock behind this line, and the rock is what stops her. The floor
+    // runs level for GIVE metres under it, and only there is she held regardless, so
+    // there is no way out where a wall has no rock, and no invisible one in front of it.
     wallDepth(x, z) {
       const h = this.hollow(x, z, this._hollowHit);
       return Math.max(this._rimDepth(x, z), h ? h.depth : -20);
     }
-    barred(x, z) { return this.wallDepth(x, z) > 0; }
+    // Metres past the line that holds her, or negative short of it. The give is on the
+    // side she comes from only, so the band round the hollow keeps its far edge.
+    overrun(x, z) {
+      const h = this.hollow(x, z, this._hollowHit);
+      return Math.max(this._rimDepth(x, z) - GIVE, h ? h.held : -20);
+    }
+    barred(x, z) { return this.overrun(x, z) > 0; }
 
     _rimDepth(x, z) {
       const { noise } = QA.Terrain, edge = this.outline.depth(x, z);
@@ -728,9 +738,9 @@
       const out = n.d - lerp(w0, w1, (n.s - s0) / (s1 - s0)) - 1.1 * QA.Terrain.noise(x * .11, z * .11) - .5 * QA.Terrain.noise(x * .31, z * .31);
       const fade = 1 - s(n.s, end - 16, end);
       const face = s(out, 2.4, 4.6) * (1 - s(n.d, 17, 29.5)) * fade;
-      const tread = n.v(2), depth = Math.min(out, 17 - n.d, end - 5 - n.s);
-      if (outObj) { outObj.face = face; outObj.tread = tread; outObj.depth = depth; return outObj; }
-      return { face, tread, depth };
+      const tread = n.v(2), far = Math.min(17 - n.d, end - 5 - n.s), depth = Math.min(out, far), held = Math.min(out - GIVE, far);
+      if (outObj) { outObj.face = face; outObj.tread = tread; outObj.depth = depth; outObj.held = held; return outObj; }
+      return { face, tread, depth, held };
     }
 
     // The crag keeps under the views that look past it.

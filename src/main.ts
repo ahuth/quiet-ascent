@@ -1976,6 +1976,9 @@
       this._resolveWallCollisions();
       this._resolveTerrainCliffCollision(prevX, prevZ);
       this.world.rock?.move(this.playerPos, prevX, prevZ, this.isCrouching || this.isSliding);
+      this.world.drawn.move(this.playerPos, prevX, prevZ, this.isCrouching || this.isSliding);
+      // Rock pushes her after the line has been checked, so the line has the last word.
+      this._slideAlongBarrier(prevX, prevZ);
       const held = this.fromBoat && this.playerVel.y <= .8 && this._keepInBoat(dt);
 
       // Vertical Landing / Ground Check
@@ -2196,13 +2199,9 @@
     _resolveTerrainCliffCollision(prevX, prevZ) {
       if (!this.world || !this.world.getTerrainGradient) return;
 
-      // The rim of the world and the banks of the hollow are solid at any height. Slide along it where there is room.
-      const p = this.playerPos, graph = this.world.graph, open = (x, z) => !graph.barred(x, z);
-      if (!open(p.x, p.z)) {
-        if (open(prevX, p.z)) p.x = prevX;
-        else if (open(p.x, prevZ)) p.z = prevZ;
-        else { p.x = prevX; p.z = prevZ; }
-      }
+      // The rim of the world and the banks of the hollow are solid at any height.
+      this._slideAlongBarrier(prevX, prevZ);
+      const p = this.playerPos;
 
       // Skip if Ada is standing on or landing onto a constructed platform (bridges, terraces, stones)
       const nearbyPlats = this._getNearbyPlatforms(this.playerPos.x, this.playerPos.z);
@@ -2243,6 +2242,32 @@
           this.playerVel.z += nz * vInto;
         }
       }
+    }
+
+    // A step over the line is turned aside, only as far as it takes to stay in the open, and
+    // shortened to match. That carries her along a wall however it lies or however ragged it is.
+    _slideAlongBarrier(prevX, prevZ) {
+      const p = this.playerPos, graph = this.world.graph;
+      if (!graph.barred(p.x, p.z)) return;
+      const dx = p.x - prevX, dz = p.z - prevZ;
+      // First square to the wall as it runs here.
+      for (let i = 0, e = .1; i < 4 && graph.barred(p.x, p.z); i++) {
+        const depth = graph.overrun(p.x, p.z);
+        const gx = (graph.overrun(p.x + e, p.z) - graph.overrun(p.x - e, p.z)) / (2 * e);
+        const gz = (graph.overrun(p.x, p.z + e) - graph.overrun(p.x, p.z - e)) / (2 * e);
+        const steep = gx * gx + gz * gz;
+        if (steep < 1e-6) break;
+        p.x -= gx * (depth + .005) / steep;
+        p.z -= gz * (depth + .005) / steep;
+      }
+      if (!graph.barred(p.x, p.z) && Math.hypot(p.x - prevX, p.z - prevZ) <= Math.hypot(dx, dz) + .02) return;
+      for (let turn = 10; turn < 90; turn += 10) for (const side of [1, -1]) {
+        const a = turn * side * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+        p.x = prevX + (dx * c - dz * s) * c;
+        p.z = prevZ + (dx * s + dz * c) * c;
+        if (!graph.barred(p.x, p.z)) return;
+      }
+      p.x = prevX; p.z = prevZ;
     }
 
     // How far along its ray the camera can go and still stand clear of a wall it meets at a slant.

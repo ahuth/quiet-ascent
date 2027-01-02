@@ -82,7 +82,6 @@
       for (const side of [-1, 1]) {
         const mid = P(side * (gap / 2 + wide * .42), 0, 0);
         this.builder.registry.register({ layer: 'structure', type: 'box', cx: mid.x, cz: mid.z, halfW: wide * .42, halfD: long * .8, rotY: yaw, minY: foot - 3, maxY: foot + tall, solid: true });
-        if (!this.world.textures) continue;
         const g = new THREE.SphereGeometry(1, 30, 20), p = g.attributes.position, round = v => Math.sign(v) * Math.abs(v) ** .62;
         for (let i = 0; i < p.count; i++) {
           const [a, b, c] = [p.getX(i), p.getY(i), p.getZ(i)].map(round), k = 1 + .09 * noise(a * 2.3 + side * 7, b * 2.1 + c * 1.9) + .035 * noise(a * 7 + b * 5, c * 7 + side * 3);
@@ -95,6 +94,7 @@
         g.computeVertexNormals();
         const mesh = this.add(new THREE.Mesh(g, this.stone));
         this.level.cameraOccluders.push(mesh);
+        this.builder.masses.push(mesh);
       }
       // The cedar sits over the crack and sends its roots down both sides of the rock.
       const rand = seeded(x, z), over = (side, t, along) => P(side * (gap / 2 + wide * (Math.cos(t) ** .62 + .55) / 1.55 + .05), tall * (.5 + .5 * Math.sin(t) ** .62) * (side > 0 ? 1 : .9) + .06, along);

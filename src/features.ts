@@ -13,6 +13,11 @@
     };
   }
 
+  // The ground under a bench: at both ends and the middle, front and back. `yaw` is the way it faces.
+  const SEAT_FALL = .2; // The most those may differ
+  const seatHeights = (ground, x, z, yaw) => [-.9, 0, .9].flatMap(along => [-.25, .25].map(out =>
+    ground(x + Math.cos(yaw) * along + Math.sin(yaw) * out, z - Math.sin(yaw) * along + Math.cos(yaw) * out)));
+
   class Builder {
     [key: string]: any;
     constructor(level, plan) {
@@ -308,24 +313,26 @@
 
     // ------------------------------------------------------------------ ROCK
     // A joint-bounded block. Beds step in and out down its sides and it runs
-    // to bedrock, so it reads as part of the slope it stands on.
+    // to bedrock, so it reads as part of the slope it stands on. Nothing of it
+    // sticks out past the footprint she stands on and is stopped by.
     block(x, z, topY, halfL, halfW, yaw, material = this.stone) {
       return this.builder.mountExtruded(depth => {
         const rand = seeded(x, z), n = 10, rim = [];
         for (let i = 0; i < n; i++) {
           const a = (i + .35 * (rand() - .5)) / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
           const k = 1 / Math.max(Math.abs(c), Math.abs(s)) ** .55 * (.9 + rand() * .3);
-          rim.push([c * k * halfW, s * k * halfL]);
+          rim.push([c * k, s * k]);
         }
-        const rings = [[0, .84, 0], [.1, .97, 0], [.42, 1.05, 0]];
+        const wide = Math.max(...rim.map(p => Math.abs(p[0]))), long = Math.max(...rim.map(p => Math.abs(p[1])));
+        for (const p of rim) { p[0] *= halfW / wide; p[1] *= halfL / long; }
+        const rings = [[0, .84, 0], [.1, .94, 0], [.42, 1, 0]];
         for (let y = .42; y < depth;) {
           y = Math.min(depth, y + .5 + rand() * 1.1);
-          const flare = 1.03 + .05 * y / Math.max(1, halfW);
-          rings.push([y - .1, flare + rand() * .05, .06], [y, flare - .05 + rand() * .09, .06]);
+          rings.push([y - .1, .95 + rand() * .05, .06], [y, .9 + rand() * .09, .06]);
         }
         const xyz = [], uv = [];
         const at = (ring, i) => {
-          const [y, k] = rings[ring], [px, pz] = rim[i % n], chip = 1 + .07 * Math.sin(ring * 5.1 + i * 2.7 + x);
+          const [y, k] = rings[ring], [px, pz] = rim[i % n], chip = (1 + .07 * Math.sin(ring * 5.1 + i * 2.7 + x)) / 1.07;
           return [px * k * (ring ? chip : 1), -y - (ring === 1 ? .12 * (1 + Math.sin(i * 3.1 + z)) : 0), pz * k * (ring ? chip : 1)];
         };
         const face = (...pts) => pts.forEach(p => { xyz.push(...p); uv.push(1, 0); });
@@ -682,7 +689,21 @@
       throw new Error(`No room for a seat where ${one} meets ${other}`);
     }
 
-    seat(name, x, z, lookTarget, camPitch, boomPitch) {
+    // A bench stands on level ground. The plan says about where, and it goes to the nearest spot that will take it.
+    levelSpot(name, x, z, lookTarget) {
+      const ground = (u, v) => this.world.getGrottoGroundHeight(u, v);
+      for (let d = 0; d <= 8; d += .25) for (let i = 0; i < (d ? 32 : 1); i++) {
+        const u = x + d * Math.cos(i * Math.PI / 16), v = z + d * Math.sin(i * Math.PI / 16), trail = this.graph.sampleSpine(u, v);
+        const heights = seatHeights(ground, u, v, Math.atan2(lookTarget.x - u, lookTarget.z - v));
+        if (Math.max(...heights) - Math.min(...heights) > SEAT_FALL || trail.dist < trail.width + 1.5 || this.graph.barred(u, v)) continue;
+        if (d && this.builder.registry.findConflicts({ type: 'circle', cx: u, cz: v, radius: 1.2 }, ['structure', 'platform', 'prop']).length) continue;
+        return [u, v];
+      }
+      throw new Error(`No level ground for the seat at ${name}`);
+    }
+
+    seat(name, atX, atZ, lookTarget, camPitch, boomPitch) {
+      const [x, z] = this.levelSpot(name, atX, atZ, lookTarget);
       const pos = this.at(x, z), yaw = Math.atan2(lookTarget.x - x, lookTarget.z - z);
       this.level._addBench(pos, yaw - Math.PI / 2);
       this.level.interactables.push({ id: 'seat-' + name, type: 'bench', position: pos, seatPos: pos.clone(), seatYaw: yaw,
@@ -730,5 +751,5 @@
     }
   }
 
-  QA.Features = { Builder, build: (level, plan) => new Builder(level, plan).build() };
+  QA.Features = { Builder, build: (level, plan) => new Builder(level, plan).build(), seatHeights, SEAT_FALL };
 })(window.QuietAscent);
