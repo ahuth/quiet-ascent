@@ -3,6 +3,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+if ! command -v node >/dev/null 2>&1; then
+  if [ -x /opt/homebrew/bin/fnm ]; then
+    eval "$(/opt/homebrew/bin/fnm env)"
+    /opt/homebrew/bin/fnm use default >/dev/null 2>&1 || /opt/homebrew/bin/fnm use "$(/opt/homebrew/bin/fnm list | awk '/v[0-9]/{print $2; exit}')" >/dev/null 2>&1 || true
+  fi
+fi
+
 if command -v node >/dev/null 2>&1; then
   run() { node scripts/validate-level.js "$@"; }
 elif [ -x /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc ]; then

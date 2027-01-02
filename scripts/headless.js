@@ -324,19 +324,27 @@
   globalThis.window = globalThis;
   window.addEventListener = () => {};
 
+  const runFile = (file) => {
+    if (typeof load === 'function') { load(file); return; }
+    let src = require('fs').readFileSync(file, 'utf8');
+    const mod = require('module');
+    if (file.endsWith('.ts') && typeof mod.stripTypeScriptTypes === 'function') {
+      src = mod.stripTypeScriptTypes(src);
+    }
+    require('vm').runInThisContext(src, { filename: file });
+  };
+
   // Load landscape data with THREE hidden to guarantee level definitions stay pure data.
   const savedThree = globalThis.THREE;
   globalThis.THREE = undefined;
-  for (const file of ['js/landscape.js', 'js/woodland-2.js', 'js/country.js']) {
-    if (typeof load === 'function') load(file);
-    else require('vm').runInThisContext(require('fs').readFileSync(file, 'utf8'), { filename: file });
+  for (const file of ['src/landscape.ts', 'src/woodland-2.ts', 'src/country.ts']) {
+    runFile(file);
   }
   globalThis.THREE = savedThree;
 
-  // Load the remaining modules in the order index.html gives, minus the browser-only ones.
-  const files = ['placement', 'solids', 'faces', 'terrain', 'builder', 'landforms', 'cliffs', 'journal-map', 'journal', 'sketch', 'sketches', 'sketches-2', 'features', 'ravine', 'old-forest', 'buildings', 'lake', 'finds', 'paint', 'horizon', 'world', 'level', 'ui', 'main'].map(f => `js/${f}.js`);
-  if (typeof load === 'function') files.forEach(f => load(f));
-  else for (const file of files) require('vm').runInThisContext(require('fs').readFileSync(file, 'utf8'), { filename: file });
+  // Load the remaining modules in the order entry.ts gives, minus the browser-only ones.
+  const files = ['placement', 'solids', 'faces', 'terrain', 'builder', 'landforms', 'cliffs', 'journal-map', 'journal', 'sketch', 'sketches', 'sketches-2', 'features', 'ravine', 'old-forest', 'buildings', 'lake', 'finds', 'paint', 'horizon', 'world', 'level', 'ui', 'main'].map(f => `src/${f}.ts`);
+  for (const file of files) runFile(file);
 
   const QA = globalThis.QuietAscent;
   // Verify landscape authoring data contains no functions or Three.js objects.

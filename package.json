@@ -1,0 +1,22 @@
+{
+  "name": "quiet-ascent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bake": "node scripts/bake-world.mjs",
+    "build": "npm run bake && vite build",
+    "dev": "npm run bake && vite",
+    "preview": "vite preview",
+    "types": "tsc --noEmit",
+    "validate": "bash scripts/validate-level.sh"
+  },
+  "dependencies": {
+    "three": "0.147.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.147.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.2.0"
+  }
+}
