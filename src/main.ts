@@ -2949,9 +2949,10 @@ function createMainModule() {
         this._lastAmbienceCheck = this.elapsedTime;
         const { x, z } = this.playerPos;
         const falls = this.world.landscape.plan.falls;
-        const brookProx = Math.max(1 - THREE.MathUtils.smoothstep(this.world.graph.shore(x, z), 0, 17),
-          1.6 * (1 - THREE.MathUtils.smoothstep(Math.hypot(x - falls.x, z - falls.z), 8, 60)));
-        this.sound.updateAmbience(this._lastOpenness, brookProx, this.elapsedTime);
+        const waterAmb = QA.Water.sampleAmbience(x, z, falls);
+        const shoreProx = 1 - THREE.MathUtils.smoothstep(this.world.graph.shore(x, z), 0, 17);
+        const brookProx = Math.max(shoreProx * (0.75 + 0.45 * waterAmb.rapids), waterAmb.cascade);
+        this.sound.updateAmbience(this._lastOpenness, brookProx, this.elapsedTime, Math.max(waterAmb.cascade, shoreProx * waterAmb.rapids * 0.55));
       }
 
       if (render) {
@@ -2993,7 +2994,10 @@ function createMainModule() {
           const judderingHighHz = this._avgFrameIntervalMs > 10.5 && this._avgFrameIntervalMs < 15.2;
           if (judderingHighHz || this._avgFrameWorkMs > 7.2) {
             this._slowHighRefreshFrames++;
-            if (this._slowHighRefreshFrames > 90 && this._softenPicture()) {
+            if (this._slowHighRefreshFrames > 60 && QA.Water.state.quality > 0.45) {
+              QA.Water.state.quality = Math.max(0.4, QA.Water.state.quality - 0.3);
+              this._slowHighRefreshFrames = 0;
+            } else if (this._slowHighRefreshFrames > 90 && this._softenPicture()) {
               this._slowHighRefreshFrames = 0;
             } else if (this._slowHighRefreshFrames > 90) {
               this._adaptiveCap60 = true;
@@ -3002,6 +3006,9 @@ function createMainModule() {
             }
           } else {
             this._slowHighRefreshFrames = Math.max(0, this._slowHighRefreshFrames - 2);
+            if (this._avgFrameWorkMs < 4.2 && QA.Water.state.quality < 1.0) {
+              QA.Water.state.quality = Math.min(1.0, QA.Water.state.quality + 0.002);
+            }
           }
         } else {
           if (this._avgFrameWorkMs < 4.2) {

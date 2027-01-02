@@ -16,6 +16,8 @@ function createAudioModule() {
     windGain?: GainNode;
     windFilter?: BiquadFilterNode;
     brookGain?: GainNode;
+    roarGain?: GainNode;
+    roarFilter?: BiquadFilterNode;
     stepNoiseBuf?: AudioBuffer;
     stepCount = 0;
     initialized = false;
@@ -121,9 +123,27 @@ function createAudioModule() {
       brookFilter.connect(this.brookGain);
       this.brookGain.connect(this.master);
       brookSrc.start();
+
+      // Deeper rushing waterfall & rapids roar layer
+      const roarSrc = this.ctx.createBufferSource();
+      roarSrc.buffer = noiseBuf;
+      roarSrc.loop = true;
+
+      this.roarFilter = this.ctx.createBiquadFilter();
+      this.roarFilter.type = 'lowpass';
+      this.roarFilter.frequency.value = 380;
+      this.roarFilter.Q.value = 0.7;
+
+      this.roarGain = this.ctx.createGain();
+      this.roarGain.gain.value = 0.0;
+
+      roarSrc.connect(this.roarFilter);
+      this.roarFilter.connect(this.roarGain);
+      this.roarGain.connect(this.master);
+      roarSrc.start();
     }
 
-    updateAmbience(openness: number, brookProximity: number, time: number) {
+    updateAmbience(openness: number, brookProximity: number, time: number, cascadeRoar = 0) {
       if (!this.initialized || this.muted || !this.windGain || !this.windFilter) return;
       if (time - this._lastAmbienceUpdate < 0.12) return;
       this._lastAmbienceUpdate = time;
@@ -137,6 +157,11 @@ function createAudioModule() {
       if (this.brookGain) {
         const targetBrook = brookProximity * (0.026 + 0.008 * Math.sin(time * 1.9));
         this.brookGain.gain.setTargetAtTime(targetBrook, now, 0.2);
+      }
+      if (this.roarGain && this.roarFilter) {
+        const targetRoar = Math.min(1.5, cascadeRoar) * (0.048 + 0.009 * Math.sin(time * 1.1));
+        this.roarGain.gain.setTargetAtTime(targetRoar, now, 0.22);
+        this.roarFilter.frequency.setTargetAtTime(320 + Math.min(1, cascadeRoar) * 260, now, 0.25);
       }
     }
 

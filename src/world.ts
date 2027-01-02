@@ -505,8 +505,21 @@ function createWorldModule() {
       }
       const waterUniforms = { ...paint.uniforms, ...window.QuietAscent.Water.uniforms };
       const streamOpts = {
-        declare: 'attribute float aDepth; varying float vDepth;',
-        vertex: 'vDepth = aDepth;',
+        declare: 'attribute float aDepth; varying float vDepth; uniform sampler2D waterWave; uniform vec4 waterWaveOrigin; uniform float waterWaveActive;',
+        vertex: `
+          vDepth = aDepth;
+          float bankPin = 1. - smoothstep(.65, 1., ink.y);
+          float depthPin = smoothstep(.02, .25, aDepth);
+          float rapidLift = (ink.x * .085 + .012) * sin(uv.y * 5.2 - time * 6.5 + uv.x * 1.9) * bankPin * depthPin;
+          float waveLift = 0.;
+          if (waterWaveActive > .5) {
+            vec2 wUv = (p.xz - waterWaveOrigin.xy) / waterWaveOrigin.z + .5;
+            vec2 wEdge = min(wUv, 1. - wUv);
+            float inWin = smoothstep(0., .08, min(wEdge.x, wEdge.y));
+            if (inWin > .001) waveLift = texture2D(waterWave, clamp(wUv, 0., 1.)).r * .14 * inWin * depthPin;
+          }
+          p.y += rapidLift + waveLift;
+        `,
         head: 'uniform sampler2D waterFlow; uniform sampler2D waterWave; uniform vec4 waterWaveOrigin; uniform float waterWaveActive; varying float vDepth;',
         uniforms: waterUniforms,
       };

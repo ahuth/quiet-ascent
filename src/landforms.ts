@@ -1167,7 +1167,7 @@ function createLandformsModule(QA: Window['QuietAscent']) {
       }
       // A lake is a net of squares reaching a little under its banks.
       for (const lake of this.lakes) {
-        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], depth: number[] = [], index: number[] = [], seen = new Map<number, number>(), S = 4;
+        const xyz: number[] = [], uv: number[] = [], ink: number[] = [], depth: number[] = [], index: number[] = [], seen = new Map<number, number>(), S = 2.5;
         const i0 = Math.floor(lake.minX / S) - 1, j0 = Math.floor(lake.minZ / S) - 1, i1 = Math.ceil(lake.maxX / S) + 1, j1 = Math.ceil(lake.maxZ / S) + 1;
         const at = (i: number, j: number) => {
           const key = i * 4096 + j;

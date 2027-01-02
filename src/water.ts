@@ -1169,6 +1169,19 @@ function createWaterModule(QA: Window['QuietAscent']) {
     waveSim.step(renderer, dt, focusX, focusZ, boat);
   }
 
+  function sampleAmbience(x: number, z: number, falls: { x: number; z: number }) {
+    let cascade = 1.6 * (1 - MU.smoothstep(Math.hypot(x - falls.x, z - falls.z), 8, 60));
+    for (let i = 0; i < state.drops.length; i++) {
+      const d = state.drops[i];
+      const range = 14 + d.drop * 5;
+      const prox = (1 - MU.smoothstep(Math.hypot(x - d.bot.x, z - d.bot.z), 3, range)) * MU.clamp(d.drop / 4.2, 0.35, 1.15);
+      if (prox > cascade) cascade = prox;
+    }
+    const flow = sampleFlowCPU(x, z);
+    const rapids = MU.clamp(flow.foam * 0.85 + Math.hypot(flow.vx, flow.vz) / MAX_SPEED * 0.45, 0, 1);
+    return { cascade, rapids };
+  }
+
   return {
     uniforms,
     state,
@@ -1180,6 +1193,7 @@ function createWaterModule(QA: Window['QuietAscent']) {
     update,
     stepWaves,
     sampleFlowCPU,
+    sampleAmbience,
     MAX_SPEED,
   };
 }

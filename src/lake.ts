@@ -91,8 +91,20 @@ function createLakeModule(QA: Window['QuietAscent']) {
     const { paint } = QA;
     const own = { drops: { value: drops }, activeDrops, mirror: { value: null }, mirrorAt: { value: new THREE.Matrix4() }, mirrored: { value: 0 }, hull: { value: hull } };
     const material = paint(surface, {
-      declare: 'attribute float aDepth; varying float vDepth;',
-      vertex: 'vDepth = aDepth;',
+      declare: 'attribute float aDepth; varying float vDepth; uniform sampler2D waterWave; uniform vec4 waterWaveOrigin; uniform float waterWaveActive;',
+      vertex: `
+        vDepth = aDepth;
+        float depthPin = smoothstep(.02, .30, aDepth);
+        float swell = .014 * sin(time * 1.2 + p.x * .16) * cos(time * .9 + p.z * .14) * depthPin;
+        float simH = 0.;
+        if (waterWaveActive > .5) {
+          vec2 wUv = (p.xz - waterWaveOrigin.xy) / waterWaveOrigin.z + .5;
+          vec2 wEdge = min(wUv, 1. - wUv);
+          float inWin = smoothstep(0., .08, min(wEdge.x, wEdge.y));
+          if (inWin > .001) simH = texture2D(waterWave, clamp(wUv, 0., 1.)).r * .12 * inWin * depthPin;
+        }
+        p.y += swell + simH;
+      `,
       head: `varying float vDepth; uniform sampler2D waterWave; uniform vec4 waterWaveOrigin; uniform float waterWaveActive; uniform vec4 drops[${DROPS}]; uniform int activeDrops; uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float mirrored; uniform vec3 hull;`,
       uniforms: { ...paint.uniforms, ...QA.Water.uniforms, ...own },
     });
