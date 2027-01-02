@@ -360,12 +360,12 @@ function createWaterModule(QA: Window['QuietAscent']) {
             vx = (toX / dOut) * pull;
             vz = (toZ / dOut) * pull;
           } else if (isPlunge) {
-            // Radial outward surge from waterfall plunge point
+            // Radial outward surge from waterfall plunge point with a focused whitewater core
             const dPlunge = Math.hypot(dx, dz) || 1;
-            const surge = (1 - MU.smoothstep(dPlunge, 1.5, pool.rx * 1.1)) * 2.4;
-            vx = (dx / dPlunge) * surge + falls.out[0] * 0.6;
-            vz = (dz / dPlunge) * surge + falls.out[1] * 0.6;
-            baseFoam = (1 - MU.smoothstep(dPlunge, 1.2, 4.8)) * 0.85;
+            const surge = (1 - MU.smoothstep(dPlunge, 1.2, pool.rx * 1.05)) * 2.2;
+            vx = (dx / dPlunge) * surge + falls.out[0] * 0.55;
+            vz = (dz / dPlunge) * surge + falls.out[1] * 0.55;
+            baseFoam = (1 - MU.smoothstep(dPlunge, 0.7, 2.8)) * 0.72;
           }
 
           const res = applyObstacles(x, z, pool.level, vx, vz, baseFoam);

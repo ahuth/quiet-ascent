@@ -97,11 +97,11 @@ function createWorldModule() {
     }
 
     // Combine steep rapids, shoreline lapping, GPU wave crests, and baked boulder/log wakes into crisp brush foam.
-    float shoreLap=1.-smoothstep(.01,.24+.06*sin(time*2.6+p.x*.9+p.z*.7),vDepth);
+    float shoreLap=1.-smoothstep(.01,.18+.05*sin(time*2.6+p.x*.9+p.z*.7),vDepth);
     float foam=ink.x*(.45+.9*r)
-      + smoothstep(.80,1.,ink.y)*(.22+.45*r)*(ink.z<0.?.3*calm:.25+current)
-      + obsFoam*(.68+.62*r)
-      + shoreLap*(.34+.40*r)
+      + smoothstep(.82,1.,ink.y)*(.18+.38*r)*(ink.z<0.?.25*calm:.20+current)
+      + obsFoam*(.62+.52*r)
+      + shoreLap*(.24+.32*r)
       + simCrest*.65;
     c=mix(c,mix(vec3(.72,.82,.92),vec3(.98,.99,.96),beam),edge(foam,.54,.10));
     c*=mix(vec3(.6,.66,.8),vec3(1.),area.r);
@@ -372,8 +372,15 @@ function createWorldModule() {
     }
     getHazardWaterLevel(x: number, z: number, groundY: number | null = this.graph.getGroundHeight(x, z)): number | null {
       const level = this.graph.getWaterLevel(x, z, groundY, 'hazard');
-      // The edge of a lake shelves slowly enough to wade.
-      if (level !== null && groundY !== null && groundY > level - window.QuietAscent.Lake.WADE) for (const lake of this.graph.lakes) if (level === lake.level && lake.shore(x, z) < 6) return null;
+      if (level === null) return null;
+      // Explicitly wadeable pools (e.g. the waterfall plunge pool) stay walkable even where an outflow stream begins.
+      for (const pool of this.graph.pools) {
+        if (!pool.wade) continue;
+        const dx = (x - pool.x) / (pool.rx * 1.15), dz = (z - pool.z) / (pool.rz * 1.15);
+        if (dx * dx + dz * dz <= 1) return null;
+      }
+      // Shin-deep water (<= WADE depth, ~0.55m) is walkable at 50% speed instead of a hazard.
+      if (groundY !== null && groundY > level - window.QuietAscent.Lake.WADE) return null;
       return level;
     }
     getWaterLevel(x: number, z: number, precomputedGroundY?: number | null): number | null { return this.graph.getWaterLevel(x, z, precomputedGroundY); }

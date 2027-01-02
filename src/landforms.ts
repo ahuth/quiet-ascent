@@ -1155,13 +1155,26 @@ function createLandformsModule(QA: Window['QuietAscent']) {
           else uv.push(x, z);
           ink.push(0, rim, tarn ? -1 : 0);
         };
+        const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
         vertex(p.x, p.z, 0);
+        const rings = [0.42, 0.78, 1.14];
+        for (let ri = 0; ri < rings.length; ri++) {
+          const rScale = rings[ri];
+          const rim = ri / (rings.length - 1);
+          for (let i = 0; i < n; i++) {
+            const a = i / n * Math.PI * 2;
+            const u = rScale * p.rx * Math.cos(a), v = rScale * p.rz * Math.sin(a);
+            vertex(p.x + u * c + v * s, p.z - u * s + v * c, rim);
+          }
+        }
         for (let i = 0; i < n; i++) {
-          const a = i / n * Math.PI * 2, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
-          const u = 1.14 * p.rx * Math.cos(a), v = 1.14 * p.rz * Math.sin(a);
-          const x = p.x + u * c + v * s, z = p.z - u * s + v * c;
-          vertex(x, z, 1);
-          index.push(0, 1 + (i + 1) % n, 1 + i);
+          const next = (i + 1) % n;
+          index.push(0, 1 + next, 1 + i);
+          for (let ri = 0; ri < rings.length - 1; ri++) {
+            const a0 = 1 + ri * n + i, a1 = 1 + ri * n + next;
+            const b0 = 1 + (ri + 1) * n + i, b1 = 1 + (ri + 1) * n + next;
+            index.push(a0, a1, b0, b0, a1, b1);
+          }
         }
         add(xyz, uv, ink, depth, index, p.wade ? 'marsh' : 'hazard');
       }

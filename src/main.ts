@@ -2177,7 +2177,7 @@ function createMainModule() {
         }
       } else {
         const wading = this.grounded && this.groundSurface === 'marsh';
-        const maxSpeed = (this.isCrouching ? 3.4 : QA.Moves.run) * (wading ? 0.55 : 1);
+        const maxSpeed = (this.isCrouching ? 3.4 : QA.Moves.run) * (wading ? 0.5 : 1);
         const accel = this.grounded ? 42 : 18;
         const targetVx = inputDir.x * maxSpeed * inputMag;
         const targetVz = inputDir.z * maxSpeed * inputMag;
