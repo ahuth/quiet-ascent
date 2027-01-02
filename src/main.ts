@@ -173,6 +173,7 @@ function createMainModule() {
     longJumping: boolean;
     clambering: boolean;
     sitBlend: number;
+    seatTop?: number;
   }
 
   class QuietAscentGame {
@@ -1233,7 +1234,7 @@ function createMainModule() {
       this.ada.takeJournal(r.k, seated ? r.turnBy : 0);
       if (!seated) this.ada.group.rotation.y += r.turnBy * smoothstep(r.k, 0, .9);
 
-      const chest = this.playerPos.clone().setY(this.playerPos.y + (this.benchState ? 1 : .88)), near = smoothstep(r.k, 0, 1);
+      const chest = this.playerPos.clone().setY(this.playerPos.y + (this.benchState ? .75 : .86)), near = smoothstep(r.k, 0, 1);
       const travel = Math.max(0, 1 - 2.1 / r.pos.distanceTo(chest));
       this.camera.position.lerpVectors(r.pos, chest, travel * near);
       this.camera.lookAt(chest);
@@ -2502,6 +2503,7 @@ function createMainModule() {
       s.longJumping = this.isLongJumping;
       s.clambering = !!this.clamberState;
       s.sitBlend = this.benchState ? this.benchState.sitBlend : this.aboard ? (!this.boarding ? 1 : this.boarding.up ? 1 - this.boarding.t : this.boarding.t) : 0;
+      s.seatTop = this.aboard?.seatTop;
       this.ada.updateAnimation(dt, s);
       if (this.aboard && !this.boarding && this.aboard.stroke) this.ada.row(this.aboard.stroke);
 

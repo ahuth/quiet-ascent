@@ -35,6 +35,8 @@ import './lake.ts';
 import './finds.ts';
 import './audio.ts';
 import './controls.ts';
+import './figure.ts';
+import './cast.ts';
 import './ada.ts';
 import './paint.ts';
 import './water.ts';

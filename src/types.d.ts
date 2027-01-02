@@ -147,6 +147,8 @@ declare global {
     TextureLibrary: ReturnType<typeof createTexturesModule>;
     SoundManager: ReturnType<typeof createAudioModule>;
     InputManager: ReturnType<typeof createControlsModule>;
+    Figure: ReturnType<typeof createFigureModule>;
+    Cast: ReturnType<typeof createCastModule>;
     AdaCharacter: ReturnType<typeof createAdaModule>;
     Terrain: ReturnType<typeof createTerrainModule>;
     Faces: ReturnType<typeof createFacesModule>;

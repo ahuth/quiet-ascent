@@ -234,6 +234,8 @@ function createLakeModule(QA: Window['QuietAscent']) {
     mooring: { x: number; z: number; yaw: number };
     type = 'boat';
     id = 'rowboat';
+    // The thwart, over where she is put when she sits on it.
+    seatTop = THWART.top - .02;
     radius = STEP + .2;
     position: THREE.Vector3;
     phase: number;
