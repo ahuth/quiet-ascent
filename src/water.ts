@@ -1026,10 +1026,11 @@ function createWaterModule(QA: Window['QuietAscent']) {
             float hD = texture2D(uFlow, mapUv(wD)).a > 0.72 ? h : texture2D(uPrev, prevUv - vec2(0.0, px.y)).r;
             float hU = texture2D(uFlow, mapUv(wU)).a > 0.72 ? h : texture2D(uPrev, prevUv + vec2(0.0, px.y)).r;
 
-            // Damped 2D wave equation (CFL-safe c^2 = 0.21) with longer persistence for trailing wakes
+            // Damped 2D wave equation tuned for realistic ~1.6 m/s ripple speed at 30Hz & 0.25m/texel
+            // (slower than rowboat speed so moving forward forms a crisp, trailing V-wake).
             float lap = (hL + hR + hD + hU) * 0.25 - h;
-            float damp = mix(0.992, 0.94, smoothstep(0.35, 0.72, solid));
-            float hNext = (2.0 * h - hPrev + 0.84 * lap) * damp;
+            float damp = mix(0.990, 0.92, smoothstep(0.35, 0.72, solid));
+            float hNext = (2.0 * h - hPrev + 0.20 * lap) * damp;
 
             // Stamp dynamic impulses (boat hull wake, oars, Ada, fish, waterfall plunge)
             for (int i = 0; i < ${MAX_IMPULSES}; i++) {
@@ -1038,18 +1039,18 @@ function createWaterModule(QA: Window['QuietAscent']) {
               vec2 d = worldXZ - imp.xy;
               float r2 = dot(d, d) / max(0.04, imp.z * imp.z);
               if (r2 < 4.0) {
-                hNext += imp.w * exp(-r2 * 1.6);
+                hNext += imp.w * exp(-r2 * 1.8);
               }
             }
 
             // Absorbing sponge border so waves vanish cleanly at the 64m simulation window edge
             vec2 edgeDist = min(vUv, 1.0 - vUv);
             float sponge = smoothstep(0.0, 0.075, min(edgeDist.x, edgeDist.y));
-            hNext = clamp(hNext * sponge, -1.2, 1.2);
+            hNext = clamp(hNext * sponge, -1.5, 1.5);
 
-            // Store precomputed spatial gradient in BA so water shaders only need 1 texture fetch
-            float gx = (hR - hL) * 0.5;
-            float gz = (hU - hD) * 0.5;
+            // Store true physical surface slope (dh/dx, dh/dz = (hR - hL) / (2 * 0.25m)) in BA
+            float gx = (hR - hL) * 2.0;
+            float gz = (hU - hD) * 2.0;
             gl_FragColor = vec4(hNext, h, gx, gz);
           }
         `,
@@ -1092,9 +1093,10 @@ function createWaterModule(QA: Window['QuietAscent']) {
       }
       uniforms.waterWaveActive.value = 1;
 
-      // Fixed 60Hz wave simulation cadence: identical physics at 60Hz & 120Hz, and runs every other frame at 120Hz.
+      // Fixed 30Hz wave simulation cadence: natural ~1.6 m/s ripple speed, identical physics at 60Hz & 120Hz,
+      // and only executes 1 out of every 4 frames on 120Hz displays.
       this.accum += Math.min(dt, 0.05);
-      const STEP = 1 / 60;
+      const STEP = 1 / 30;
       if (this.accum < STEP) return;
       this.accum = Math.min(this.accum - STEP, STEP);
 
@@ -1110,16 +1112,17 @@ function createWaterModule(QA: Window['QuietAscent']) {
       this.originZ = snapZ;
       this.initialized = true;
 
-      // Crisp trailing V-wake when moving (tight bow crest + twin stern quarter ripples; calm when idle)
-      if (boat && Math.abs(boat.speed) > 0.22) {
+      // Crisp trailing V-wake when moving (calm when idle)
+      if (boat && Math.abs(boat.speed) > 0.16) {
         const s = Math.sin(boat.yaw), c = Math.cos(boat.yaw);
         const dir = boat.speed >= 0 ? 1 : -1;
-        const mag = MU.clamp(Math.abs(boat.speed) * 0.055, 0.025, 0.16);
-        // Narrow bow cut
-        this.addImpulse(boat.x + s * 1.95 * dir, boat.z + c * 1.95 * dir, 0.42, mag);
-        // Trailing stern quarter V-wake crests
-        this.addImpulse(boat.x + c * 0.62 - s * 1.85 * dir, boat.z - s * 0.62 - c * 1.85 * dir, 0.46, -mag * 0.85);
-        this.addImpulse(boat.x - c * 0.62 - s * 1.85 * dir, boat.z + s * 0.62 - c * 1.85 * dir, 0.46, -mag * 0.85);
+        const mag = MU.clamp(Math.abs(boat.speed) * 0.11, 0.05, 0.30);
+        // Bow cut wave
+        this.addImpulse(boat.x + s * 1.95 * dir, boat.z + c * 1.95 * dir, 0.45, mag);
+        // Twin stern-quarter V-wake crests & center stern trough
+        this.addImpulse(boat.x + c * 0.68 - s * 1.85 * dir, boat.z - s * 0.68 - c * 1.85 * dir, 0.48, mag * 0.9);
+        this.addImpulse(boat.x - c * 0.68 - s * 1.85 * dir, boat.z + s * 0.68 - c * 1.85 * dir, 0.48, mag * 0.9);
+        this.addImpulse(boat.x - s * 2.15 * dir, boat.z - c * 2.15 * dir, 0.55, -mag * 0.95);
       }
 
       // Continuous waterfall plunge pool waves when player is near Redrock falls

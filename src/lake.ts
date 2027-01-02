@@ -25,7 +25,7 @@ function createLakeModule(QA: Window['QuietAscent']) {
     }
     const d = drops[slot];
     d.x = x; d.y = z; d.z = clock; d.w = strength;
-    QA.Water?.impulse(x, z, 0.42 + 0.16 * Math.min(2, strength), 0.15 * Math.min(2, strength));
+    QA.Water?.impulse(x, z, 0.42 + 0.16 * Math.min(2, strength), 0.22 * Math.min(2, strength));
   }
   function tick(time: number) {
     clock = time;
@@ -59,7 +59,7 @@ function createLakeModule(QA: Window['QuietAscent']) {
       float inWin=smoothstep(0.,.08,min(wEdge.x,wEdge.y));
       if(inWin>.001){
         vec4 ws=texture2D(waterWave,clamp(wUv,0.,1.));
-        g+=ws.ba*inWin*.34;
+        g+=ws.ba*inWin*.28;
       }
     } else if(far<150. && activeDrops>0) for(int i=0;i<${DROPS};i++){
       if(i>=activeDrops) break;
@@ -78,7 +78,7 @@ function createLakeModule(QA: Window['QuietAscent']) {
     vec3 depth=mix(vec3(.06,.23,.28),vec3(.24,.48,.42),max(ink.y*ink.y,shallow*.78));
     c=mix(depth,back,held*(1.-shallow*.28));
     float slope=dot(g,normalize(SUN.xz));
-    c=mix(c,vec3(.88,.95,.97),edge(slope,.020,.010)*.36); c*=1.-.20*edge(-slope,.020,.010);
+    c=mix(c,vec3(.88,.95,.97),edge(slope,.018,.009)*.44); c*=1.-.24*edge(-slope,.018,.009);
     // A thin bright line where it meets the land, gently lapping in the shallows.
     float shoreLine=max(edge(ink.y+.05*(noise(p.xz*1.7+time*.15)-.5),.985,.01),
       (1.-smoothstep(.01,.16+.04*sin(time*1.8+p.x*.5+p.z*.4),vDepth))*.85);

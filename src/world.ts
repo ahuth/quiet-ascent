@@ -91,8 +91,8 @@ function createWorldModule() {
       if(inWin>.001){
         vec4 ws=texture2D(waterWave,clamp(wUv,0.,1.));
         float wSlope=dot(ws.ba,normalize(SUN.xz));
-        c=mix(c,vec3(.92,.97,.98),edge(wSlope,.025,.018)*.48*inWin*beam);
-        simCrest=smoothstep(.045,.16,length(ws.ba))*inWin;
+        c=mix(c,vec3(.92,.97,.98),edge(wSlope,.08,.05)*.45*inWin*beam);
+        simCrest=smoothstep(.18,.60,length(ws.ba))*inWin;
       }
     }
 
