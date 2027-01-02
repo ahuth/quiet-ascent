@@ -42,14 +42,29 @@
   `;
   // st carries metres across the current and seconds along it. ink: steepness, edge, flow.
   const stream = `
-    float calm=1.-ink.z; // Still water shows fine level ripples in place of a current.
-    vec2 a=mix(p.xz*vec2(.35,1.25)+vec2(time*.05,0.),vec2(st.x,(st.y-time)*1.5),ink.z);
+    float current=max(ink.z,0.);
+    vec2 drift=p.xz*vec2(.35,1.25)+vec2(time*.05,0.);
+    vec2 flowUV=vec2(st.x,(st.y-time)*1.5);
+    if(ink.z<0.) {
+      // Draw water from a broad, slow patch into the narrower outlet.
+      float gather=smoothstep(-7.,5.,st.y);
+      current=gather*(1.-smoothstep(3.5,8.5,abs(st.x)));
+      flowUV.y-=.13*pow(max(0.,5.-st.y),2.);
+    }
+    // Blend the patterns, so their different velocities never stretch the seam over time.
+    vec2 a=current>0.?flowUV:drift;
     float r=noise(vec2(a.x*4.6,a.y*.62)+noise(a*1.4)*1.3), wave=noise(a*vec2(.9,.30)+r*.4);
+    if(current>0. && current<1.) {
+      float ripple=noise(vec2(drift.x*4.6,drift.y*.62)+noise(drift*1.4)*1.3);
+      wave=mix(noise(drift*vec2(.9,.30)+ripple*.4),wave,current);
+      r=mix(ripple,r,current);
+    }
+    float calm=1.-current;
     vec3 v=normalize(p-cameraPosition); float beam=sunlight(p,vec3(0.,3.,0.),3.), glance=smoothstep(-.55,-.06,v.y)*area.r;
     c=mix(vec3(.07,.33,.40),vec3(.17,.52,.57),edge(wave,.50,.08)); c=mix(c,vec3(.34,.68,.68),edge(wave+r*.2,.72+.14*calm,.05));
     c=mix(c,mix(vec3(.50,.72,.80),horizonInk(v),.35),glance*.45*(.6+.4*wave));
     c*=mix(vec3(.62,.72,.90),vec3(1.05,1.03,.98),beam); c=mix(c,vec3(1.,.97,.86),edge(wave+r*.24,.86+.17*calm,.03)*.75*beam*area.r);
-    float foam=ink.x*(.45+.9*r)+smoothstep(.80,1.,ink.y)*(.25+.5*r)*(.3+ink.z);
+    float foam=ink.x*(.45+.9*r)+smoothstep(.80,1.,ink.y)*(.25+.5*r)*(ink.z<0.?.3*calm:.3+current);
     c=mix(c,mix(vec3(.72,.82,.92),vec3(.98,.99,.96),beam),edge(foam,.56,.10));
     c*=mix(vec3(.6,.66,.8),vec3(1.),area.r);
   `;

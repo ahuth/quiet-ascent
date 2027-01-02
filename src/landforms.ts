@@ -930,6 +930,7 @@
         this.registerWaterSurface(g, kind);
         surfaces.push(g);
       };
+      let headSpeed = 1.5;
       for (const { line, wade } of this.courses) {
         const xyz = [], uv = [], ink = [], index = [], P = line.points;
         // Seconds the current takes to get here. A pattern in (seconds - time) always
@@ -941,6 +942,7 @@
           const steep = MU.clamp((a[2] - b[2]) / len * 1.5, 0, 1);
           const speed = 1.5 + 4.5 * steep;
           if (i) seconds += (line.arc[i] - line.arc[i - 1]) * 2 / (speed + last);
+          if (line === this.creek && i && line.arc[i] <= this.pools[0].rz) headSpeed = line.arc[i] / seconds;
           last = speed;
           for (const t of [-1, -.5, 0, .5, 1]) {
             const w = t * (p[3] + .7);
@@ -955,13 +957,24 @@
         });
         add(xyz, uv, ink, index, wade ? 'marsh' : 'hazard');
       }
+      // Project the first reach back across the tarn in the creek's metres and seconds.
+      const head = this.creek.at(0);
       for (const p of this.pools) {
-        const xyz = [p.x, p.level, p.z], uv = [p.x, p.z], ink = [0, 0, 0], index = [], n = 48;
+        const tarn = p === this.pools[0];
+        const xyz = [], uv = [], ink = [], index = [], n = 48;
+        const vertex = (x, z, rim) => {
+          xyz.push(x, p.level, z);
+          const dx = x - head.x, dz = z - head.z;
+          if (tarn) uv.push(dz * head.tx - dx * head.tz, (dx * head.tx + dz * head.tz) / headSpeed);
+          else uv.push(x, z);
+          ink.push(0, rim, tarn ? -1 : 0);
+        };
+        vertex(p.x, p.z, 0);
         for (let i = 0; i < n; i++) {
           const a = i / n * Math.PI * 2, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
           const u = 1.14 * p.rx * Math.cos(a), v = 1.14 * p.rz * Math.sin(a);
           const x = p.x + u * c + v * s, z = p.z - u * s + v * c;
-          xyz.push(x, p.level, z); uv.push(x, z); ink.push(0, 1, 0);
+          vertex(x, z, 1);
           index.push(0, 1 + (i + 1) % n, 1 + i);
         }
         add(xyz, uv, ink, index, p.wade ? 'marsh' : 'hazard');
