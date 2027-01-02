@@ -2741,6 +2741,7 @@
       }
 
       this.level.update(dt, this.elapsedTime, this.playerPos);
+      this.level.updateYardSwing?.(dt, this.playerPos, this.playerVel, this.isCrouching || this.isSliding ? .68 : 1.32);
       this._updateLake(dt);
       this.album.update(this.playerPos);
       this._updateCamera(dt);

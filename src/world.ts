@@ -608,25 +608,28 @@
 
     // Light coming down between the crowns. Each shaft asks the cast shadows whether the sun gets through there
     // with shade either side, and shows only if it does.
-    _shafts(region, r) {
-      const { graph } = this, batch = new Batch(96), { x: sx, y: sy, z: sz } = SUN;
-      for (const [id, line] of Object.entries(graph.trails) as [string, any][]) if (id in region.trails && !line.faint) for (let u = 3; u < line.length; u += 2.6) {
-        const q = line.at(u), off = (r() - .5) * 34, x = q.x - q.tz * off, z = q.z + q.tx * off, y = this.getGrottoGroundHeight(x, z), long = 20 + 12 * r(), width = 1 + 1.8 * r();
-        if (y === null || graph.biome('woods', x, z) < .6) continue;
-        const foot = [x, y - .5, z], head = [x + sx * long, y + sy * long, z + sz * long];
-        batch.quad(foot, foot, head, head, [width, r(), 0]);
+    _shafts(region) {
+      const batch = new Batch(96), { x: sx, y: sy, z: sz } = SUN;
+      for (const [x, z, width] of region.sunbeams) {
+        const ground = this.getGrottoGroundHeight(x, z);
+        if (ground === null) continue;
+        // Fade out above head height, leaving the ground to the ordinary sunlight.
+        const y = ground + 2.5, length = 22;
+        const foot = [x, y, z], head = [x + sx * length, y + sy * length, z + sz * length];
+        batch.quad(foot, foot, head, head, [width, Math.sin(x + z), 0]);
       }
       const meshes = batch.draw(this.scene, paint(`
         vec3 wide=normalize(cross(SUN,cameraPosition-p)); float across=abs(st.x-.5)*2., far=distance(cameraPosition,p);
-        float k=(1.-smoothstep(.1,1.,across))*smoothstep(0.,.12,st.y)*(1.-smoothstep(.45,1.,st.y))*smoothstep(5.,13.,far)*(1.-smoothstep(60.,95.,far));
+        float k=(1.-smoothstep(.1,1.,across))*smoothstep(0.,.30,st.y)*(1.-smoothstep(.45,1.,st.y))*smoothstep(5.,13.,far)*(1.-smoothstep(32.,52.,far));
         if(k<.01) discard;
         float lit=sunlight(p,vec3(0.),2.);
         k*=lit*(1.-.5*sunShadow1(p+wide*3.2)-.5*sunShadow1(p-wide*3.2));
         k*=.8+.2*noise(vec2(st.x*3.+ink.y*9.,time*.12));
-        c=vec3(1.,.86,.56)*k*.34;
+        // Blend toward sunlight so overlapping shafts cannot blow out a sightline.
+        c=vec3(1.,.86,.56);
       `, {
         vertex: 'vec3 sun=vec3(' + SUN.toArray().map(v => v.toFixed(5)).join(',') + '); if(distance(cameraPosition,p)<130.) p+=normalize(cross(sun,cameraPosition-p))*color.r*(uv.x-.5)*2.;',
-        finish: 'gl_FragColor=vec4(c,1.);', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        finish: 'gl_FragColor=vec4(c,k*.34);', transparent: true, depthWrite: false,
       }));
       for (const m of meshes) { m.userData.noShadow = true; m.renderOrder = 3; m.geometry.computeBoundingSphere(); m.geometry.boundingSphere.radius += 3; }
       this.shafts = meshes;
@@ -819,7 +822,7 @@
         }
       }
 
-      if (beyond) this._shafts(beyond, mulberry32(877));
+      if (beyond) this._shafts(beyond);
 
       const rubble = new Batch(96);
       this._scree(rubble, graph);

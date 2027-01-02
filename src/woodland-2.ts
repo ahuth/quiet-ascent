@@ -208,6 +208,12 @@ window.QuietAscent.woodland2 = {
     { from: [-108, -442, 27.5], to: [-133, -425, 38], near: 3.5, far: 8 }, // The split rock from the bend in the lake trail
     { from: [-189, -566, 6], to: [-242, -677, 4], near: 8, far: 30 },     // The island from the dock
   ],
+  // Small breaks in deep canopy. Each shaft starts at [x, z] with the given half-width.
+  sunbeams: [
+    [-115, -472, 1.5], [-114, -475, .8], [-160, -526, 1.6], // Lake descent
+    [-31, -424, 1.4], [39, -462, 1.6], [40, -465, .9],     // Ranger station trail
+    [134, -550, 1.4], [118, -596, 1.6], [119, -599, .8],   // Upper climb
+  ],
   planting: {
     lone: [[-235.5, -672, 11, 'pine'], [-243.5, -669.5, 7.5, 'spruce'], [-232, -676.5, 7, 'pine'], [-250.5, -674.5, 12.5, 'spruce'], [-253, -679, 8, 'pine'], [-40, -816, 12, 'pine'], [18, -822, 10, 'pine'], [160, -674, 12, 'snag'], [-96, -790, 11, 'pine']],
     groves: [[-172, -560, 9, 7], [-148, -600, 8, 5], [-262, -566, 9, 6], [-150, -660, 9, 6], [206, -366, 9, 6], [150, -380, 7, 4]],

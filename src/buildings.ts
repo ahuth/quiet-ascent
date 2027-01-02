@@ -266,6 +266,85 @@
       (this.build.level.pictures ??= []).push({ id, mesh });
     }
   }
+  // Two point masses at the knots. Each hangs from its own anchor, and the
+  // plank keeps the knots a fixed distance apart even when one leads the other.
+  function yardSwing(frame, ropes, seat, length) {
+    const span = .6, up = new V(0, 1, 0);
+    const ends = ropes.map(rope => ({
+      rope, anchor: new V(rope.position.x, 0, 0), p: new V(rope.position.x, -length, 0),
+      previous: new V(), v: new V(),
+    }));
+    const [a, b] = ends;
+    const axis = new V(), normal = new V(), player = new V(), relative = new V();
+    const across = new V(), back = new V(), basis = new THREE.Matrix4();
+    let resting = true;
+
+    return (dt, feet, velocity, height) => {
+      player.subVectors(feet, frame.position);
+      if (dt <= 0 || (resting && (Math.abs(player.x) > .83 || Math.abs(player.z) > .47))) return;
+      const steps = Math.ceil(dt * 120), h = dt / steps, drag = Math.exp(-.65 * h);
+      for (let i = 0; i < steps; i++) {
+        // Find the closest point along the moving board. A push at an end
+        // transfers most of its momentum to that knot, producing a twist.
+        axis.subVectors(b.p, a.p);
+        across.set(axis.x, 0, axis.z);
+        const along = relative.subVectors(player, a.p).dot(across);
+        const t = THREE.MathUtils.clamp(along / Math.max(.0001, across.lengthSq()), 0, 1);
+        normal.copy(a.p).addScaledVector(axis, t);
+        const y = normal.y;
+        normal.sub(player).y = 0;
+        const distance = normal.length();
+        if (distance < .47 && y >= player.y - .03 && y <= player.y + height + .03) {
+          if (distance > .0001) normal.divideScalar(distance);
+          else if (velocity.x || velocity.z) normal.set(velocity.x, 0, velocity.z).normalize();
+          else normal.set(0, 0, 1);
+          relative.lerpVectors(a.v, b.v, t).sub(velocity);
+          relative.y = 0;
+          const closing = -relative.dot(normal);
+          const push = Math.max(0, 1.08 * closing + Math.min(1, (.47 - distance) * 18));
+          if (push > 0) {
+            // A little friction carries the board along with a glancing hit.
+            relative.addScaledVector(normal, closing).clampLength(0, push * .32);
+            normal.multiplyScalar(push).sub(relative).divideScalar((1 - t) ** 2 + t ** 2);
+            a.v.addScaledVector(normal, 1 - t);
+            b.v.addScaledVector(normal, t);
+          }
+        }
+        for (const end of ends) {
+          end.previous.copy(end.p);
+          end.v.y -= 9.81 * h;
+          end.p.addScaledVector(end.v.clampLength(0, 5).multiplyScalar(drag), h);
+        }
+        // Project onto the two rope arcs and restore the rigid span. Keep
+        // the plank inside the A-frame on sideways impacts.
+        for (let pass = 0; pass < 6; pass++) {
+          for (const { p, anchor } of ends) {
+            p.x = THREE.MathUtils.clamp(p.x, -1.12, 1.12);
+            p.y = Math.min(p.y, -.55); // Keep both knots below the crossbar.
+            p.sub(anchor).setLength(length).add(anchor);
+          }
+          axis.subVectors(b.p, a.p);
+          axis.multiplyScalar(.5 * (1 - span / axis.length()));
+          a.p.add(axis);
+          b.p.sub(axis);
+        }
+        for (const end of ends) end.v.subVectors(end.p, end.previous).divideScalar(h);
+      }
+
+      resting = ends.every(({ p, v, anchor }) => v.lengthSq() < .00001 && Math.hypot(p.x - anchor.x, p.z) < .002);
+      for (const { p, anchor, rope, v } of ends) {
+        if (resting) { p.set(anchor.x, -length, 0); v.set(0, 0, 0); }
+        rope.position.lerpVectors(anchor, p, .5);
+        rope.quaternion.setFromUnitVectors(up, normal.subVectors(anchor, p).normalize());
+      }
+      seat.position.lerpVectors(a.p, b.p, .5);
+      across.subVectors(b.p, a.p).normalize();
+      back.crossVectors(across, normal.copy(seat.position).negate()).normalize();
+      normal.crossVectors(back, across);
+      seat.quaternion.setFromRotationMatrix(basis.makeBasis(across, normal, back));
+    };
+  }
+
   function tint(g, tone, moss = 0) {
     if (!g.attributes.position.array) return g;
     const n = g.attributes.position.count, c = channels(ink(tone)), color = new Float32Array(n * 3), st = new Float32Array(n * 2);
@@ -379,8 +458,24 @@
       const [sx, sz] = local(swing), y = foot(sx, sz);
       for (const u of [-1.3, 1.3]) { for (const v of [-.9, .9]) S.bar([sx + u, y - .2, sz + v], [sx + u, y + 2.4, sz], .065, 'wood'); S.solid(sx + u, sz, .2, 1.5, y - .5, y + 1.6); }
       S.bar([sx - 1.45, y + 2.4, sz], [sx + 1.45, y + 2.4, sz], .075, 'wood');
-      for (const u of [-.3, .3]) S.bar([sx + u, y + .5, sz + .12], [sx + u, y + 2.4, sz], .012, 'cream', { sides: 3 });
-      S.box(sx, y + .47, sz + .12, .72, .05, .24, 'rose');
+      if (S.draws) {
+        const frame = new THREE.Group();
+        frame.position.copy(S.at(sx, y + 2.4, sz));
+        const length = 1.9;
+        const ropes = [-.3, .3].map(x => {
+          const rope = new THREE.Mesh(tint(new THREE.CylinderGeometry(.012, .012, length, 3), 'cream'), S.mats.plain);
+          rope.position.set(x, -length / 2, 0);
+          frame.add(rope);
+          return rope;
+        });
+        const seat = new THREE.Mesh(tint(new THREE.BoxGeometry(.72, .05, .24), 'rose'), S.mats.plain);
+        seat.position.y = -length;
+        frame.add(seat);
+        // The forest shadow map is baked at rest.
+        frame.children.forEach(part => part.userData.noShadow = true);
+        this.scene.add(frame);
+        this.level.updateYardSwing = yardSwing(frame, ropes, seat, length);
+      }
       const [rx, rz] = local(ring), q = foot(rx, rz), rand = QA.seeded(...ring);
       for (let i = 0; i < 9; i++) { const t = i / 9 * 6.283; if (S.draws) this.boulder(at[0] + rx + Math.cos(t) * .75, S.y + q + .05, at[1] + rz + Math.sin(t) * .75, .2, rand); }
       S.round(rx, q - .05, rz, .6, .08, 'night', { sides: 9 }); S.solid(rx, rz, 1.6, 1.6, q - .4, q + .3);
