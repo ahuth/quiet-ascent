@@ -915,13 +915,270 @@ function createWaterModule(QA: Window['QuietAscent']) {
     splashSys?.update(dt, cameraPos, behindFalls);
   }
 
+  // ------------------------------------------------------- LOCAL GPU WAVE-EQUATION SIM
+  const WAVE_SIZE = 256;
+  const WAVE_SPAN = 64.0;
+  const WAVE_TEXEL = WAVE_SPAN / WAVE_SIZE;
+  const MAX_IMPULSES = 16;
+
+  class WaveSim {
+    supported = false;
+    rtA!: THREE.WebGLRenderTarget;
+    rtB!: THREE.WebGLRenderTarget;
+    scene!: THREE.Scene;
+    camera!: THREE.OrthographicCamera;
+    mat!: THREE.ShaderMaterial;
+    quad!: THREE.Mesh;
+    originX = 0;
+    originZ = 0;
+    initialized = false;
+    accum = 0;
+    impulses: THREE.Vector4[] = Array.from({ length: MAX_IMPULSES }, () => new THREE.Vector4(0, 0, 0, 0));
+    impulseCount = 0;
+    worldRef: WaterWorldRef | null = null;
+    plungeClock = 0;
+
+    init(renderer: THREE.WebGLRenderer, world: WaterWorldRef) {
+      this.worldRef = world;
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const isWebGL2 = renderer.capabilities.isWebGL2;
+      const hasHalfFloat = isWebGL2 && !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+      if (!hasHalfFloat) {
+        this.supported = false;
+        uniforms.waterWaveActive.value = 0;
+        return;
+      }
+      this.supported = true;
+      const opts = {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: false,
+        stencilBuffer: false,
+      };
+      this.rtA = new THREE.WebGLRenderTarget(WAVE_SIZE, WAVE_SIZE, opts);
+      this.rtB = new THREE.WebGLRenderTarget(WAVE_SIZE, WAVE_SIZE, opts);
+      this.scene = new THREE.Scene();
+      this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+      const { CENTER, SPAN } = QA.paint;
+      const f = (v: number) => Number(v).toFixed(4);
+      this.mat = new THREE.ShaderMaterial({
+        depthTest: false,
+        depthWrite: false,
+        uniforms: {
+          uPrev: { value: this.rtA.texture },
+          uFlow: uniforms.waterFlow,
+          uOrigin: { value: new THREE.Vector4(0, 0, WAVE_SPAN, 1 / WAVE_SIZE) },
+          uShift: { value: new THREE.Vector2(0, 0) },
+          uImpulses: { value: this.impulses },
+          uImpulseCount: { value: 0 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = vec4(position.xy, 0.0, 1.0);
+          }
+        `,
+        fragmentShader: `
+          precision highp float;
+          uniform sampler2D uPrev;
+          uniform sampler2D uFlow;
+          uniform vec4 uOrigin;
+          uniform vec2 uShift;
+          uniform vec4 uImpulses[${MAX_IMPULSES}];
+          uniform int uImpulseCount;
+          varying vec2 vUv;
+
+          vec2 mapUv(vec2 a) { return (a - vec2(${CENTER.map(f)})) / ${f(SPAN)} + 0.5; }
+
+          void main() {
+            vec2 px = vec2(uOrigin.w);
+            vec2 prevUv = vUv + uShift;
+            vec2 worldXZ = uOrigin.xy + (vUv - 0.5) * uOrigin.z;
+
+            // Out-of-bounds after a window shift starts calm
+            if (prevUv.x < 0.0 || prevUv.x > 1.0 || prevUv.y < 0.0 || prevUv.y > 1.0) {
+              gl_FragColor = vec4(0.0);
+              return;
+            }
+
+            float solid = texture2D(uFlow, mapUv(worldXZ)).a;
+            if (solid > 0.72) {
+              gl_FragColor = vec4(0.0);
+              return;
+            }
+
+            vec2 cur = texture2D(uPrev, prevUv).rg;
+            float h = cur.r;
+            float hPrev = cur.g;
+
+            // Sample 4 neighbors; where a neighbor is solid rock/shore/dock, reflect (Neumann boundary: use own h)
+            vec2 wL = worldXZ + vec2(-uOrigin.z * px.x, 0.0);
+            vec2 wR = worldXZ + vec2( uOrigin.z * px.x, 0.0);
+            vec2 wD = worldXZ + vec2(0.0, -uOrigin.z * px.y);
+            vec2 wU = worldXZ + vec2(0.0,  uOrigin.z * px.y);
+
+            float hL = texture2D(uFlow, mapUv(wL)).a > 0.72 ? h : texture2D(uPrev, prevUv - vec2(px.x, 0.0)).r;
+            float hR = texture2D(uFlow, mapUv(wR)).a > 0.72 ? h : texture2D(uPrev, prevUv + vec2(px.x, 0.0)).r;
+            float hD = texture2D(uFlow, mapUv(wD)).a > 0.72 ? h : texture2D(uPrev, prevUv - vec2(0.0, px.y)).r;
+            float hU = texture2D(uFlow, mapUv(wU)).a > 0.72 ? h : texture2D(uPrev, prevUv + vec2(0.0, px.y)).r;
+
+            // Damped 2D wave equation (CFL-safe c^2 = 0.21)
+            float lap = (hL + hR + hD + hU) * 0.25 - h;
+            float damp = mix(0.986, 0.94, smoothstep(0.35, 0.72, solid));
+            float hNext = (2.0 * h - hPrev + 0.84 * lap) * damp;
+
+            // Stamp dynamic impulses (boat hull wake, oars, Ada, fish, waterfall plunge)
+            for (int i = 0; i < ${MAX_IMPULSES}; i++) {
+              if (i >= uImpulseCount) break;
+              vec4 imp = uImpulses[i];
+              vec2 d = worldXZ - imp.xy;
+              float r2 = dot(d, d) / max(0.04, imp.z * imp.z);
+              if (r2 < 4.0) {
+                hNext += imp.w * exp(-r2 * 1.6);
+              }
+            }
+
+            // Absorbing sponge border so waves vanish cleanly at the 64m simulation window edge
+            vec2 edgeDist = min(vUv, 1.0 - vUv);
+            float sponge = smoothstep(0.0, 0.075, min(edgeDist.x, edgeDist.y));
+            hNext = clamp(hNext * sponge, -1.2, 1.2);
+
+            // Store precomputed spatial gradient in BA so water shaders only need 1 texture fetch
+            float gx = (hR - hL) * 0.5;
+            float gz = (hU - hD) * 0.5;
+            gl_FragColor = vec4(hNext, h, gx, gz);
+          }
+        `,
+      });
+      this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
+      this.scene.add(this.quad);
+
+      const prevTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(this.rtA); renderer.clear();
+      renderer.setRenderTarget(this.rtB); renderer.clear();
+      renderer.setRenderTarget(prevTarget);
+      uniforms.waterWave.value = this.rtA.texture;
+    }
+
+    addImpulse(x: number, z: number, radius: number, strength: number) {
+      if (!this.supported || this.impulseCount >= MAX_IMPULSES) return;
+      this.impulses[this.impulseCount++].set(x, z, radius, strength);
+    }
+
+    nearStillWater(x: number, z: number): boolean {
+      const w = this.worldRef;
+      if (!w) return false;
+      for (const l of w.graph.lakes) {
+        if (l.shore(x, z) < 70) return true;
+      }
+      for (const p of w.graph.pools) {
+        const dx = x - p.x, dz = z - p.z;
+        const r = Math.max(p.rx, p.rz) + 55;
+        if (dx * dx + dz * dz < r * r) return true;
+      }
+      return false;
+    }
+
+    step(renderer: THREE.WebGLRenderer, dt: number, focusX: number, focusZ: number, boat?: { x: number; z: number; yaw: number; speed: number } | null) {
+      if (!this.supported) return;
+      if (!this.nearStillWater(focusX, focusZ)) {
+        uniforms.waterWaveActive.value = 0;
+        this.impulseCount = 0;
+        return;
+      }
+      uniforms.waterWaveActive.value = 1;
+
+      // Fixed 60Hz wave simulation cadence: identical physics at 60Hz & 120Hz, and runs every other frame at 120Hz.
+      this.accum += Math.min(dt, 0.05);
+      const STEP = 1 / 60;
+      if (this.accum < STEP) return;
+      this.accum = Math.min(this.accum - STEP, STEP);
+
+      // Snap simulation window to exact texel increments to prevent sub-texel blur when scrolling.
+      const snapX = Math.round(focusX / WAVE_TEXEL) * WAVE_TEXEL;
+      const snapZ = Math.round(focusZ / WAVE_TEXEL) * WAVE_TEXEL;
+      let shiftU = 0, shiftV = 0;
+      if (this.initialized) {
+        shiftU = (snapX - this.originX) / WAVE_SPAN;
+        shiftV = (snapZ - this.originZ) / WAVE_SPAN;
+      }
+      this.originX = snapX;
+      this.originZ = snapZ;
+      this.initialized = true;
+
+      // Continuous boat hull V-wake (bow crest + stern trough) when moving
+      if (boat && Math.abs(boat.speed) > 0.18) {
+        const s = Math.sin(boat.yaw), c = Math.cos(boat.yaw);
+        const dir = boat.speed >= 0 ? 1 : -1;
+        const mag = MU.clamp(Math.abs(boat.speed) * 0.055, 0.02, 0.18);
+        this.addImpulse(boat.x + s * 1.65 * dir, boat.z + c * 1.65 * dir, 0.85, mag);
+        this.addImpulse(boat.x - s * 1.45 * dir, boat.z - c * 1.45 * dir, 1.05, -mag * 0.72);
+      }
+
+      // Continuous waterfall plunge pool waves when player is near Redrock falls
+      if (this.worldRef) {
+        const f = this.worldRef.graph.plan.falls;
+        const dx = focusX - f.x, dz = focusZ - f.z;
+        if (dx * dx + dz * dz < 65 * 65) {
+          this.plungeClock += STEP;
+          const jitterX = Math.sin(this.plungeClock * 7.3) * 1.4;
+          const jitterZ = Math.cos(this.plungeClock * 6.1) * 1.4;
+          this.addImpulse(f.x + jitterX, f.z + jitterZ, 1.5, 0.16 * Math.sin(this.plungeClock * 11.0));
+        }
+      }
+
+      this.mat.uniforms.uPrev.value = this.rtA.texture;
+      this.mat.uniforms.uOrigin.value.set(snapX, snapZ, WAVE_SPAN, 1 / WAVE_SIZE);
+      this.mat.uniforms.uShift.value.set(shiftU, shiftV);
+      this.mat.uniforms.uImpulseCount.value = this.impulseCount;
+
+      const prevTarget = renderer.getRenderTarget();
+      const prevAutoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setRenderTarget(this.rtB);
+      renderer.render(this.scene, this.camera);
+      renderer.setRenderTarget(prevTarget);
+      renderer.autoClear = prevAutoClear;
+
+      // Swap ping-pong buffers
+      const tmp = this.rtA;
+      this.rtA = this.rtB;
+      this.rtB = tmp;
+
+      uniforms.waterWave.value = this.rtA.texture;
+      uniforms.waterWaveOrigin.value.set(snapX, snapZ, WAVE_SPAN, 1 / WAVE_SIZE);
+      this.impulseCount = 0;
+    }
+  }
+
+  const waveSim = new WaveSim();
+
+  function initWaveSim(renderer: THREE.WebGLRenderer, world: WaterWorldRef) {
+    waveSim.init(renderer, world);
+  }
+
+  function impulse(x: number, z: number, radius = 0.9, strength = 0.22) {
+    waveSim.addImpulse(x, z, radius, strength);
+  }
+
+  function stepWaves(renderer: THREE.WebGLRenderer, dt: number, focusX: number, focusZ: number, boat?: { x: number; z: number; yaw: number; speed: number } | null) {
+    waveSim.step(renderer, dt, focusX, focusZ, boat);
+  }
+
   return {
     uniforms,
     state,
     buildFlowMap,
     initEffects,
+    initWaveSim,
     splash,
+    impulse,
     update,
+    stepWaves,
     sampleFlowCPU,
     MAX_SPEED,
   };

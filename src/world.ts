@@ -82,12 +82,27 @@ function createWorldModule() {
     c*=mix(vec3(.62,.72,.90),vec3(1.05,1.03,.98),beam);
     c=mix(c,vec3(1.,.97,.86),edge(wave+r*.24,.86+.17*calm,.03)*.75*beam*area.r);
 
-    // Combine steep rapids, shoreline lapping, and baked boulder/log wakes into crisp brush foam.
+    // Sample local GPU wave-equation heightfield for tarn & waterfall plunge pool ripples.
+    float simCrest=0.;
+    if(waterWaveActive>.5){
+      vec2 wUv=(p.xz-waterWaveOrigin.xy)/waterWaveOrigin.z+.5;
+      vec2 wEdge=min(wUv,1.-wUv);
+      float inWin=smoothstep(0.,.08,min(wEdge.x,wEdge.y));
+      if(inWin>.001){
+        vec4 ws=texture2D(waterWave,clamp(wUv,0.,1.));
+        float wSlope=dot(ws.ba,normalize(SUN.xz));
+        c=mix(c,vec3(.92,.97,.98),edge(wSlope,.025,.018)*.48*inWin*beam);
+        simCrest=smoothstep(.045,.16,length(ws.ba))*inWin;
+      }
+    }
+
+    // Combine steep rapids, shoreline lapping, GPU wave crests, and baked boulder/log wakes into crisp brush foam.
     float shoreLap=1.-smoothstep(.01,.24+.06*sin(time*2.6+p.x*.9+p.z*.7),vDepth);
     float foam=ink.x*(.45+.9*r)
       + smoothstep(.80,1.,ink.y)*(.22+.45*r)*(ink.z<0.?.3*calm:.25+current)
       + obsFoam*(.68+.62*r)
-      + shoreLap*(.34+.40*r);
+      + shoreLap*(.34+.40*r)
+      + simCrest*.65;
     c=mix(c,mix(vec3(.72,.82,.92),vec3(.98,.99,.96),beam),edge(foam,.54,.10));
     c*=mix(vec3(.6,.66,.8),vec3(1.),area.r);
   `;
@@ -492,7 +507,7 @@ function createWorldModule() {
       const streamOpts = {
         declare: 'attribute float aDepth; varying float vDepth;',
         vertex: 'vDepth = aDepth;',
-        head: 'uniform sampler2D waterFlow; varying float vDepth;',
+        head: 'uniform sampler2D waterFlow; uniform sampler2D waterWave; uniform vec4 waterWaveOrigin; uniform float waterWaveActive; varying float vDepth;',
         uniforms: waterUniforms,
       };
       const flow = paint(stream, streamOpts);

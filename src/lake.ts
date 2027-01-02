@@ -25,6 +25,7 @@ function createLakeModule(QA: Window['QuietAscent']) {
     }
     const d = drops[slot];
     d.x = x; d.y = z; d.z = clock; d.w = strength;
+    QA.Water?.impulse(x, z, 0.75 + 0.35 * Math.min(2, strength), 0.19 * Math.min(2, strength));
   }
   function tick(time: number) {
     clock = time;
@@ -52,7 +53,17 @@ function createLakeModule(QA: Window['QuietAscent']) {
     }
     vec3 eye=cameraPosition-p; float far=length(eye); vec3 v=-eye/far;
     vec2 g=.0035*vec2(noise(p.xz*.55+time*.10)-.5,noise(p.zx*.50-time*.08)-.5); // Hardly a breath.
-    if(far<150. && activeDrops>0) for(int i=0;i<${DROPS};i++){
+    float waveFoam=0.;
+    if(waterWaveActive>.5){
+      vec2 wUv=(p.xz-waterWaveOrigin.xy)/waterWaveOrigin.z+.5;
+      vec2 wEdge=min(wUv,1.-wUv);
+      float inWin=smoothstep(0.,.08,min(wEdge.x,wEdge.y));
+      if(inWin>.001){
+        vec4 ws=texture2D(waterWave,clamp(wUv,0.,1.));
+        g+=ws.ba*inWin*.55;
+        waveFoam=smoothstep(.04,.16,length(ws.ba))*inWin;
+      }
+    } else if(far<150. && activeDrops>0) for(int i=0;i<${DROPS};i++){
       if(i>=activeDrops) break;
       vec4 d=drops[i]; float age=time-d.z; if(age<0.||age>${LIFE}.) continue;
       vec2 to=p.xz-d.xy; float r=length(to), front=.15+age*1.15, x=r-front; if(x>1.3||x<-2.2) continue;
@@ -73,7 +84,7 @@ function createLakeModule(QA: Window['QuietAscent']) {
     // A thin bright line where it meets the land, gently lapping in the shallows.
     float shoreLine=max(edge(ink.y+.05*(noise(p.xz*1.7+time*.15)-.5),.985,.01),
       (1.-smoothstep(.01,.16+.04*sin(time*1.8+p.x*.5+p.z*.4),vDepth))*.85);
-    c=mix(c,vec3(.82,.92,.92),shoreLine*.38);
+    c=mix(c,vec3(.82,.92,.92),max(shoreLine*.38,waveFoam*.42));
   `;
 
   function water() {
@@ -82,8 +93,8 @@ function createLakeModule(QA: Window['QuietAscent']) {
     const material = paint(surface, {
       declare: 'attribute float aDepth; varying float vDepth;',
       vertex: 'vDepth = aDepth;',
-      head: `varying float vDepth; uniform vec4 drops[${DROPS}]; uniform int activeDrops; uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float mirrored; uniform vec3 hull;`,
-      uniforms: { ...paint.uniforms, ...own },
+      head: `varying float vDepth; uniform sampler2D waterWave; uniform vec4 waterWaveOrigin; uniform float waterWaveActive; uniform vec4 drops[${DROPS}]; uniform int activeDrops; uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float mirrored; uniform vec3 hull;`,
+      uniforms: { ...paint.uniforms, ...QA.Water.uniforms, ...own },
     });
     return material;
   }

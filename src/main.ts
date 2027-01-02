@@ -1029,6 +1029,7 @@ function createMainModule() {
       this._buildSpatialGrids();
       QA.Water.buildFlowMap(this.world, { wallColliders: this.allWallColliders, pier: this.level.pier });
       QA.Water.initEffects(this.scene, this.world);
+      QA.Water.initWaveSim(this.renderer, this.world);
 
       // Precompute world bounding spheres on all camera occluders for ~20x faster per-frame raycast culling!
       this.scene.updateMatrixWorld(true);
@@ -2941,6 +2942,7 @@ function createMainModule() {
       this.hikers.update(dt);
       this.world.update(dt, this.elapsedTime, this.playerPos, this.sound, false, this.camera);
       QA.Water.update(dt, this.camera.position, !!this.world.graph.insideCave(this.playerPos));
+      if (render) QA.Water.stepWaves(this.renderer, dt, this.playerPos.x, this.playerPos.z, this.level.boat);
       this._updateDust(dt);
 
       if (this.elapsedTime - this._lastAmbienceCheck >= 0.12) {
