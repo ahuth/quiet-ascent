@@ -25,7 +25,7 @@ function createLakeModule(QA: Window['QuietAscent']) {
     }
     const d = drops[slot];
     d.x = x; d.y = z; d.z = clock; d.w = strength;
-    QA.Water?.impulse(x, z, 0.75 + 0.35 * Math.min(2, strength), 0.19 * Math.min(2, strength));
+    QA.Water?.impulse(x, z, 0.42 + 0.16 * Math.min(2, strength), 0.15 * Math.min(2, strength));
   }
   function tick(time: number) {
     clock = time;
@@ -53,15 +53,13 @@ function createLakeModule(QA: Window['QuietAscent']) {
     }
     vec3 eye=cameraPosition-p; float far=length(eye); vec3 v=-eye/far;
     vec2 g=.0035*vec2(noise(p.xz*.55+time*.10)-.5,noise(p.zx*.50-time*.08)-.5); // Hardly a breath.
-    float waveFoam=0.;
     if(waterWaveActive>.5){
       vec2 wUv=(p.xz-waterWaveOrigin.xy)/waterWaveOrigin.z+.5;
       vec2 wEdge=min(wUv,1.-wUv);
       float inWin=smoothstep(0.,.08,min(wEdge.x,wEdge.y));
       if(inWin>.001){
         vec4 ws=texture2D(waterWave,clamp(wUv,0.,1.));
-        g+=ws.ba*inWin*.55;
-        waveFoam=smoothstep(.04,.16,length(ws.ba))*inWin;
+        g+=ws.ba*inWin*.34;
       }
     } else if(far<150. && activeDrops>0) for(int i=0;i<${DROPS};i++){
       if(i>=activeDrops) break;
@@ -80,11 +78,11 @@ function createLakeModule(QA: Window['QuietAscent']) {
     vec3 depth=mix(vec3(.06,.23,.28),vec3(.24,.48,.42),max(ink.y*ink.y,shallow*.78));
     c=mix(depth,back,held*(1.-shallow*.28));
     float slope=dot(g,normalize(SUN.xz));
-    c=mix(c,vec3(.88,.95,.97),edge(slope,.016,.012)*.42); c*=1.-.22*edge(-slope,.016,.012);
+    c=mix(c,vec3(.88,.95,.97),edge(slope,.020,.010)*.36); c*=1.-.20*edge(-slope,.020,.010);
     // A thin bright line where it meets the land, gently lapping in the shallows.
     float shoreLine=max(edge(ink.y+.05*(noise(p.xz*1.7+time*.15)-.5),.985,.01),
       (1.-smoothstep(.01,.16+.04*sin(time*1.8+p.x*.5+p.z*.4),vDepth))*.85);
-    c=mix(c,vec3(.82,.92,.92),max(shoreLine*.38,waveFoam*.42));
+    c=mix(c,vec3(.82,.92,.92),shoreLine*.36);
   `;
 
   function water() {
@@ -101,7 +99,7 @@ function createLakeModule(QA: Window['QuietAscent']) {
           vec2 wUv = (p.xz - waterWaveOrigin.xy) / waterWaveOrigin.z + .5;
           vec2 wEdge = min(wUv, 1. - wUv);
           float inWin = smoothstep(0., .08, min(wEdge.x, wEdge.y));
-          if (inWin > .001) simH = texture2D(waterWave, clamp(wUv, 0., 1.)).r * .12 * inWin * depthPin;
+          if (inWin > .001) simH = texture2D(waterWave, clamp(wUv, 0., 1.)).r * .045 * inWin * depthPin;
         }
         p.y += swell + simH;
       `,
@@ -322,7 +320,14 @@ function createLakeModule(QA: Window['QuietAscent']) {
         splash?.(caught ? .2 : .1);
       }
       this.wake += Math.abs(this.speed) * dt;
-      if (this.wake > .85) { this.wake = 0; const w = .22 + .16 * Math.min(3, Math.abs(this.speed)); for (const side of [-1, 1]) { const [hx, hz] = this.hull(side * .62, this.speed > 0 ? .9 : -1); drop(hx, hz, w); } }
+      if (this.wake > .42) {
+        this.wake = 0;
+        const w = .32 + .22 * Math.min(3, Math.abs(this.speed));
+        for (const side of [-1, 1]) {
+          const [hx, hz] = this.hull(side * .66, this.speed > 0 ? -1.45 : 1.45);
+          drop(hx, hz, w);
+        }
+      }
       this.stroke = { t, power, pull, lean, working };
       this.sit();
     }

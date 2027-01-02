@@ -1026,9 +1026,9 @@ function createWaterModule(QA: Window['QuietAscent']) {
             float hD = texture2D(uFlow, mapUv(wD)).a > 0.72 ? h : texture2D(uPrev, prevUv - vec2(0.0, px.y)).r;
             float hU = texture2D(uFlow, mapUv(wU)).a > 0.72 ? h : texture2D(uPrev, prevUv + vec2(0.0, px.y)).r;
 
-            // Damped 2D wave equation (CFL-safe c^2 = 0.21)
+            // Damped 2D wave equation (CFL-safe c^2 = 0.21) with longer persistence for trailing wakes
             float lap = (hL + hR + hD + hU) * 0.25 - h;
-            float damp = mix(0.986, 0.94, smoothstep(0.35, 0.72, solid));
+            float damp = mix(0.992, 0.94, smoothstep(0.35, 0.72, solid));
             float hNext = (2.0 * h - hPrev + 0.84 * lap) * damp;
 
             // Stamp dynamic impulses (boat hull wake, oars, Ada, fish, waterfall plunge)
@@ -1110,13 +1110,16 @@ function createWaterModule(QA: Window['QuietAscent']) {
       this.originZ = snapZ;
       this.initialized = true;
 
-      // Continuous boat hull V-wake (bow crest + stern trough) when moving
-      if (boat && Math.abs(boat.speed) > 0.18) {
+      // Crisp trailing V-wake when moving (tight bow crest + twin stern quarter ripples; calm when idle)
+      if (boat && Math.abs(boat.speed) > 0.22) {
         const s = Math.sin(boat.yaw), c = Math.cos(boat.yaw);
         const dir = boat.speed >= 0 ? 1 : -1;
-        const mag = MU.clamp(Math.abs(boat.speed) * 0.055, 0.02, 0.18);
-        this.addImpulse(boat.x + s * 1.65 * dir, boat.z + c * 1.65 * dir, 0.85, mag);
-        this.addImpulse(boat.x - s * 1.45 * dir, boat.z - c * 1.45 * dir, 1.05, -mag * 0.72);
+        const mag = MU.clamp(Math.abs(boat.speed) * 0.055, 0.025, 0.16);
+        // Narrow bow cut
+        this.addImpulse(boat.x + s * 1.95 * dir, boat.z + c * 1.95 * dir, 0.42, mag);
+        // Trailing stern quarter V-wake crests
+        this.addImpulse(boat.x + c * 0.62 - s * 1.85 * dir, boat.z - s * 0.62 - c * 1.85 * dir, 0.46, -mag * 0.85);
+        this.addImpulse(boat.x - c * 0.62 - s * 1.85 * dir, boat.z + s * 0.62 - c * 1.85 * dir, 0.46, -mag * 0.85);
       }
 
       // Continuous waterfall plunge pool waves when player is near Redrock falls
