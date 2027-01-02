@@ -46,7 +46,7 @@
       this.renderer.toneMappingExposure = 1.08;
 
       this.scene = new THREE.Scene();
-      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 6000);
+      this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.15, 6000);
 
       // Core non-world modules
       this.sound = new QA.SoundManager();
@@ -2107,6 +2107,7 @@
       // Resolve solid wall & prop colliders + continuous heightfield slope cliffs (zero wall gaps!)
       this._resolveWallCollisions();
       this._resolveTerrainCliffCollision(prevX, prevZ);
+      this.world.rock?.move(this.playerPos, prevX, prevZ, this.isCrouching || this.isSliding);
       const held = this.fromBoat && this.playerVel.y <= .8 && this._keepInBoat(dt);
 
       // Vertical Landing / Ground Check
@@ -2608,10 +2609,14 @@
       let room = Math.min(this.currentCamDist, indoors);
       for (let d = 0.15; d < this.currentCamDist + 0.3; d += 0.15) {
         if (this.world.inCliff(cx + this._boomDir.x * d, cy + this._boomDir.y * d, cz + this._boomDir.z * d)) {
-          room = Math.max(0, d - 0.45);
+          room = Math.min(room, Math.max(0, d - 0.45));
           break;
         }
       }
+      // Enclose the entire near plane, including its corners at wide aspect ratios.
+      const halfHeight = this.camera.near * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      const radius = Math.hypot(this.camera.near, halfHeight, halfHeight * this.camera.aspect);
+      room = this.world.rock.limit(this.camLookTarget, this._boomDir, room, radius);
       this.currentCamDist = Math.max(1.8, Math.min(this.currentCamDist, room));
       const rise = THREE.MathUtils.clamp(1 - room / 1.8, 0, 1);
       this.camRise = (this.camRise || 0) + (rise - (this.camRise || 0)) * Math.min(1, dt * 12);
@@ -2647,7 +2652,13 @@
         this._finalLook.y += Math.tan(skyTilt * 0.92) * liftDist;
       }
 
-      this.camera.position.copy(this._camPos);
+      // Smoothing can leave the pivot behind a corner. Recheck from Ada
+      // herself after all vertical adjustments, including the terrain floor.
+      const ray = this._boomDir.subVectors(this._camPos, this._baseTarget);
+      const distance = ray.length();
+      ray.normalize();
+      const clear = this.world.rock.limit(this._baseTarget, ray, distance, radius);
+      this.camera.position.copy(this._baseTarget).addScaledVector(ray, clear);
       this.camera.lookAt(this._finalLook);
     }
 

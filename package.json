@@ -9,6 +9,7 @@
     "dev": "npm run bake && vite",
     "preview": "vite preview",
     "types": "tsc --noEmit",
+    "validate:rock": "node --import ./scripts/rock-contact.mjs scripts/validate-level.js routes",
     "validate": "bash scripts/validate-level.sh"
   },
   "dependencies": {

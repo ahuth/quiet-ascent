@@ -38,6 +38,7 @@ import './strata.ts';
 import './horizon.ts';
 import './flora.ts';
 import './hidden.ts';
+import './rock-contact.ts';
 import './world.ts';
 import './trail-map.ts';
 import './level.ts';

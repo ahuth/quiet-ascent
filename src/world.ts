@@ -264,7 +264,9 @@
       return this.cliffTop[Math.round((z - minZ) / cell) * this.graph.grid.cols + Math.round((x - minX) / cell)] > y - .2;
     }
 
-    getGrottoGroundHeight(x, z) { return this.graph.getGroundHeight(x, z); }
+    getGrottoGroundHeight(x, z) {
+      return this.rock ? this.rock.groundHeight(this.graph, x, z) : this.graph.getGroundHeight(x, z);
+    }
     getHazardWaterLevel(x, z, groundY = this.graph.getGroundHeight(x, z)) {
       const level = this.graph.getWaterLevel(x, z, groundY, 'hazard');
       // The edge of a lake shelves slowly enough to wade.
@@ -349,10 +351,10 @@
       geo.setAttribute('normal', new THREE.BufferAttribute(this._gridNormals(graph.grid), 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(ink, 3));
       const soilMat = paint(soil, { side: THREE.FrontSide });
-      const { taken, wall, walls } = window.QuietAscent.Strata.weather(graph, pos, ink, this.shoreline);
+      const { taken, walls } = window.QuietAscent.Strata.weather(graph, pos, ink, this.shoreline);
+      this.rock = new window.QuietAscent.RockContact();
+      this.rock.terrain({ taken, walls });
       for (const g of walls) { const mesh = new THREE.Mesh(g, soilMat); mesh.matrixAutoUpdate = false; this.scene.add(mesh); }
-      const drawn = new THREE.BufferAttribute(Float32Array.from(pos.array), 3);
-      for (let i = 0; i < wall.length; i++) drawn.setY(i, wall[i]);
       // Tile terrain index buffers into spatial chunks of about 60 m sharing the same GPU vertex attributes
       // so Three.js frustum culling skips ~65-75% of terrain triangles every frame.
       const wSegs = cols - 1, dSegs = rows - 1;
@@ -385,13 +387,14 @@
             }
           }
           const tileGeo = new THREE.BufferGeometry();
-          tileGeo.setAttribute('position', drawn);
+          tileGeo.setAttribute('position', pos);
           tileGeo.setAttribute('normal', geo.attributes.normal);
           tileGeo.setAttribute('color', geo.attributes.color);
           tileGeo.setIndex(new THREE.BufferAttribute(idx.slice(0, o), 1));
           const cx = (minX + maxX) * .5, cy = (minY + maxY) * .5, cz = (minZ + maxZ) * .5;
           const rad = Math.hypot(maxX - cx, maxY - cy, maxZ - cz);
           tileGeo.boundingSphere = (THREE.Sphere ? new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad) : { center: new THREE.Vector3(cx, cy, cz), radius: rad }) as any;
+          this.rock.add(tileGeo);
           const tileMesh = new THREE.Mesh(tileGeo, soilMat);
           tileMesh.matrixAutoUpdate = false;
           this.scene.add(tileMesh);
@@ -728,6 +731,7 @@
         merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
         merged.setIndex(new THREE.BufferAttribute(idxArr, 1));
         merged.computeBoundingSphere?.();
+        this.rock.add(merged);
         const mesh = new THREE.Mesh(merged, this.cliffMaterial);
         mesh.matrixAutoUpdate = false;
         this.scene.add(mesh);

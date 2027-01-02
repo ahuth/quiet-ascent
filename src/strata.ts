@@ -1,13 +1,12 @@
-// Weathered rock. Wherever the ground is too steep to stand on it is redrawn finely, as
-// beds worn back into ledges, buttresses and gullies. Rock is only ever cut back behind
-// the ground that physics uses, never out over it, and is left alone wherever anyone can
-// stand, so what Ada feels underfoot is always what is drawn.
+// Weathered rock. Steep ground is redrawn as beds worn back into ledges,
+// buttresses and gullies. RockContact uses the original grid and the replacement
+// triangles below for footing, including where smoothing raises the surface.
 (function (QA) {
   const { smoothstep: s, clamp } = THREE.MathUtils, N = 2; // Each metre of wall is split N ways.
   function rng(seed) { let a = seed; return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-  // Returns `taken` (grid cells drawn here instead), `wall` (the eased height grid, which
-  // the rest of the ground must be drawn from so that the two meet) and the `walls`.
+  // Only vertices surrounded by replacement cells may move. All seams
+  // and all ordinary terrain keep the original heightfield coordinates.
   function weather(graph, pos, ink, shoreline) {
     const { h, cols, rows, trailDist, live } = graph.grid, { noise } = QA.Terrain;
     const size = cols * rows, steep = new Float32Array(size), depth = new Float32Array(size), taken = new Uint8Array(size);
@@ -36,7 +35,11 @@
         v = steep[k + cols - 1]; if (v < least) least = v;
         v = steep[k + 1 - cols]; if (v < least) least = v;
         v = steep[k - cols - 1]; if (v < least) least = v;
-        if (least > 1.12) depth[k] = s(least, 1.12, 2.1) * s(trailDist[k], 2, 4.5);
+        // Leave the ground under separate cliff sheets intact, including
+        // a margin for the 2.1 m cut and the edge of the adjoining cell.
+        if (least <= 1.12) continue;
+        const x = pos.getX(k), z = pos.getZ(k);
+        if (graph.outline.depth(x, z) > 16 && graph.wallDepth(x, z) < -3) depth[k] = s(least, 1.12, 2.1) * s(trailDist[k], 2, 4.5);
       }
     }
     // A corner shared with a cell left as it was stays exactly where it was, so no gap can open.
@@ -57,7 +60,7 @@
       const row = j * cols;
       for (let i = 5; i + 6 < cols; i++) {
         const k = row + i;
-        if (steep[k] > 1.3 && trailDist[k] > 1.8) {
+        if (depth[k] > 0 && steep[k] > 1.3) {
           const e = s(steep[k], 1.3, 2) * s(trailDist[k], 1.8, 3.2);
           if (e >= .01) { ease[k] = e; some.push(k); }
         }
@@ -204,7 +207,7 @@
       }
       walls.push(g);
     }
-    return { taken, wall, walls };
+    return { taken, walls };
   }
   QA.Strata = { weather };
 })(window.QuietAscent);
