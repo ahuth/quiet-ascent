@@ -266,6 +266,36 @@
       (this.build.level.pictures ??= []).push({ id, mesh });
     }
   }
+  function stationFlag() {
+    const cloth = new THREE.PlaneGeometry(1.15, .7, 24, 16);
+    const { position, uv } = cloth.attributes;
+    // The hoist stays taut. The lower edge gathers closer to the pole as the fly drops.
+    for (let i = 0; i < position.count; i++) {
+      const u = uv.getX(i), v = uv.getY(i);
+      const reach = u * (.32 + .35 * v + .15 * (1 - u));
+      const drop = u * (1.08 - .19 * v + .08 * u);
+      const fold = .065 * Math.sin(10 * v - 2 * u) + .025 * Math.sin(17 * v + u);
+      position.setXYZ(i, .04 + reach, -.7 * (1 - v) - drop, fold * (1 - Math.exp(-5 * u)));
+    }
+    const material = QA.paint(`
+      ${QA.paint.face()}
+      vec2 edgeDist=abs(st-.5)*vec2(1.15,.7)-.15;
+      float d=max(edgeDist.x,edgeDist.y), aa=max(.001,fwidth(d));
+      c=mix(vec3(${channels(INK.cream)}),vec3(${channels(INK.green)}),smoothstep(-aa,aa,d));
+      c=celSun(c,n,p,2.,1.,area);
+    `, {
+      vertex: `
+        float breeze=.65+.35*sin(time*.73);
+        float ripple=sin(uv.x*5.-time*2.4+uv.y*1.3);
+        vec3 flutter=vec3(.045*sin(time*1.4-uv.x),.018*ripple,.055*ripple);
+        p+=mat3(modelMatrix)*flutter*uv.x*uv.x*breeze;
+      `,
+    });
+    const flag = new THREE.Mesh(cloth, material);
+    flag.userData.noShadow = true;
+    return flag;
+  }
+
   // Two point masses at the knots. Each hangs from its own anchor, and the
   // plank keeps the knots a fixed distance apart even when one leads the other.
   function yardSwing(frame, ropes, seat, length) {
@@ -546,7 +576,16 @@
       // Yard: logs on trestles, blanks for signs, the pole and its flag.
       for (const [x, z, n] of [[3.4, 9, 2], [-.6, 10.4, 1]]) { const y = S.ground(x, z) - S.y; for (const u of [-1, 1]) for (const v of [-.35, .35]) S.bar([x + u, y - .1, z + v], [x + u, y + .8, z - v], .05, 'dark'); for (let i = 0; i < n; i++) S.bar([x - 1.9, y + .84, z - .15 + i * .3], [x + 1.9, y + .84, z - .15 + i * .3], .15, i ? 'wood' : 'pine', { sides: 9 }); S.solid(x, z, 3.4, .7, y - .4, y + 1); }
       { const x = -1.2, z = 7.3, y = S.ground(x, z) - S.y; for (let i = 0; i < 6; i++) S.box(x + .03 * (i % 2), y + .07 * i, z, 1.5, .05, .34, i % 2 ? 'pine' : 'wood', { turn: .1 * (i % 3) }); S.box(x + .4, y + .42, z, .9, .05, .3, 'green', { turn: .5 }); S.solid(x, z, 1.5, .5, y - .3, y + .42); }
-      { const x = -11.5, z = 6.5, y = S.ground(x, z) - S.y; S.bar([x, y - .4, z], [x, y + 7, z], .07, 'cream', { to: .04 }); S.box(x + .62, y + 6.1, z, 1.15, .7, .03, 'green', { turn: .15 }); S.box(x + .62, y + 6.3, z, .3, .3, .04, 'cream', { turn: .15 }); }
+      {
+        const x = -11.5, z = 6.5, y = S.ground(x, z) - S.y;
+        S.bar([x, y - .4, z], [x, y + 7, z], .07, 'cream', { to: .04 });
+        if (S.draws) {
+          const flag = stationFlag();
+          flag.position.copy(S.at(x, y + 6.8, z));
+          flag.rotation.y = S.yaw + .15;
+          this.scene.add(flag);
+        }
+      }
       S.woodpile(10.1, -1.5, 3.4, 1.4, Math.PI / 2);
       return S;
     },
