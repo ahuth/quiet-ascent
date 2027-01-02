@@ -126,7 +126,7 @@ window.QuietAscent.landscape = {
   // Rainwater cuts across the tread [x, z, x, z, half width, depth]
   rills: [[62, 176, 22, 163, 1.5, 1.5], [15, 128, 5, 108, 1.4, 1.4]],
   // Lengths where the bench has fallen away [x, z, radius]
-  washouts: [[113.5, 48, 4.6], [120, 17, 5.2], [90.4, -124.5, 5]],
+  washouts: [[113.5, 48, 4.6], [120, 17, 5.2]],
 
   // --------------------------------------------------------------- LANDMARKS
   start: { x: 30, z: 236, name: 'Hemlock Trailhead' },
