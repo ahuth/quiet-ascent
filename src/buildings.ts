@@ -613,12 +613,13 @@ function createBuildingsModule(QA: Window['QuietAscent']) {
       S.table(-3.3, 1.2, 3, .7, { h: 1.02, tone: 'pine' }); S.box(-3.3, .1, 1.2, 2.9, .85, .06, 'wood');
       S.table(-7.6, .2, .8, 1.7, { tone: 'wood' }); S.chair(-6.9, .2, Math.PI / 2 + Math.PI, 'dark'); S.round(-7.7, .76, .75, .05, .11, 'teal', { sides: 9 }); S.box(-7.65, .76, -.25, .34, .18, .3, 'night', { turn: .1 });
       S.bar([-7.85, .76, -.55], [-7.85, 1.12, -.5], .015, 'iron'); S.round(-7.75, 1.1, -.48, .1, .1, 'green', { top: .05 });
-      S.picture('district', -8.88, 1, 1.9, 1.5, 1.1, Math.PI / 2, 'wood');
       S.box(-3.2, 1.02, 1.2, .5, .03, .36, 'cloth', { turn: -.1 }); S.round(-2.2, 1.02, 1.2, .07, .13, 'yellow', { sides: 8 }); S.paper('bear', -4.2, 1.03, 1.25, .2, .26, { turn: .25, read: [-4.2, 0, 2.1] });
       for (let i = 0; i < 5; i++) { S.box(-8.2 + i * .42, 1.72, 3.38, .06, .12, .12, 'dark'); if (i !== 2) S.box(-8.2 + i * .42, .85, 3.3, .32, .9, .12, ['green', 'khaki', 'yellow', 'green', 'cloth'][i]); }
-      S.picture('crew', -3.9, 1.35, -3.38, .78, .54, 0); S.picture('split', -2.75, 1.32, -3.38, .78, .54, 0); S.picture('before', -6.9, 1.4, -3.38, .72, .5, 0);
-      (this.level.finds ??= {}).district = { position: S.at(-7.9, 0, 2.1), reach: 1.3, sheet: S.at(-8.9, 1.6, 1.9) };
-      for (const [id, x] of [['crew', -3.9], ['split', -2.75], ['before', -6.9]] as [string, number][]) (this.level.finds ??= {})[id] = { position: S.at(x, 0, -2.5), reach: 1.25, sheet: S.at(x, 1.5, -3.3) };
+      // The district map and the 1938 Upper Station photo hang side by side on the main wall facing the door.
+      S.picture('district', -3.7, 1.05, -3.38, 1.48, 1.1, 0, 'wood');
+      S.picture('split', -2.35, 1.24, -3.38, .92, .66, 0);
+      (this.level.finds ??= {}).district = { position: S.at(-3.7, 0, -2.5), reach: 1.4, sheet: S.at(-3.7, 1.6, -3.3) };
+      this.level.finds.split = { position: S.at(-2.35, 0, -2.5), reach: 1.3, sheet: S.at(-2.35, 1.57, -3.3) };
       // Records.
       S.shelves(1.2, -3.15, 3.1, 2.2, 0, files, { rows: 5 }); S.shelves(-1.3, 2.2, 2.2, 2.2, Math.PI / 2, books, { rows: 5 });
       for (const z of [-2.7, -2.1, -1.5]) { S.box(2.66, 0, z, .5, 1.35, .56, 'slate'); for (const y of [.15, .58, 1]) S.box(2.4, y + .14, z, .03, .04, .2, 'cream'); } S.solid(2.66, -2.1, .5, 1.8, 0, 1.35);

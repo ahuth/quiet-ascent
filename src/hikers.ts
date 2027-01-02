@@ -77,7 +77,7 @@ function createHikersModule(QA: Window['QuietAscent']) {
       greeting:'Oh, hello. You’ve come at the right time. It goes flat like this for an hour or so, before the wind gets up.',
       replies:[
         ['Is that your boat?', 'It’s anybody’s. Take it out, if you like. You only have to bring it back.', 'ines-boat'],
-        ['Is there anything on the island?', 'Trees, mostly. There’s one round the far side that’s bent nearly double. You can’t see it from here.', 'ines-island'],
+        ['Is there anything on the island?', 'Trees, mostly. A nice place to have your lunch if you don’t mind the rowing.'],
         ['What are you up to?', 'This. I used to bring a book.', 'ines-quiet'],
       ],
     },
@@ -87,7 +87,7 @@ function createHikersModule(QA: Window['QuietAscent']) {
     const replies = spec.replies.slice();
     if (spec.name === 'Ines' && knowledge) {
       if (knowledge.box) replies[1] = ['I found a tin box out on the island.', 'Did you? And you put it back how it was? Good.'];
-      else if (knowledge.map) replies[1] = ['I’ve seen a map with an X on that island.', 'Have you? There’s not much out there. There’s a pine round the far side that’s bent nearly double. You can’t see it from here.', 'ines-island'];
+      else if (knowledge.map) replies[1] = ['I found a map with an X on that island, beside a bent tree.', 'Oh, that poor pine. It’s round the far side of the island—been growing sideways for as long as I can remember. You can’t see it from here.', 'ines-island'];
     }
     if (spec.name === 'Tomas' && knowledge?.station) replies[2] = ['I’ve been up to the ranger station.', 'Anybody about? No. There hasn’t been for a while. I borrow a hammer off them now and then. I always write it down.', 'tomas-station'];
     if (spec.style === 'artist' && knowledge && knowledge.cave) {

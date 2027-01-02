@@ -6,6 +6,10 @@
 // `knowledge` is the record. Its keys are pages, things people have told her, or lengths of
 // trail and water on the map.
 function journalPages() {
+  const before = (known: Record<string, unknown>, a: string, b: string) => {
+    const keys = Object.keys(known), ia = keys.indexOf(a), ib = keys.indexOf(b);
+    return ia >= 0 && (ib < 0 || ia < ib);
+  };
   // The words never describe the drawing. They are what it cannot show: how it felt, what
   // she heard, what she wonders, or something worth knowing later.
   // `told` adds a line for each thing she actually heard.
@@ -103,8 +107,7 @@ function journalPages() {
       title: 'The ranger station',
       text: 'Not locked. Beds made, nobody in. I wiped my feet.',
       told: {
-        'station-crew': 'The 1936 crew wore hats in their photo “by order”.',
-        'station-map': 'The district map makes the last few hours look very short.',
+        'station-map': 'The 1949 map still shows the Upper Station, past Split Rock. Somebody crossed out the bridge.',
         'station-trails': 'One trail is off the list: Upper Station, withdrawn 1952, bridge out.',
         'station-survey': 'They measured the widest tree with a clothes line.',
         'station-ledger': 'One January the snow buried the stick for measuring snow.',
@@ -113,16 +116,14 @@ function journalPages() {
       alt: 'A long ranger station with a porch, a flag and a power line, between two enormous trees.',
     },
     split: {
-      title: 'Crew at the Split Rock',
-      text: 'From the office wall. They’re standing in the way through. I don’t remember seeing one.',
+      title: 'Upper Station trail, 1938',
+      text: 'There was another ranger station. Apparently you went through a rock to get there.',
+      textFor: (known: Record<string, unknown>) =>
+        before(known, 'upper', 'split') ? 'So that’s what the trail used to look like.'
+          : before(known, 'rock', 'split') ? 'I know that tree. I thought that was a dead end.'
+            : 'There was another ranger station. Apparently you went through a rock to get there.',
       photo: 'split',
       alt: 'An old brown photograph of a trail crew in front of a great split boulder with a cedar growing over the gap.',
-    },
-    before: {
-      title: 'The lake, 1931',
-      text: 'Also from the office wall. Without the dock you couldn’t say what year it was.',
-      photo: 'before',
-      alt: 'An old brown photograph of the lake and its island, with no dock.',
     },
     view: {
       title: 'The long view',
@@ -132,6 +133,9 @@ function journalPages() {
     lake: {
       title: 'The lake',
       text: 'I was going to skim a stone and then I didn’t want to.',
+      textFor: (known: Record<string, unknown>) =>
+        known.map ? 'There’s the island from the cave map. It looks smaller on paper.'
+          : 'I was going to skim a stone and then I didn’t want to.',
       alt: 'A dock and a small boat on perfectly still water, with the far woods upside down in it.',
     },
     ines: {
@@ -170,6 +174,9 @@ function journalPages() {
     rock: {
       title: 'The split rock',
       text: 'It looks like the end of the path. There’s air coming through, though.',
+      textFor: (known: Record<string, unknown>) =>
+        before(known, 'split', 'rock') ? 'That’s the rock from the photo. It looks choked up now, but there’s air coming through.'
+          : 'It looks like the end of the path. There’s air coming through, though.',
       alt: 'A great boulder split down the middle, with a cedar standing over the gap and ferns filling it.',
     },
     ravine: {
@@ -205,7 +212,7 @@ type PageId = keyof JournalPages;
 type JournalFact = { [P in PageId]: JournalPages[P] extends { told: infer T } ? keyof T : never }[PageId];
 
 function createJournalModule(QA: Window['QuietAscent']) {
-  type JournalPageDef = { title: string; text: string; alt: string; told?: Record<string, string>; image?: string; photo?: string };
+  type JournalPageDef = { title: string; text: string; textFor?: (known: Record<string, unknown>) => string; alt: string; told?: Record<string, string>; image?: string; photo?: string };
   const pages: Record<string, JournalPageDef> = journalPages();
   const facts = Object.values(pages).flatMap(page => page.told ? Object.keys(page.told) : []);
 
@@ -539,11 +546,15 @@ function createJournalModule(QA: Window['QuietAscent']) {
             canvas.setAttribute('aria-label', page.alt);
             art = canvas;
           }
-          el.append(make('h2', '', page.title), art, make('p', '', page.text), make('div', 'journal-told'));
+          el.append(make('h2', '', page.title), art, make('p', 'journal-body', page.text), make('div', 'journal-told'));
         }
         this.sheets.set(key, el);
       }
       const el = this.sheets.get(key)!, told = Object.entries(page?.told || {}).filter(([fact]) => this.knowledge()[fact]);
+      if (page?.textFor) {
+        const body = el.querySelector('.journal-body');
+        if (body) body.textContent = page.textFor(this.knowledge());
+      }
       el.classList.toggle('journal-full', told.length > 3); // The drawing makes room for a long list.
       el.querySelector('.journal-told')?.replaceChildren(...told.map(([, line]) => make('p', '', line)));
       return el;

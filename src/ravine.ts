@@ -19,7 +19,7 @@ function createRavineModule(QA: Window['QuietAscent']) {
     level: {
       ledgeWays?: THREE.Vector3[][];
       brokenSpan?: { top: number; near: THREE.Vector3[] | null; far: THREE.Vector3[] | null; gap: number; steps?: THREE.Vector3[] };
-      splitRock?: { top: number; yaw: number };
+      splitRock?: { top: number; yaw: number; deadfall?: THREE.Object3D[] };
       cameraOccluders: THREE.Object3D[];
     };
     builder: {
@@ -107,7 +107,8 @@ function createRavineModule(QA: Window['QuietAscent']) {
       const fx = toward[0] - x, fz = toward[1] - z, len = Math.hypot(fx, fz), f: [number, number] = [fx / len, fz / len], r = [f[1], -f[0]], yaw = Math.atan2(f[0], f[1]);
       const foot = this.ground(x, z) - 1.6, tall = high + 1.6, { noise } = QA.Terrain;
       const P = (across: number, y: number, along: number) => new V(x + r[0] * across + f[0] * along, foot + y, z + r[1] * across + f[1] * along);
-      this.level.splitRock = { top: foot + tall, yaw };
+      const deadfall: THREE.Object3D[] = [];
+      this.level.splitRock = { top: foot + tall, yaw, deadfall };
       for (const side of [-1, 1]) {
         const mid = P(side * (gap / 2 + wide * .42), 0, 0);
         this.builder.registry.register({ layer: 'structure', type: 'box', cx: mid.x, cz: mid.z, halfW: wide * .42, halfD: long * .8, rotY: yaw, minY: foot - 3, maxY: foot + tall, solid: true });
@@ -144,8 +145,25 @@ function createRavineModule(QA: Window['QuietAscent']) {
       for (let i = 0; i < 16; i++) {
         const along = (i % 2 ? 1 : -1) * long * (.55 + rand() * .5), a = P((rand() - .5) * 3, 0, along), b = P((rand() - .5) * 3, 0, along + (rand() - .5) * 2);
         a.y = this.ground(a.x, a.z) + rand() * .9; b.y = this.ground(b.x, b.z) + rand() * 1.5;
-        this.limb(a, b, .06, .02, this.bark, 5, false);
+        deadfall.push(this.limb(a, b, .06, .02, this.bark, 5, false));
       }
+      // Just past the gap: rotten timber trail steps and a leaning blank signpost, confirming the old way through.
+      for (let i = 0; i < 4; i++) {
+        const along = long + 1.2 + i * 1.45, half = 1.05 + (i % 2) * .12, tilt = (rand() - .5) * .18;
+        const left = P(-half, 0, along + tilt), right = P(half, 0, along - tilt);
+        left.y = this.ground(left.x, left.z) + .05; right.y = this.ground(right.x, right.z) + .05;
+        this.limb(left, right, .11, .1, this.wood, 6, false);
+        for (const end of [left, right]) {
+          this.limb(new V(end.x, end.y - .18, end.z), new V(end.x, end.y + .2, end.z), .05, .045, this.bark, 5, false);
+        }
+      }
+      const postBase = P(1.65, 0, long + 5.8);
+      postBase.y = this.ground(postBase.x, postBase.z) - .2;
+      const postTop = postBase.clone().add(new V(r[0] * .18 + f[0] * .12, 1.65, r[1] * .18 + f[1] * .12));
+      this.limb(postBase, postTop, .075, .068, this.wood, 6, false);
+      const armStart = postBase.clone().lerp(postTop, .82);
+      const armEnd = armStart.clone().add(new V(f[0] * .75, -.08, f[1] * .75));
+      this.limb(armStart, armEnd, .06, .04, this.wood, 5, false);
     },
 
     buildRavine(this: RavineBuilderCtx) {

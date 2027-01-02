@@ -186,7 +186,7 @@ function createJournalMapModule(QA: Window['QuietAscent']) {
   };
   for (const [key, text, pos, aside] of [
     ['pass', 'over the pass', there('pass', 190, 6)], ['cabins', 'the cabins', there('cabins', 30, 62)], ['tomas', 'met Tomas', there('cabins', 30, 106), 1],
-    ['station', 'ranger station', there('station', 210, -4)], ['split', 'the 1938 crew', there('station', 206, 42), 1], ['before', 'the lake, 1931', there('station', 206, 84), 1],
+    ['station', 'ranger station', there('station', 210, -4)], ['split', 'Upper Station trail', there('station', 206, 42), 1],
     ['view', 'the long view', there('overlook', 70, -62)], ['island', 'the island', there('island', 250, -84)], ['box', 'a tin box', there('island', 250, -36), 1], ['family', '“Lake, August”', there('island', 264, 6), 1],
     ['lake', 'the lake', there('dock', 176, -58)], ['ines', 'met Ines', there('dock', 180, -12), 1], ['rock', 'split rock', there('splitRock', 134, -48)],
     ['ravine', 'the ravine', there('splitRock', 50, 140)], ['upper', 'old station', there('oldStation', -48, 64)], ['rangers', 'forty crates', there('oldStation', -46, 108), 1], ['rim', 'Canyon Rim', there('camp', 150, -18)],

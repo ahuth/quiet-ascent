@@ -17,10 +17,8 @@ function createFindsModule(QA: Window['QuietAscent']) {
     [field: string]: unknown;
   };
   const items = {
-    crew: { page: 'station', fact: 'station-crew', promptText: 'Look at the photo', photo: 'crew', title: 'Station crew, 1936', body: 'Written underneath in white ink: “Hats on, by order.”' },
-    split: { page: 'split', promptText: 'Look at the photo', photo: 'split', title: 'Crew at the Split Rock, 1938', body: 'On the mount: “Two days to clear the way through. Nobody would touch the cedar.”' },
-    before: { page: 'before', promptText: 'Look at the photo', photo: 'before', title: 'The lake, 1931', body: 'On the mount: “Before the dock.”' },
-    district: { page: 'station', fact: 'station-map', promptText: 'Look at the map', photo: 'district', title: 'Ranger District, 1949', body: '' },
+    split: { page: 'split', promptText: 'Look at the photo', photo: 'split', title: 'Upper Station trail, 1938', body: 'On the mount: “Two days to clear the way through Split Rock. Nobody would touch the cedar.”' },
+    district: { page: 'station', fact: 'station-map', promptText: 'Look at the map', photo: 'district', title: 'Ranger District, 1949', body: 'Someone has crossed out the ravine bridge in red pencil and written “closed ’52” by Upper Station.' },
     trails: { page: 'station', fact: 'station-trails', promptText: 'Read the trail list', title: 'Trails kept from this station', body: 'Pass trail, to Cinder Ridge\nCabins\nLake trail and dock\nOverlook\nCanyon Rim\n\nUpper Station trail: withdrawn 1952, bridge out.' },
     survey: { page: 'station', fact: 'station-survey', promptText: 'Read the survey', title: 'Timber survey', heading: 'Lower basin, sheet 4', body: '118 trees measured. Tallest 63 metres. The widest would not go round with the tape, so we used the clothes line and measured that.\n\nAsked for a figure in board feet. Recommend they come and look at it first.' },
     ledger: { page: 'station', fact: 'station-ledger', promptText: 'Open the ledger', title: 'Snow and rain', body: 'Jan 9.   Snow, 140 cm at the stake.\nJan 10.  Snow. Stake gone.\nJan 14.  Found the stake.\nMar 2.   Rain on snow. Creek up over the second step.\nMar 3.   Rain.\nMar 4.   Rain.\nMar 5.   Clear. Could see all the way to the tower.' },
@@ -50,6 +48,7 @@ function createFindsModule(QA: Window['QuietAscent']) {
     sites: { station: PhotoSite; forgotten: PhotoSite };
     pier: { yaw: number; y: number; start: XZ; end: XZ };
     boat?: { model?: { group: THREE.Object3D } };
+    splitRock?: { deadfall?: THREE.Object3D[] };
     pictures?: { id: string; mesh: THREE.Mesh }[];
     finds?: Record<string, { position: THREE.Vector3; reach: number }>;
     interactables: Record<string, unknown>[];
@@ -65,11 +64,8 @@ function createFindsModule(QA: Window['QuietAscent']) {
 
   const at = (site: PhotoSite, u: number, v: number): [number, number] => { const p = site.at(u, 0, v); return [p.x, p.z]; };
   const shots: Record<string, ShotFn> = {
-    crew: ({ sites: { station: s } }) => ({ from: [...at(s, -4, 17), 1.7], look: [...at(s, -5, 2), 2.2], fov: 40, years: 1936,
-      people: [[-6.9, 7.1], [-5.9, 7.3], [-4.9, 7.0], [-3.9, 7.35], [-2.9, 7.1]].map(([u, v], i): [number, number, number, number] => [...at(s, u, v), s.yaw + (i - 2) * -.05, [1.02, .95, 1.08, 1, .97][i]]) }),
     split: (_, { splitRock: { at: [x, z] } }) => ({ from: [x + 15, z - 1, 1.7], look: [x, z, 4.3], fov: 58, years: 1938,
       people: [[x + 5.9, z - 3.4, 1.4, 1], [x + 6.3, z - 2.1, 1.5, .95], [x + 6.5, z + .9, 1.6, 1.05], [x + 6.2, z + 2.3, 1.7, 1]] }),
-    before: () => ({ from: [-172.5, -586, 2.2], look: [-238, -676, 5], fov: 42, years: 1931, people: [] }),
     rangers: ({ sites: { forgotten: s } }) => ({ from: [...at(s, -6.4, 8.6), 1.7], look: [...at(s, -4.2, 0), 1.3], fov: 42, years: 1951,
       people: [[...at(s, -4, 3.7), s.yaw - .2, 1.05], [...at(s, -3.1, 3.9), s.yaw - .35, .97]] }),
     family: ({ pier }) => { const s = Math.sin(pier.yaw), c = Math.cos(pier.yaw), { start: a, end: b } = pier, p = (along: number, off: number, turn: number, size: number): [number, number, number, number, number] => [MU.lerp(a.x, b.x, along) + c * off, MU.lerp(a.z, b.z, along) - s * off, pier.yaw + Math.PI + turn, size, pier.y];
@@ -121,10 +117,19 @@ function createFindsModule(QA: Window['QuietAscent']) {
     }
     for (const { points } of Object.values(plan.water)) line(points, '#4f7c86', 2);
     for (const [id, pts] of Object.entries(plan.trails)) if (!plan.faint.includes(id)) line(pts, '#9c3f2b', 2.6, [9, 7]);
+    // In 1949 the Upper Station trail was still open; draw it through Split Rock and across the ravine, with the bridge crossed out in red pencil.
+    line(plan.trails.oldWay, '#9c3f2b', 2.2, [6, 6]);
+    line(plan.trails.oldHollow, '#9c3f2b', 2.2, [6, 6]);
+    line([[-153.5, -367], [-170, -384], [-184, -397.6]], '#9c3f2b', 2, [4, 5]);
+    { const bx = X(-170, -384), by = Y(-170); ctx.strokeStyle = '#b43424'; ctx.lineWidth = 3.2; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(bx - 9, by - 9); ctx.lineTo(bx + 9, by + 9); ctx.moveTo(bx + 9, by - 9); ctx.lineTo(bx - 9, by + 9); ctx.stroke(); }
     line(plan.homes.poles, '#6d6356', 1.2, [2, 6]);
     ctx.setLineDash([]); ctx.fillStyle = '#3b2c22'; ctx.textAlign = 'center';
     const { places } = plan, name = (text: string, [x, z]: number[], dx: number, dy: number, size = 24, dot = true) => { ctx.font = `italic ${size}px Georgia, serif`; if (dot) { ctx.beginPath(); ctx.arc(X(x, z), Y(x), 4.5, 0, 7); ctx.fill(); } ctx.strokeStyle = '#e4dbba'; ctx.lineWidth = 5; ctx.strokeText(text, X(x, z) + dx, Y(x) + dy); ctx.fillText(text, X(x, z) + dx, Y(x) + dy); };
-    name('Cabins', places.cabins, 0, 34); name('Ranger Station', places.station, 20, 36); name('Overlook', places.overlook, 0, 34); name('Canyon Rim', places.camp, -52, 36); name('Dock', places.dock, -42, 6); name('Split Rock', places.splitRock, 0, -14); name('The pass', places.pass, 30, 34);
+    name('Cabins', places.cabins, 0, 34); name('Ranger Station', places.station, 20, 36); name('Overlook', places.overlook, 0, 34); name('Canyon Rim', places.camp, -52, 36); name('Dock', places.dock, -42, 6); name('Split Rock', places.splitRock, 0, -14); name('Upper Station', places.oldStation, 0, -16); name('The pass', places.pass, 30, 34);
+    ctx.fillStyle = '#9c3424'; ctx.font = 'italic 18px Georgia, serif'; ctx.strokeStyle = '#e4dbba'; ctx.lineWidth = 4;
+    ctx.strokeText('(closed ’52)', X(places.oldStation[0], places.oldStation[1]), Y(places.oldStation[0]) + 24);
+    ctx.fillText('(closed ’52)', X(places.oldStation[0], places.oldStation[1]), Y(places.oldStation[0]) + 24);
+    ctx.fillStyle = '#3b2c22';
     name('The Lake', [-205, -640], 0, 0, 32, false);
     ctx.restore(); ctx.strokeStyle = '#3b2c22'; ctx.lineWidth = 3; ctx.strokeRect(pad, pad, canvas.width - pad * 2, canvas.height - pad * 2);
     return canvas;
@@ -135,10 +140,15 @@ function createFindsModule(QA: Window['QuietAscent']) {
   const drawings: Record<string, () => HTMLCanvasElement> = {
     // Annie, aged six: everything from the side, and the sun in the corner.
     lake() {
+      // Annie, aged six: everything from the side, the sun in the corner, and the same jagged peaks and X as the cave map.
       const [canvas, ctx] = sheet(900, 620, '#f4ecd8'), s = new QA.Sketch(1974), crayon = (color: string, w = 11) => ({ color, w, wobble: 3.4, grain: [-.25, 1.5] as [number, number] });
+      s.line([140, 290, 230, 175, 310, 255, 420, 130, 520, 245, 610, 160, 710, 265, 860, 220], crayon('#6d6870', 9));
       for (let i = 0; i < 11; i++) s.line([30, 392 + i * 19, 240, 384 + i * 19 + s.vary(8), 480, 396 + i * 19, 700, 386 + i * 19 + s.vary(8), 872, 394 + i * 19], crayon(i % 3 ? '#3f86b8' : '#5aa7c9', 13));
       s.line([560, 392, 600, 340, 660, 316, 740, 330, 800, 392], crayon('#4f8f4a', 14)); for (let i = 0; i < 9; i++) s.line([582 + i * 23, 384, 594 + i * 23, 348 - 16 * Math.sin(i / 8 * 3.14)], crayon('#5c9f52', 15));
       s.line([700, 322, 716, 250, 770, 206, 838, 196], crayon('#7a4a2c', 15)); for (const [x, y] of [[838, 190], [804, 184], [858, 212], [780, 196]]) s.line([x - 26, y, x, y - 18, x + 26, y, x, y + 14, x - 22, y - 4], crayon('#2f7344', 13));
+      // The red X at the roots of the bent pine, matching the map behind the falls.
+      s.line([654, 322, 694, 360], crayon('#a33b28', 11)).line([694, 322, 654, 360], crayon('#a33b28', 11));
+      s.write('?', 766, 294, { size: 54, color: '#4e4537' });
       s.line([150, 372, 176, 418, 330, 418, 364, 368, 150, 372], crayon('#c8442f', 13)).line([170, 390, 346, 388], crayon('#c8442f', 15)).line([180, 404, 334, 404], crayon('#c8442f', 15));
       for (const [x, h, hair, shirt] of [[196, 96, '#6a4326', '#2f6fb0'], [254, 84, '#c77a2c', '#d8a22a'], [306, 56, '#c77a2c', '#d0529a']] as [number, number, string, string][]) {
         const y = 368 - h; s.line(Array.from({ length: 9 }, (_, i) => [x + 19 * Math.cos(i * .8), y + 19 * Math.sin(i * .8)]).flat(), crayon('#2b2530', 5)).line([x - 18, y - 8, x, y - 24, x + 18, y - 8], crayon(hair, 10)).line([x, y + 20, x, 366], crayon(shirt, 17)).line([x - 30, y + 30, x, y + 36, x + 30, y + 24], crayon('#2b2530', 5)).line([x - 9, y + 4, x, y + 10, x + 9, y + 4], crayon('#c8442f', 4)); for (const d of [-7, 7]) s.line([x + d, y - 4, x + d + 1, y - 2], crayon('#2b2530', 6));
@@ -203,8 +213,8 @@ function createFindsModule(QA: Window['QuietAscent']) {
       lens.position.set(from[0], Math.max(ground(from[0], from[1]), id === 'family' ? level.pier.y : -99) + from[2], from[1]);
       const aim = new V(look[0], id === 'before' || id === 'family' ? look[2] : ground(look[0], look[1]) + look[2], look[1]); lens.lookAt(aim); lens.layers.enable(1); lens.updateMatrixWorld(true);
       const posed = people.map(([x, z, yaw, size, y = ground(x, z)], i: number) => { const { root, legs, arms } = QA.makeHiker({ skin: SKIN[i % 5], hair: HAIR[(i * 2 + years) % 5], coat: COATS[(i + years) % 5], trim: COATS[(i * 3 + 1) % 5], style: years < 1960 ? 'hat' : 'plain', pack: false }); root.scale.multiplyScalar(size); root.position.set(x, y, z); root.rotation.y = yaw; arms[0].rotation.z = -.12; arms[1].rotation.z = .12; legs[0].rotation.x = .05; scene.add(root); return root; });
-      // Nobody from today is in it, and the boat came later than some.
-      const away = [game.ada.group, game.ada.dropShadow, ...game.hikers.people.map(p => p.root), ...game.dustPuffs.map(p => p.mesh), ...(years < 1960 && level.boat?.model ? [level.boat.model.group] : [])].filter(o => o?.visible);
+      // Nobody from today is in it, and the boat and Split Rock deadfall came later than some.
+      const away = [game.ada.group, game.ada.dropShadow, ...game.hikers.people.map(p => p.root), ...game.dustPuffs.map(p => p.mesh), ...(years < 1960 && level.boat?.model ? [level.boat.model.group] : []), ...(id === 'split' && level.splitRock?.deadfall ? level.splitRock.deadfall : [])].filter(o => o?.visible);
       for (const o of away) o.visible = false;
       world.flora.update(lens.position); world.sky.position.copy(lens.position);
       const clear = scene.fog;
